@@ -323,6 +323,7 @@ export function resolveWeaponStrategy(ctx: StrategyContext): {
 			never,
 			now,
 			source,
+			comparedAt: budget,
 			showControl: dominant < 0,
 			keepWhileRemaining: dominant < 0 ? ruleOfThumb(o, candidates, chains, pity) : null,
 			afterFirst: explainMinE(o.a, o.b, o.names)

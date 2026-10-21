@@ -23,6 +23,7 @@ export const SCHEMA_VERSION = 1;
 export const MAX_OBJECTIVES = 8;
 export const MAX_NAME_LENGTH = 60;
 export const MAX_HISTORY = 200;
+export const DEFAULT_MAXED_SHARE = 0.5;
 
 export interface UiCharacter {
 	kind: 'character';
@@ -53,6 +54,12 @@ export interface UiBudget {
 	currency: {
 		amounts: Record<CurrencySource, number | null>;
 		include: Record<CurrencySource, boolean>;
+	};
+	/** Count Starglitter from the plan's own pulls (PLAN.md §2.6); the budget is then in fates. */
+	starglitter: {
+		on: boolean;
+		/** Share of each group of non-target characters taken as already at C6 (the slider, 0–1). */
+		maxedShare: number;
 	};
 }
 
@@ -110,7 +117,8 @@ export function defaultPlan(): UiPlan {
 			currency: {
 				amounts: { fates: 0, primogems: 0, crystals: 0, starglitter: 0 },
 				include: { fates: true, primogems: true, crystals: true, starglitter: true }
-			}
+			},
+			starglitter: { on: false, maxedShare: DEFAULT_MAXED_SHARE }
 		},
 		settings: { counter2Win: null, precision: 2 },
 		history: []
@@ -194,6 +202,16 @@ export function uiIssues(plan: UiPlan): Issue[] {
 	return issues;
 }
 
+/**
+ * Starglitter already held that buys no fate on its own (amount mod 5): with Starglitter counted it
+ * joins the refunds, so 3 left over plus 2 refunded make a fate.
+ */
+export function starglitterLeftover(plan: UiPlan): number {
+	const b = plan.budget;
+	if (b.mode !== 'currency' || !b.currency.include.starglitter) return 0;
+	return budgetView(plan).breakdown?.starglitterLeft ?? 0;
+}
+
 /** The engine input. Empty number fields become NaN, which the engine reports as range errors. */
 export function toPlanInput(plan: UiPlan): PlanInput {
 	const n = (x: number | null) => x ?? NaN;
@@ -223,6 +241,12 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 		})
 	};
 	if (budget !== null) input.budget = budget;
+	if (plan.budget.starglitter.on) {
+		input.starglitter = {
+			maxedShare: plan.budget.starglitter.maxedShare,
+			leftover: starglitterLeftover(plan)
+		};
+	}
 	if (plan.settings.counter2Win !== null) {
 		input.model = { radianceCounter2Win: plan.settings.counter2Win };
 	}
@@ -348,6 +372,7 @@ export function sanitizePlan(raw: unknown): UiPlan {
 	const amounts = isObj(currency.amounts) ? currency.amounts : {};
 	const include = isObj(currency.include) ? currency.include : {};
 	const settings = isObj(raw.settings) ? raw.settings : {};
+	const sg = isObj(budget.starglitter) ? budget.starglitter : {};
 
 	const objectives: UiObjective[] = [];
 	const ids = new Set<string>();
@@ -382,6 +407,10 @@ export function sanitizePlan(raw: unknown): UiPlan {
 				include: Object.fromEntries(
 					CURRENCY_SOURCES.map((s) => [s, bool(include[s], true)])
 				) as Record<CurrencySource, boolean>
+			},
+			starglitter: {
+				on: bool(sg.on, false),
+				maxedShare: num(sg.maxedShare, DEFAULT_MAXED_SHARE)
 			}
 		},
 		settings: {

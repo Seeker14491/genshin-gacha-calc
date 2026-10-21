@@ -1,7 +1,9 @@
 # Genshin Gacha Calc
 
 Exact odds of reaching each milestone of a Genshin Impact wish plan (every character copy and weapon
-copy) as a function of pulls, for the Character Event and Weapon Event banners. Design, model and
+copy) as a function of pulls, for the Character Event and Weapon Event banners. An optional
+Starglitter mode counts the Masterless Starglitter the plan's own pulls refund; it works in fates and
+is approximate, validated against a simulation to 0.2 percentage points. Design, model and
 evidence: [`PLAN.md`](PLAN.md). Python prototypes behind the numbers: [`research/`](research/).
 
 SvelteKit + Svelte 5 + Tailwind CSS v4 + TypeScript, built as a static site (`adapter-static`).
@@ -15,7 +17,7 @@ SvelteKit + Svelte 5 + Tailwind CSS v4 + TypeScript, built as a static site (`ad
 | 2. Weapon objectives | weapon chain, both-weapon objectives, min-E policy, Fate Point switch timing           | done    |
 | 3. Inputs and state  | starting state, objective cards, counter helper, currency, autosave, share links       | done    |
 | 4. Visualizations    | milestone curves, budget panel, outcome bar, pulls-needed chart, table                 | done    |
-| 5. Starglitter       | cost-domain kernels, Starglitter support analysis, slider UI                           | next    |
+| 5. Starglitter       | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation   | done    |
 | 6. Polish            | methodology page, accessibility pass, performance                                      | planned |
 
 ## Engine
@@ -37,12 +39,21 @@ for (const m of result.milestones) {
 }
 ```
 
-- `model/`: rates and outcome chains, with every constant in `model/params.ts`.
-- `dist/`: dense distributions (sums of non-negative products only) and the `Prob` type.
+Pass `starglitter: { maxedShare }` (the share of other characters already at C6, 0–1, plus an
+optional `leftover` of Starglitter in hand) and the budget and every curve are in fates instead.
+
+- `model/`: rates and outcome chains, with every constant in `model/params.ts`;
+  `starglitter.ts` holds the refunds (standard 5★ losses, the 4★ refund distributions).
+- `dist/`: dense distributions (sums of non-negative products only) and the `Prob` type;
+  `cost.ts` has the Starglitter-mode helpers, including the FFT.
 - `plan/`: normalization, kernels, composition across objectives, exact support analysis, and the
-  Fate Point strategy (`strategy.ts`: switch-timing candidates scored at the budget).
+  Fate Point strategy (`strategy.ts`: switch-timing candidates scored at the budget). Starglitter
+  mode composes in `cost.ts` and bounds its supports in `support-sg.ts`.
 - `testing/`: test oracles: a pull-by-pull brute force, an exact BigInt rational chain, a path
   enumerator and the per-pull optimal Fate Point DP.
+
+`src/lib/sim/` is the Monte Carlo reference simulator (pull by pull, with real 4★ and 5★ owners and
+a running Starglitter balance), used by `npm run validate`.
 
 ## App
 
@@ -60,4 +71,5 @@ npm run test:e2e     # Playwright (downloads Chromium on first run)
 npm run lint         # Prettier + ESLint
 npm run check        # svelte-check / TypeScript
 npm run build        # static site in build/
+npm run validate     # engine vs the simulator (~6 min); VALIDATE_SCALE=10 for release runs
 ```

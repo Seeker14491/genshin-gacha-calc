@@ -16,10 +16,12 @@ function shareable(plan: UiPlan): unknown {
 			const { secondary, fatePoint, ...rest } = o;
 			return { ...rest, ...(secondary && { secondary }), ...(fatePoint && { fatePoint }) };
 		}),
-		budget:
-			plan.budget.mode === 'pulls'
+		budget: {
+			...(plan.budget.mode === 'pulls'
 				? { mode: 'pulls', pulls: plan.budget.pulls }
-				: { mode: 'currency', currency: plan.budget.currency },
+				: { mode: 'currency', currency: plan.budget.currency }),
+			...(plan.budget.starglitter.on && { starglitter: plan.budget.starglitter })
+		},
 		...(plan.settings.counter2Win !== null && {
 			settings: { counter2Win: plan.settings.counter2Win }
 		})

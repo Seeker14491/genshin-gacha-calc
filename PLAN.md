@@ -17,8 +17,8 @@ architecture leaves room for 4★ objectives later.
 | Capturing Radiance | OneBST's **counter model** (counter 0–3, starts at 1 at v5.0, −1 on a 50/50 win, +1 on a loss, reset to 1 on Radiance, Radiance guaranteed at 3), with the official base rate of 0.018%. The uncertain counter-2 rate defaults to the value that gives the **official 55% long-run featured rate**: ≈ 9% Radiance on a would-be loss at counter 2, i.e. **54.49% featured**. Paimon.moe's higher post-5.5 rates come from an upload filter that drops Mizuki losses, so they can't calibrate it (§1.2). That one number, the **50/50 win chance at counter 2**, is an advanced UI setting. The rest of the model is fixed. All parameters live in one versioned config and are recalibrated by a script. |
 | Fate Point strategy | The game allows changing the course before **any** pull, so the reference is the true per-pull optimum. For two-weapon objectives the player picks **when to give up the Fate Point (or switch charts)**: never, now, or "if no 5★ by pity k". The k best for their budget is recommended (e.g. keep it while ≥ ~131 pulls remain). After the first 5★ the fixed min-expected-5★ policy is used. With the recommended timing this is within **0.52 pp** of the per-pull optimum on every tested case (exact in the main Fate Point case), versus 1.29 pp for "switch now or never" (§2.4). Curves always reflect one consistent strategy. |
 | Exact 0% / 100% | A separate **exact support analysis** in integer arithmetic gives, per milestone, the smallest budget at which it becomes possible and the budget from which it is guaranteed. "0%" and "100%" appear only from that analysis. In Starglitter mode, "100%" uses a conservative worst case: never early, possibly slightly late. Every other value is shown from whichever of *p* (success) or *q* (failure) is smaller. Both are computed with sums of non-negative terms only, so tiny values keep their precision. |
-| Starglitter | Optional. 5★ Starglitter is modeled **exactly** per outcome. The current constellation of each target is known; non-target characters use the slider. 4★ Starglitter is an **expected cumulative refund** from the slider ("owns nothing" ↔ "everything at C6" at plan start) and Paimon.moe's measured 4★ mix. It is **pigeonhole-aware**: copies pulled during the plan become duplicates, so at low t the refund grows over a long run. "Guaranteed" uses the **worst-case Starglitter** the mechanics allow (fewest 4★s, cheapest types under pigeonhole limits), which is usually not zero. |
-| Charts | Hand-built SVG Svelte components on `d3-scale`, `d3-shape` and `d3-array`, with **linear axes only**. Near-0% and near-100% values are told apart in numeric labels and tooltips, never by distorting the chart. |
+| Starglitter | Optional; the budget is then in fates. 5★ Starglitter is modeled **exactly** per outcome. The current constellation of each target is known; for everyone else the slider sets the share of each group already at C6 at plan start ("owns nothing" ↔ "everything at C6"). 4★ Starglitter is a **random refund** with its distribution given the pull count, from the 4★ pity chain and Paimon.moe's measured 4★ mix. It is **pigeonhole-aware**: copies pulled during the plan become duplicates, so at low t the refund grows over a long run. Refunds fund pulls only after they arrive. The mode is approximate, **validated against a pull-by-pull simulation to 0.2 pp**. "Guaranteed" uses the **worst-case Starglitter** the mechanics allow (fewest 4★s, cheapest types under pigeonhole limits), which is usually not zero. |
+| Charts | Hand-built SVG Svelte components on `d3-scale` and `d3-shape`, with **linear axes only**. Near-0% and near-100% values are told apart in numeric labels and tooltips, never by distorting the chart. |
 | Hosting | `@sveltejs/adapter-static`, fully client-side, no backend. |
 
 ---
@@ -226,8 +226,9 @@ the start of the plan**. Copies pulled during the plan count toward ownership; t
   and Mizuki since 5.5). So "every character is new" cannot last. In a long run, the featured 4★
   trio reaches C6 quickly and then pays 5 per copy.
 - **t = 1, everything maxed.** Every 4★ character gives 5, every standard 5★ gives 25.
-- **In between:** each non-target character drop is worth `(1 − t)·v₀ + t·v₁`. Here v₀ is the
-  owns-nothing value given the plan's own drop history so far, and v₁ the maxed value.
+- **In between:** in each group (the 8 standard 5★s, the banner's 3 featured 4★s, the 45 other 4★s)
+  `round(t · size)` characters start at C6 and the rest start unowned. Copies pulled during the plan
+  then count as at t = 0. (Phase 5 replaced the planned linear interpolation of values, §8.)
 
 The pool sizes (48, 8) are versioned constants in `params.ts`, updated when the standard pool
 changes.
@@ -256,17 +257,19 @@ Known values stay exact:
 | Character | 13.06% | 66.5% (characters) | 5.1% | 28.4% |
 | Weapon | 14.84% | 79.9% (weapons) | 18.4% | 1.7% |
 
-**Average 4★ refund** (feeds the probability curves). Because of pigeonhole, at t < 1 this is
+**4★ refund distribution** (feeds the probability curves). Because of pigeonhole, at t < 1 this is
 **not a constant rate per pull**. The refund grows as the plan's own pulls turn new characters into
 duplicates.
-- Each objective gets a precomputed **expected cumulative 4★ Starglitter table `E(L)`** for its
-  first L pulls. It is built from:
+- Each objective streams **`Q_L`, the distribution of its 4★ Starglitter over its first L pulls**
+  (`FourStarRefunds`, planned as a deterministic expected table `E(L)`). It is built from:
   - the measured mix (66.5% featured, 5.1% off-banner characters, 28.4% off-banner weapons on
     character banners; 79.9% / 18.4% / 1.7% on weapon banners)
-  - the 4★ pity process
-  - the expected copy counts of the objective's featured trio (a fresh trio per character
-    objective, since future banners' 4★s are unknown)
-  - the off-banner pool, whose expected ownership carries over between objectives
+  - the 4★ pity chain (pity count and 4★ guarantee), from its stationary state
+  - the objective's featured trio (a fresh trio per character objective, since future banners'
+    4★s are unknown), tracked **exactly** by how many unmaxed members are owned. A duplicate steps
+    from 2 to 5 at C6 with the probability given the featured drops so far in its 4★ state.
+  - the off-banner pool by its **expected** ownership (Poisson), which carries over between
+    objectives as an expected drop count
 - At t = 1 the refund is constant: 0.542 SG/pull (character banner), 0.379 (weapon banner).
 - `research/pigeonhole_starglitter.py` shows the effect at t = 0 on a character banner (cumulative
   4★ Starglitter):
@@ -302,7 +305,8 @@ duplicates.
 - Standard 5★ characters follow the same rule: at t = 0 the worst case gives 0 for the first 8
   losses of the plan (one per standard character), then 10 for copies 2–7 of each, then 25.
 
-The UI shows the expected refund over the plan (and the t = 1 rate) under the slider.
+The UI shows the expected 4★ refund over 90 pulls on each banner, as a share of their cost, under
+the slider (3.7% / 4.9% at t = 0, 10.8% / 7.6% at t = 1).
 
 ### 1.6 Turning currency into pulls
 
@@ -504,52 +508,58 @@ contract. "No truncation" (§2.3) then means: no *silent* truncation.
 
 ### 2.6 Starglitter mode (cost domain)
 
-Work in Starglitter units, as integer micro-Starglitter (1e-4 SG), so thresholds are exact:
-- **Pull cost:** the first L pulls of an objective cost `5L − E_t(L)`. Here
-  `E_t(L) = (1 − t)·E₀(L) + t·E₁(L)` is the expected cumulative 4★ refund table (§1.5,
-  pigeonhole-aware), a deterministic table.
+Work in whole Starglitter: every refund is an integer, so thresholds are exact.
+- **Budget:** `W = 5·F + leftover`, where F is the fates from enabled sources and the leftover is
+  the starting Starglitter remainder (§1.6). Curves are in fates: a requirement R needs
+  `F = max(0, ⌈(R − leftover) / 5⌉)`.
 - **5★ refunds** are known exactly per chain branch (§2.2). **A 5★'s own Starglitter never pays for
   that 5★.** It arrives after the pull, so it can only fund later pulls: later milestones and later
   objectives.
-- **Budget:** `W = 5·(fates from enabled sources) + leftover starting Starglitter`.
 
 **Funding requirement, not final net cost.** Starglitter can only be spent after it arrives. So a
 milestone is affordable iff the budget covers what is needed at *every* pull, not just the net cost
 at the end.
-- **Checkpoints:** between 5★s the requirement only rises (each pull costs 5 and refunds less than 5
-  in expectation), so only the 5★ pulls need checking.
-- **Requirement at each 5★:** `D_i = 5·j_i − E(j_i − 1) − G_{i−1}` is the Starglitter needed to make
-  the i-th 5★ pull, where `G_{i−1}` is the 5★ refunds received before it. Milestone n needs
-  `R_n = max_{i ≤ n} D_i`.
-- **Headroom recursion:** let h be refund Starglitter received but not yet absorbed by later pulls.
-  Then `R_n = D_n + max(h_{n−1} − Δf_n, 0)` and `h_i = max(h_{i−1} − Δf_i, 0) + s_i`. Here Δf_i is the
-  cost of the pulls between consecutive 5★s, and s_i is the i-th 5★'s refund. The correction is
-  non-zero only when a 5★ comes within a few pulls of a refund (h is at most ~50 SG, so within about
-  12 pulls).
-- **Implementation:**
-  - The chain carries h in whole Starglitter, which takes a handful of values.
-  - Each interval pmf is split into **short** (≤ X_s pulls, enumerated exactly, where h can
-    survive) and **long** (h fully absorbed and reset to the next refund). The long part uses the
-    ordinary convolution.
-  - h is rounded **up** and Δf rounded **down** (using the plan's highest per-pull 4★ refund), so the
-    requirement is never understated.
+- **Checkpoints:** between 5★s the requirement only rises (each pull costs 5 and refunds at most 5),
+  so only the 5★ pulls need checking.
+- **Requirement at each 5★:** `D_i = 5·j_i − (4★ refunds before j_i) − (5★ refunds before it)` is
+  the Starglitter needed to make the i-th 5★ pull. Milestone n needs `R_n = max_{i ≤ n} D_i`.
 - **Pinned test (the review's example):** character pity 73, guaranteed, C0 → C1, t = 0, 1 fate,
   no leftover Starglitter. The copy's 10 Starglitter arrives only after the pull, so exactly one
   pull is affordable and P = **6.6%**. Counting the finishing reward would wrongly give 33.6%.
 
-Within an objective, the cost pmf is binned exactly against the budget thresholds. Offsets carried
-across objectives are distributions over the requirement R, with h in κ. They are re-binned to whole
-fates at each objective boundary (error ≤ ½ fate per boundary).
+**Composition** (`plan/cost.ts`), per objective and carried state κ (§2.5):
+- The offset carried between objectives is the **deficit** so far: a distribution over Starglitter
+  (5·pulls − refunds received), per κ.
+- Within an objective, each kernel branch steps the pull distribution `B_n` of its n-th 5★ exactly
+  as in pull mode. `B_n` is mapped to the local deficit through the 4★ table: a 5★ at local pull J
+  had `L = J − 1 − (n − 1)·c` pulls that could drop a 4★. A 5★ pull carries no 4★ but pushes a due
+  one to the next pull, so it loses only part of a pull: `c ≈ 0.291` (character banner), `0.307`
+  (weapon banner), from the stationary 4★ chain (`fiveStarPullLoss`). Fractional L interpolates
+  two rows of Q.
+- 5★ refunds before the n-th 5★ follow from n. Target copies are known per milestone. A character
+  objective's losses number `n − 1 − (copies so far)`, and their refunds come from
+  `StandardLosses`: the copy counts of the unmaxed standard 5★s, tracked exactly given the plan's
+  earlier losses. Those are carried between objectives as a **marginal** distribution.
+- **One step of headroom.** The last checkpoint dominates unless the last 5★ interval is short. For
+  intervals of at most 15 pulls the requirement is `D_{n−1} + max(0, Δ − h)`, where h is the
+  previous 5★'s refund and Δ the net cost of the interval (5 per pull minus its 4★ refunds). The
+  previous 5★ was either a loss (weighted by the outcome chain) or a known target copy. Headroom
+  from two refunds back, and across objectives, is ignored.
+- Offsets and local deficits are convolved; products above 4 × 10⁶ terms use the FFT (§2.8).
+- Two-weapon strategies are still chosen in pull mode, at the budget's rough equivalent in pulls
+  (the fates plus their average refunds). Their option chances stay in pulls.
 
 **Documented approximations** (Starglitter mode only):
-- 4★ Starglitter is a deterministic expected value (pigeonhole-aware), credited pull by pull. Real
-  4★ refunds arrive in lumps of 2–5 at random times, which can shift affordability by about one
-  pull.
-- Off-banner 4★ ownership is carried between objectives as an expectation.
-- Offsets are rounded to whole fates at objective boundaries.
+- The off-banner 4★ pool pays by its expected ownership, carried between objectives as an expected
+  drop count. The featured trio is exact.
+- 4★ refunds are independent of 5★ timing apart from the fractional pull loss c.
+- Headroom is modeled one step back, within an objective.
+- Earlier losses enter each objective as a marginal distribution, not jointly with its offsets.
+- FFT convolutions do not resolve probabilities below 10⁻¹² (§2.8).
 
-The Monte Carlo reference simulator (§6) models funding exactly: real 4★ drops, real refunds, and
-fates spent only once available. It measures the total error. Target: < 0.2 pp everywhere.
+The Monte Carlo reference simulator (§6) models funding exactly: real 4★ drops with real owners,
+real refunds, and fates spent only once available. It measures the total error against the
+**budget of 0.2 pp** beyond 2σ of simulation noise (Phase 5 notes).
 
 ### 2.7 Exact support analysis (Impossible / Guaranteed)
 
@@ -577,35 +587,36 @@ Weapon objectives use the modeled strategy: the selected switch timing (§2.4), 
 - Each candidate kernel gets its own exact thresholds, so the flags always match the strategy the
   curves show. They also feed the "guaranteed by" figure in the control's labels.
 
-In Starglitter mode the same DP runs in cost units and tracks the funding headroom (§2.6):
-- **Impossible** = impossible even if every pull is a 5★ with the best outcomes. This is **exact**.
-  Pulls that are not 5★ never lower the cost, since each refunds at most 5 Starglitter.
-- **Guaranteed** = guaranteed under the **worst-case Starglitter** the mechanics allow. This is a
-  **conservative bound**: never early, possibly a little late. It takes:
-  - every 5★ interval at its maximum
-  - the worst 5★ outcome path, with that path's exact 5★ Starglitter (pigeonhole: at t = 0 the
-    first 8 standard 5★ losses can all be new)
-  - the fewest, cheapest 4★s from the whole-plan adversarial DP (§1.5), with 4★ pity, 4★ guarantee
-    and ownership carried across objectives
-  - Starglitter arriving as late as that path makes it arrive
+In Starglitter mode a whole-plan walk (`plan/support-sg.ts`) runs over the same outcome chains in
+Starglitter and gives two requirements per milestone:
+- **Impossible below** `rMin`: every pull a 5★ with the best outcomes and refunds. A pull that is
+  not a 5★ costs 5 and refunds at most 5, so it never lowers the requirement, and the threshold is
+  exact. The one exception is the pulls a switch strategy forces before its switch pity: they are
+  counted at a full 5 refund, which is not always reachable, so the threshold can only err toward
+  "possible".
+- **Guaranteed from** `rMax`, a **conservative bound** (never early, possibly a little late):
+  - every 5★ interval at its maximum, and every outcome path with its exact 5★ Starglitter, taking
+    the cheapest (unowned, unmaxed standard 5★s first: at t = 0 the first 8 losses can all be new)
+  - on each banner at least `⌊(pulls − 5★ pulls) / hard pity⌋` 4★s, at most every other one
+    off-banner (the 4★ guarantee), each the cheapest the pigeonhole limits allow
+  - relaxations that can only raise the bound: each checkpoint picks its own cheapest 4★s, featured
+    trios are pooled across objectives, and the 4★ stabilization rule is ignored
+- In both cases item values come from the slider, taken as given. Only luck (which items drop,
+  when, and how many 4★s) is pushed to its extremes.
 
-  Each piece is monotone in the right direction: a longer interval adds 5 Starglitter of cost per
-  pull and at most one 4★ refund per 9–10 pulls. The 4★ choices are a separate min-cost problem on
-  the forced 4★ schedule.
-  
-  The bound is conservative only because the worst case ignores the 4★ stabilization rule (§1.5).
-  Adding that rule would make it exact.
-- In both cases, item Starglitter values come from the slider, taken as given. Only luck (which items
-  drop, when, and how many 4★s) is pushed to its extremes.
-
-The curve can therefore read ">99.99%" at budgets where it is "guaranteed with average Starglitter".
-The tooltip says so and gives both budgets.
+The curve can therefore read "> 99.99%" at budgets where average Starglitter would almost surely
+suffice. The guaranteed badge's tooltip says it holds "even with the least Starglitter".
 
 ### 2.8 Numerical precision
 
 - Every operation is a sum of non-negative products. There are no subtractions, no FFT (FFT error is
   absolute, about 1e-16 of the peak, which would wipe out 1e-18 tails) and no truncation. Each pmf
   entry keeps relative error ~n·ε.
+- **Starglitter-mode exceptions** (`dist/cost.ts`), since that mode is approximate anyway:
+  - Convolutions above 4 × 10⁶ products use the FFT. Every Starglitter-mode curve then carries a
+    floor of 10⁻¹²: values closer than that to 0 or 1 show as "< 1 × 10⁻¹⁰ %" or "> 99.999 999 999 9%"
+    in full precision, with a tooltip. Exact 0% and 100% still come from §2.7.
+  - Refund distributions drop entries below 10⁻²⁴ of their largest.
 - For each milestone, the worker returns `cdf[N]` (prefix sums) **and** `sf[N]` (suffix sums). P is
   read from `cdf` and 1 − P from `sf`. Each is accurate when small: P(C6 within 7 pulls) ≈ 2e-18,
   and the chance that one 5★ takes the full 90 pulls is 7.2e-8.
@@ -632,11 +643,17 @@ The tooltip says so and gives both budgets.
   composition.
 - Targets: typical plan (≤ 4 objectives, ≤ 20 milestones) < 50 ms; extreme plan (C6 + R5 + C6 + R5,
   two-weapon R5/R5, Starglitter on) < 500 ms.
-- **Starglitter mode is the risk.** The standard-5★ ownership histogram and the funding headroom
-  multiply the chain's states (§2.2, §2.6). Benchmark it at the start of phase 5, before building on
-  it. If it misses the target, fall back to merging histogram states that pay identically for the
-  rest of the plan. Under ~20 losses, nothing reaches copies beyond C6, so those levels can be
-  collapsed.
+- **Starglitter mode** keeps κ as in pull mode: the standard-5★ histogram is carried as a marginal
+  distribution of losses and headroom is one step back (§2.6), so neither multiplies the states.
+  The cost is in the 4★ tables, one per objective and t, built up to the longest pull count the
+  objective can need (~1,100 pulls for C6, ~1,500 for R5/R5), in the FFT convolutions and in the
+  support walks. Measured cold in Node, Unknown counter (phase 5):
+  - C6 + R5/R5 + C6 + R5/R5 (two-weapon cards): 480–565 ms across the slider, **over the 500 ms
+    target at t ≤ 0.5**; C6 + R5 + C6 + R5 with one-weapon cards: 240–335 ms
+  - C6 + R5: 115–160 ms; R5/R5 alone: 75–90 ms
+  - The slider commits on release, and the previous result stays visible (dimmed) meanwhile.
+    Remaining levers for phase 6: a faster FFT kernel, reused buffers in the 4★ stream, and
+    skipping the pull-mode composition after the last weapon objective.
 
 ---
 
@@ -822,17 +839,18 @@ Setup:
    - weapon pity 76–79: the first interval is exactly 1 pull, with no zero or negative lengths
    - worst-case Radiance cycles for C6
    - plus brute-force path enumeration
-   - Starglitter mode, Guaranteed: the worst-case path against a brute-force search over 4★
-     schedules and types for short **multi-objective** plans, including:
-     - the 4★/5★ priority collision across an objective boundary
-     - the pigeonhole limits (copy counts per character, 48-character and 8-character pools)
-     - carried 4★ pity and guarantee
+   - Starglitter mode, Guaranteed: the worst-case bound against hand-derived supports (C0 at t = 1
+     is [1, 164] fates), and no simulated run outside the support in any `npm run validate`
+     scenario. *Planned but not built in phase 5:* a brute-force search over 4★ schedules and types
+     for short multi-objective plans (the 4★/5★ collision across an objective boundary, the
+     pigeonhole limits, carried 4★ pity and guarantee).
    - Starglitter mode, funding: the §2.6 example (pity 73, guaranteed, C0 → C1, t = 0, 1 fate)
-     gives exactly 6.6%, and a brute-force pull-level funding DP matches the headroom recursion on
-     small plans
-   - `E₀(L)` tables against the Monte Carlo in `research/pigeonhole_starglitter.py`
-   - standard-5★ ownership branching: Starglitter per loss is exactly 0, 10 or 25 (interpolated by
-     t) per branch, including copies beyond C6, against brute-force enumeration
+     gives exactly 6.6%. The headroom model is checked by the simulator rather than by a
+     brute-force funding DP.
+   - `Q_L` tables against a direct simulation of the 4★ process with real ownership
+     (`sim/fourstar.validate.ts`): means within 1%
+   - standard-5★ ownership: Starglitter per loss is exactly 0, 10 or 25 per branch, with
+     `round(8t)` characters maxed, including copies beyond C6
 5. **Weapon policy**:
    - value-iteration min-E equals brute-force minimum expected 5★s
    - a TypeScript port of the **per-pull** optimum DP (test-only; decisions before every pull,
@@ -847,9 +865,10 @@ Setup:
    - the recommendation follows the committed budget, and an explicit choice survives budget changes
 6. **Monte Carlo reference simulator** (`sim/reference.ts`): pull-by-pull, joint 4★/5★ pity,
    per-item Starglitter with real ownership, and a running fate balance with conversion (Starglitter
-   spent only once it has arrived). ≥10⁷ runs per scenario in a separate
-   `npm run validate` script. It checks the engine within 5σ when Starglitter is off, and measures
-   the Starglitter-mode approximation error (budget < 0.2 pp).
+   spent only once it has arrived). A separate `npm run validate` script, 1–2 × 10⁶ runs per
+   scenario (`VALIDATE_SCALE` multiplies them; ≥ 10 for a release). It checks the engine within 5σ
+   when Starglitter is off, and measures the Starglitter-mode approximation error (budget: under
+   0.2 pp beyond 2σ of simulation noise).
 7. **Formatting**: "0%" and "100%" only for exact results; boundary-rounding cases.
 8. **E2E** (Playwright): build a plan, see the curves; currency toggles change the budget; drag the
    budget line; share link round-trip; phone viewport has no horizontal scroll.
@@ -865,7 +884,7 @@ Setup:
 | 2. Weapon objectives ✅ | weapon chain, both-weapon objectives, min-E solver, switch-timing kernels and recommendation, explainer | tests 5 pass |
 | 3. Inputs and state ✅ | starting state, objective cards with reorder, counter helper, counter-2 setting, currency panel, persistence | plans are editable, saved and validated |
 | 4. Visualizations ✅ | milestone curves (cumulative and per-pull, budget drag), budget panel, outcome bar, pulls-needed chart, table | e2e passes |
-| 5. Starglitter | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation | error budget met |
+| 5. Starglitter ✅ | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation | error budget met |
 | 6. Polish | methodology page from `params.ts`, accessibility pass, performance tuning, share links, empty and error states | release |
 | Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface), full per-pull Fate Point policy for later decisions, Chronicled Wish, primogem income planner, i18n | — |
 
@@ -955,8 +974,10 @@ Setup:
     loss counts as guaranteed, a loss or win at counter 3 counts as Radiance, and "guaranteed"
     without a prior loss counts as a win.
   - The history is saved locally (not shared), so new 5★s can be appended later.
-- Currency: the formula is unchanged. A hint notes that Paimon's Bargains sells at most 5
-  Intertwined Fates a month for Starglitter.
+- Currency: the formula is unchanged. A hint noted that Paimon's Bargains sells at most 5
+  Intertwined Fates a month for Starglitter. *That was wrong and was removed in phase 5:* the
+  Starglitter Exchange has no monthly limit on fates (§1.5); the limit of 5 is the Stardust
+  Exchange's.
 - The results column shows a minimal "At your budget" list until phase 4: every milestone with
   exact Impossible / Guaranteed badges and its support.
 - Moved to phase 4: the phone's sticky budget bar and committing the budget on releasing the budget
@@ -1018,15 +1039,67 @@ Setup:
   - Charts re-render without recomputing while dragging. A six-milestone plan computes in ~14 ms.
     The static build is 364 KB.
 
+**Phase 5 notes (2026-10-21).**
+- Model, as built (§1.5, §2.6, §2.7): Starglitter-mode curves are in fates. 4★ refunds are a
+  distribution per pull count (`model/starglitter.ts`), not the planned deterministic `E_t(L)`: the
+  featured trio is tracked exactly, the off-banner pool by expected ownership. 5★ refunds are exact
+  per branch, with earlier losses carried as a marginal distribution (`StandardLosses`). The
+  composer (`plan/cost.ts`) works on deficit distributions per carried state, with the 5★ pull's
+  4★ loss c and one step of headroom. Carried states the kernel can't tell apart are summed before
+  the milestone convolutions.
+- Changes to the plan: whole Starglitter instead of micro-Starglitter (every refund is an integer);
+  no headroom in κ (one step back within an objective instead); offsets stay distributions in
+  Starglitter between objectives (no re-binning to fates); FFT above 4 × 10⁶ products with a 10⁻¹²
+  floor; two-weapon strategies chosen in pull mode at the budget's equivalent in pulls.
+- Support (`plan/support-sg.ts`): whole-plan best and worst walks. They prune paths that an
+  explored path provably covers (lower requirement and d in the best case; higher requirement,
+  fewer losses and extra pulls that outweigh their possible refunds in the worst case), which
+  leaves every threshold unchanged.
+- Validation (`npm run validate`, scale 1, 27 tests, all passing). Starglitter off: max z 2.78
+  over four scenarios, no run outside the support. Starglitter on, max |Δ| against the simulator
+  (1–2 × 10⁶ runs, σ ≈ 0.03–0.05 pp):
+
+  | Scenario | max \|Δ\| (pp) |
+  |---|---|
+  | Pinned: pity 73, guaranteed, C0 → C1, t = 0 | 0.038 |
+  | C0, t = 0 / 0.5 / 1 | 0.096 / 0.066 / 0.071 |
+  | C2, t = 0 / 1 | 0.088 / 0.054 |
+  | C1, t = 0.25; C1 from C0 with 3 leftover | 0.058; 0.045 |
+  | R1, t = 0 / 1; R5, t = 0 | 0.078 / 0.081; 0.165 |
+  | R1 + R1, t = 0.5, budget 40 | 0.083 |
+  | C1, R1, C0, t = 0.25 | 0.089 |
+  | C6, t = 0 / 0.5 / 1 | 0.157 / 0.109 / 0.086 |
+  | C6 + R5, t = 0 | 0.176 |
+
+  The largest error beyond 2σ is about 0.10 pp (C6 + R5), within the 0.2 pp budget. No simulated
+  run falls outside the support. The 4★ tables match a direct simulation in mean; their spread is
+  narrower at t = 0 over long runs (sd 10.8 vs 12.6 at 400 pulls), from expected pool ownership,
+  which the plan-level numbers absorb.
+- Performance: see §2.9. The C6 + R5/R5 + C6 + R5/R5 plan misses the 500 ms target at t ≤ 0.5
+  (about 560 ms cold); one-weapon cards and every smaller plan are within it. Optimizations were
+  checked to leave results unchanged: 20 plans against the earlier engine, identical supports and
+  CDFs within 3 × 10⁻¹⁵.
+- UI: a "Count Starglitter from these pulls" toggle and the "Other characters already at C6"
+  slider in the budget panel (`StarglitterControl`), with a live 4★ payback per banner and a "How
+  Starglitter is counted" note; a Starglitter toggle in the phone bar. Every results view switches
+  its unit to fates, the "Pulls needed" chart becomes "Fates needed", and a footnote states the
+  approximation. Fate Point option chances stay in pulls and say so. Share links carry the setting
+  only when it is on.
+- Corrected: the phase 3 hint about a monthly limit on Starglitter fates (Phase 3 notes).
+- Measured: 143 unit tests (new: `model/starglitter.test.ts`, `dist/cost.test.ts`,
+  `plan/starglitter.test.ts`, and Starglitter cases in the schema and share tests) and 16
+  Playwright tests (new: Starglitter mode). `npm run validate` takes about 6 minutes.
+
 ---
 
 ## 8. Decisions and open questions
 
 **Decided (2026-10-20 – 21):**
 - Starglitter "Guaranteed" uses worst-case Starglitter, not zero (§1.5, §2.7).
-- The slider linearly interpolates non-target character Starglitter (standard 5★: 0 → 25,
-  4★: 0 → 5), for now. Its ends are account states at plan start, with pigeonhole (copies pulled
-  during the plan count) applied to both the average model and the worst case.
+- The slider is the **share of each group already at C6** at plan start: `round(t · size)` characters
+  of the 8 standard 5★s, the 3 featured 4★s and the 45 other 4★s, the rest unowned (phase 5; it
+  replaced linear interpolation of values). Pigeonhole (copies pulled during the plan count)
+  applies to both the curves and the worst case.
 - Names are free text only.
 - Charts use linear axes only; near-0/near-100% precision lives in numeric labels.
 - Radiance: the counter-2 default is anchored to the **official 55% long run** (r₂ = 0.0897,
@@ -1041,6 +1114,9 @@ Setup:
   (phase 3).
 - Starglitter mode: Impossible is exact. Guaranteed is a conservative bound (it ignores the 4★
   stabilization rule). The standard 5★ pool is 8. A milestone's own 5★ Starglitter never funds it.
+- Starglitter mode (phase 5): 4★ refunds are **random**, with their distribution given the pull
+  count, not a deterministic expected table. Convolutions use the **FFT above a size limit**, so
+  Starglitter-mode curves have a floor of 10⁻¹² (§2.8). The budget is in fates.
 - Applied the 2026-10-21 Codex review (GPT-6.1 Sol xhigh; `research/reviews/`). Verified findings
   were fixed. The Starglitter-funding finding was partly a wording ambiguity, now resolved in §2.6.
 

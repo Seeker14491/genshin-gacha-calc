@@ -2,6 +2,7 @@
 	// The results column: states (errors, computing), then the budget panel, the charts and the table.
 	// While a newer result is on its way the previous one stays, dimmed (no skeleton flash).
 	import { store } from '#lib/state/plan.svelte.js';
+	import { FFT_FLOOR, sci } from '#lib/engine/index.js';
 	import { seriesOf } from '#lib/state/results.js';
 	import MilestoneCurves from '../charts/MilestoneCurves.svelte';
 	import PullsNeeded from '../charts/PullsNeeded.svelte';
@@ -54,16 +55,30 @@
 			/>
 		</div>
 		<div class="card">
-			<PullsNeeded {series} budget={store.shownBudget} bind:confidence={store.confidence} />
+			<PullsNeeded
+				{series}
+				unit={result.unit}
+				budget={store.shownBudget}
+				bind:confidence={store.confidence}
+			/>
 		</div>
 		<div class="card">
 			<ResultsTable
 				{series}
+				unit={result.unit}
 				budget={store.shownBudget}
 				confidence={store.confidence}
 				precision={store.plan.settings.precision}
 			/>
 		</div>
+		{#if result.unit === 'fates'}
+			<p class="text-xs text-muted">
+				Starglitter mode is approximate: checked against a pull-by-pull simulation, its chances stay
+				within 0.2 percentage points, and it does not resolve chances within
+				{sci(FFT_FLOOR * 100, 1)}&#8239;% of 0% or 100%. Impossible and Guaranteed stay certain;
+				Guaranteed assumes the least Starglitter the pulls could give.
+			</p>
+		{/if}
 		<p class="text-xs text-muted">
 			Computed in {store.engine?.ms.toFixed(0)} ms · model {result.modelVersion}
 		</p>

@@ -2,7 +2,7 @@
 // the docs cannot drift from the code. Sources and derivations: PLAN.md §1 and research/.
 
 /** Bump whenever a number below changes; results and share links record it. */
-export const MODEL_VERSION = '2026.10.21-1';
+export const MODEL_VERSION = '2026.10.21-2';
 
 export type Banner = 'character' | 'weapon';
 
@@ -53,3 +53,59 @@ export const DEFAULT_COUNTER2_WIN = (() => {
 	const b = ((1 + w0) / RADIANCE.officialLongRun - 2 - a) / a;
 	return 1 - b;
 })();
+
+// -- Starglitter (PLAN.md §1.5) -------------------------------------------------------------------
+
+/** Masterless Starglitter per item (Fandom). A character copy pays by the copies already owned. */
+export const STARGLITTER = {
+	perFate: 5,
+	/** 5★ character: new / a copy that adds C1–C6 / a copy beyond C6. */
+	char5: [0, 10, 25],
+	/** 4★ character: new / C1–C6 / beyond C6. */
+	char4: [0, 2, 5],
+	weapon5: 10,
+	weapon4: 2
+} as const;
+
+/** Copies that take a character from new to C6; the next copy is beyond C6. */
+export const COPIES_TO_C6 = 7;
+
+/**
+ * Character pools for the pigeonhole limits. Standard 5★ characters a lost 50/50 can give: Diluc,
+ * Jean, Keqing, Mona, Qiqi, Tighnari, Dehya and (since 5.5) Mizuki. 4★ characters: 48 in all, three
+ * featured per Character Event banner and 45 off-banner.
+ */
+export const POOLS = { standard5: 8, featured4: 3, offBanner4: 45 } as const;
+
+/**
+ * 4★ rates (community model, matches Paimon.moe): `base` per pull, `soft` on the soft-pity pull
+ * since the last 4★, certain on `hard`. A 5★ takes priority and pushes a due 4★ to the next pull.
+ * `featured` is the 4★ 50/50 (with a guarantee after a loss); `offCharacter` is the share of
+ * characters among non-featured 4★s, from Paimon.moe's measured mix over the last 12 banners of each
+ * type (character banner: 66.5% featured, 5.1% characters, 28.4% weapons; weapon banner: 79.9%
+ * featured, 18.4% characters, 1.7% weapons). Featured 4★s are characters on the character banner
+ * and weapons on the weapon banner.
+ */
+export const FOUR_STAR: Readonly<
+	Record<
+		Banner,
+		{
+			base: number;
+			softAt: number;
+			soft: number;
+			hard: number;
+			featured: number;
+			offCharacter: number;
+		}
+	>
+> = {
+	character: {
+		base: 0.051,
+		softAt: 9,
+		soft: 0.561,
+		hard: 10,
+		featured: 0.5,
+		offCharacter: 5.1 / 33.5
+	},
+	weapon: { base: 0.06, softAt: 8, soft: 0.66, hard: 9, featured: 0.75, offCharacter: 18.4 / 20.1 }
+};

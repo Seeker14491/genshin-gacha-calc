@@ -31,6 +31,18 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(got.history).toEqual(['won', 'won']);
 	});
 
+	it('include the Starglitter setting only when it is on', () => {
+		const p = plan();
+		const json = (q: UiPlan) => atob(encodeShare(q).replace(/-/g, '+').replace(/_/g, '/'));
+		p.budget.starglitter.maxedShare = 0.8;
+		expect(json(p)).not.toContain('starglitter');
+		expect(decodeShare(encodeShare(p), defaultPlan())!.budget.starglitter.on).toBe(false);
+		p.budget.starglitter.on = true;
+		const got = decodeShare(encodeShare(p), defaultPlan())!;
+		expect(got.budget.starglitter).toEqual({ on: true, maxedShare: 0.8 });
+		expect(samePlan(got, p)).toBe(true);
+	});
+
 	it('include the counter-2 setting only when non-default', () => {
 		const p = plan();
 		const json = (q: UiPlan) => atob(encodeShare(q).replace(/-/g, '+').replace(/_/g, '/'));

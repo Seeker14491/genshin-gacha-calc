@@ -1,12 +1,10 @@
 <script lang="ts">
-	// Budget (PLAN.md §1.6, §4.2): total pulls, or computed from currency with per-source toggles.
-	import {
-		CURRENCY_SOURCES,
-		STARGLITTER_FATES_PER_MONTH,
-		type CurrencySource
-	} from '#lib/engine/index.js';
+	// Budget (PLAN.md §1.6, §4.2): total pulls, or computed from currency with per-source toggles,
+	// and whether Starglitter from the plan's pulls counts. With it on, the budget is in fates.
+	import { CURRENCY_SOURCES, type CurrencySource } from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
 	import NumberField from './NumberField.svelte';
+	import StarglitterControl from './StarglitterControl.svelte';
 
 	const b = $derived(store.plan.budget);
 	const view = $derived(store.budget);
@@ -16,10 +14,12 @@
 		crystals: 'Genesis Crystals',
 		starglitter: 'Masterless Starglitter'
 	};
-	const tabs = [
-		{ mode: 'pulls', label: 'Total pulls' },
+	const sg = $derived(b.starglitter.on);
+	const unit = $derived(sg ? 'fates' : 'pulls');
+	const tabs = $derived([
+		{ mode: 'pulls', label: sg ? 'Total fates' : 'Total pulls' },
 		{ mode: 'currency', label: 'From currency' }
-	] as const;
+	] as const);
 	const fmt = (n: number) => n.toLocaleString('en-US');
 </script>
 
@@ -49,12 +49,14 @@
 	<div id="budget-panel" role="tabpanel" class="space-y-3">
 		{#if b.mode === 'pulls'}
 			<NumberField
-				label="Total pulls"
+				label={sg ? 'Total fates' : 'Total pulls'}
 				bind:value={b.pulls}
 				min={0}
 				step={10}
 				inputClass="w-24"
-				hint="Intertwined Fates you have or will have, for the whole plan"
+				hint={sg
+					? 'Intertwined Fates you have or will have; Starglitter from their pulls buys more'
+					: 'Intertwined Fates you have or will have, for the whole plan'}
 				issues={store.issuesAt('budget')}
 			/>
 		{:else}
@@ -84,7 +86,8 @@
 				{@const d = view.breakdown}
 				<div class="rounded-md bg-sunken px-3 py-2 text-sm" aria-live="polite">
 					<p>
-						<strong class="tabular-nums">{fmt(d.pulls)}</strong> pulls =
+						<strong class="tabular-nums">{fmt(d.pulls)}</strong>
+						{unit} =
 						<span class="tabular-nums">{fmt(d.fromFates)}</span> Fates +
 						<span class="tabular-nums">{fmt(d.fromGems)}</span> from Primogems{b.currency.include
 							.crystals
@@ -93,16 +96,15 @@
 					</p>
 					<p class="mt-1 text-xs text-muted">
 						{fmt(d.gemsLeft)} Primogems left ({fmt(d.gemsShort)} short of the next pull) ·
-						{d.starglitterLeft} Starglitter left ({d.starglitterShort} short)
+						{#if sg && b.currency.include.starglitter}
+							{d.starglitterLeft} Starglitter left, counted with the refunds
+						{:else}
+							{d.starglitterLeft} Starglitter left ({d.starglitterShort} short)
+						{/if}
 					</p>
-					{#if d.fromStarglitter > STARGLITTER_FATES_PER_MONTH}
-						<p class="mt-1 text-xs text-muted">
-							Paimon's Bargains sells at most {STARGLITTER_FATES_PER_MONTH} Intertwined Fates a month
-							for Starglitter.
-						</p>
-					{/if}
 				</div>
 			{/if}
 		{/if}
 	</div>
+	<div class="border-t border-line pt-3"><StarglitterControl /></div>
 </section>

@@ -49,8 +49,10 @@ export function milestoneCount(o: NormObjective): number {
 
 export interface NormalizedPlan {
 	counter2Win: number;
-	/** Committed budget in pulls, if any. */
+	/** Committed budget in pulls (fates in Starglitter mode), if any. */
 	budget: number | null;
+	/** Starglitter mode: the slider t and the Starglitter in hand. */
+	starglitter: { t: number; leftover: number } | null;
 	start: {
 		character: { pity: number; guaranteed: boolean; counter: Counter | 'unknown' };
 		weapon: { pity: number; guaranteed: boolean };
@@ -115,9 +117,25 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 		);
 	}
 
+	let starglitter: NormalizedPlan['starglitter'] = null;
+	if (input.starglitter) {
+		const t = input.starglitter.maxedShare;
+		const leftover = input.starglitter.leftover ?? 0;
+		if (typeof t !== 'number' || !(t >= 0 && t <= 1)) {
+			error('starglitter.maxedShare', 'maxed-share', 'The share at C6 must be from 0% to 100%.');
+		} else if (!isInt(leftover) || leftover < 0) {
+			error(
+				'starglitter.leftover',
+				'leftover-range',
+				'Starglitter in hand must be a whole number, 0 or more.'
+			);
+		} else starglitter = { t, leftover };
+	}
+
 	const budget = input.budget ?? null;
 	if (budget !== null && (!isInt(budget) || budget < 0)) {
-		error('budget', 'budget-range', 'The budget must be a whole number of pulls.');
+		const unit = input.starglitter ? 'fates' : 'pulls';
+		error('budget', 'budget-range', `The budget must be a whole number of ${unit}.`);
 	}
 
 	const objectives: NormObjective[] = [];
@@ -238,6 +256,7 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 		plan: {
 			counter2Win,
 			budget,
+			starglitter,
 			start: {
 				character: { pity: ch.pity, guaranteed: ch.guaranteed, counter: ch.counter },
 				weapon: { pity: wp.pity, guaranteed: wp.guaranteed }

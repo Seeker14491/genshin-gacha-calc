@@ -4,9 +4,10 @@ export { validatePlan } from './plan/normalize';
 export { PlanCache } from './plan/compose';
 export { probAt, type Prob, type Exact, type Curve } from './dist/prob';
 export { mean, quantile, type Dist } from './dist/pmf';
-export { formatProb, type Precision, type FormattedProb } from './format';
+export { formatProb, sci, type Precision, type FormattedProb, type SupportInfo } from './format';
 export { longRunFeaturedRate, counterPrior, type Counter } from './model/character';
 export { replayHistory, type FiveStarResult, type HistoryReplay } from './model/history';
+export { fourStarRefundShare } from './model/starglitter';
 export * from './currency';
 export {
 	MODEL_VERSION,
@@ -14,4 +15,5 @@ export {
 	COUNTER2_WIN_RANGE,
 	MAX_PITY_INPUT
 } from './model/params';
+export { FFT_FLOOR } from './dist/cost';
 export type * from './plan/types';

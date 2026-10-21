@@ -5,7 +5,7 @@
 	import { DEFAULT_COUNTER2_WIN, probAt, type PlanResult } from '#lib/engine/index.js';
 	import { describeOption } from '#lib/state/fatepoint.js';
 	import { store } from '#lib/state/plan.svelte.js';
-	import type { Series } from '#lib/state/results.js';
+	import { unitWords, type Series } from '#lib/state/results.js';
 	import { weaponNames } from '#lib/state/schema.js';
 	import OutcomeBar from '../charts/OutcomeBar.svelte';
 	import Segmented from '../inputs/Segmented.svelte';
@@ -14,6 +14,7 @@
 	let { result, series }: { result: PlanResult; series: Series[] } = $props();
 
 	const pulls = $derived(store.shownBudget);
+	const unit = $derived(unitWords(result.unit));
 	const precision = $derived(store.plan.settings.precision);
 	const custom = $derived(store.plan.settings.counter2Win);
 	const groups = $derived.by(() => {
@@ -45,7 +46,8 @@
 <section class="space-y-4 card" aria-labelledby="results-title">
 	<div class="flex flex-wrap items-center justify-between gap-2">
 		<h2 id="results-title" class="text-base font-semibold">
-			At your budget{#if pulls !== null}: <span class="tabular-nums">{fmt(pulls)}</span> pulls{/if}
+			At your budget{#if pulls !== null}: <span class="tabular-nums">{fmt(pulls)}</span>
+				{unit.many}{/if}
 			{#if store.preview !== null}<span class="ml-1 text-xs font-normal text-muted"
 					>(previewing)</span
 				>{/if}
@@ -99,7 +101,11 @@
 										></span>{s.m.label}
 									</th>
 									<td class="py-1.5 text-right text-xl font-semibold">
-										<ProbText prob={probAt(s.m, pulls)} {precision} support={s.m} />
+										<ProbText
+											prob={probAt(s.m, pulls)}
+											{precision}
+											support={{ ...s.m, unit: result.unit }}
+										/>
 									</td>
 								</tr>
 							{/each}
@@ -111,7 +117,8 @@
 						<p class="mt-1 text-xs text-muted">
 							Assumes: {describeOption(info.options[info.selected], info, names)}
 							({SOURCE[info.source]}).
-							{#if info.selected !== info.recommended && rec.atBudget}
+							<!-- The options' own chances are in pulls; next to Starglitter-mode chances they mislead. -->
+							{#if info.selected !== info.recommended && rec.atBudget && result.unit === 'pulls'}
 								The recommended choice gives
 								<ProbText prob={rec.atBudget} {precision} badges={false} /> for both weapons.
 							{/if}

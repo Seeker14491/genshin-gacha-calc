@@ -18,6 +18,7 @@
 	const otherSlot = $derived<WeaponSlot>(view.hold === 'primary' ? 'secondary' : 'primary');
 	const precision = $derived(store.plan.settings.precision);
 	const hasBudget = $derived(store.budget.pulls !== null);
+	const inFates = $derived(store.engine?.result?.unit === 'fates');
 	const title = $derived(
 		view.fatePoint
 			? `Give up the Fate Point toward ${names[view.hold]}`
@@ -117,5 +118,11 @@
 	{/if}
 	{#if !hasBudget}
 		<p class="text-xs text-muted">Enter a budget to compare the options.</p>
+	{:else if inFates && info.comparedAt !== null}
+		<p class="text-xs text-muted">
+			With Starglitter counted, the options are compared without it, at about
+			<span class="tabular-nums">{info.comparedAt.toLocaleString('en-US')}</span> pulls: your budget plus
+			its average refunds.
+		</p>
 	{/if}
 </fieldset>

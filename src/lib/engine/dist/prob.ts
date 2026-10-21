@@ -8,22 +8,30 @@ export interface Prob {
 	readonly p: number;
 	readonly q: number;
 	readonly exact: Exact;
+	/** p or q below this is not resolved (Starglitter mode). */
+	readonly floor?: number;
 }
 
 export const IMPOSSIBLE: Prob = { p: 0, q: 1, exact: 'zero' };
 export const GUARANTEED: Prob = { p: 1, q: 0, exact: 'one' };
 
-/** Cumulative curve of one milestone: cdf/sf indexed by pulls N = 0 … guaranteedFrom. */
+/**
+ * Cumulative curve of one milestone: cdf/sf indexed by budget N = 0 … guaranteedFrom, in pulls (or
+ * in fates in Starglitter mode).
+ */
 export interface Curve {
 	readonly possibleFrom: number;
 	readonly guaranteedFrom: number;
 	readonly cdf: Float64Array;
 	readonly sf: Float64Array;
+	/** Values below this are not resolved (Starglitter mode). */
+	readonly floor?: number;
 }
 
-/** P(milestone reached within N pulls). */
+/** P(milestone reached within budget N). */
 export function probAt(c: Curve, N: number): Prob {
 	if (N < c.possibleFrom) return IMPOSSIBLE;
 	if (N >= c.guaranteedFrom) return GUARANTEED;
+	if (c.floor) return { p: c.cdf[N], q: c.sf[N], exact: null, floor: c.floor };
 	return { p: c.cdf[N], q: c.sf[N], exact: null };
 }

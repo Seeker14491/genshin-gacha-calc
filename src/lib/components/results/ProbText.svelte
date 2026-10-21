@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatProb, type Precision, type Prob } from '#lib/engine/index.js';
+	import { formatProb, type Precision, type Prob, type SupportInfo } from '#lib/engine/index.js';
 
 	let {
 		prob,
@@ -9,7 +9,7 @@
 	}: {
 		prob: Prob;
 		precision: Precision;
-		support?: { possibleFrom: number; guaranteedFrom: number };
+		support?: SupportInfo;
 		badges?: boolean;
 	} = $props();
 

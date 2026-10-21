@@ -377,3 +377,42 @@ test('the phone budget bar previews while sliding and commits on release', async
 	await expect(bar.getByRole('slider')).toHaveCount(0);
 	await expect(bar).toContainText('from your currency');
 });
+
+test('Starglitter mode counts refunds, in fates, and follows the slider', async ({ page }) => {
+	await open(page);
+	const chance = async () =>
+		Number((await row(page, 'Character 1 C0').innerText()).match(/[\d.]+(?=%)/)![0]);
+	await pulls(page).fill('70');
+	await expect(results(page)).toContainText('70 pulls');
+	const withoutSg = await chance();
+	await page
+		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
+		.check({ force: true });
+	await expect(results(page).getByRole('heading')).toContainText('70 fates');
+	await expect(page.getByRole('heading', { name: 'Fates needed' })).toBeVisible();
+	await expect(page.getByText('Starglitter mode is approximate')).toBeVisible();
+	await expect.poll(chance).toBeGreaterThan(withoutSg);
+	const half = await chance();
+
+	// Owning more at C6 refunds more, so every chance rises with the slider.
+	const slider = page.getByRole('slider', { name: 'Other characters already at C6' });
+	await slider.fill('0');
+	await expect(
+		page.getByText(/pays back about 3\.7% .* 4\.9% on the weapon banner/s)
+	).toBeVisible();
+	await expect.poll(chance).toBeLessThan(half);
+	await slider.fill('1');
+	await expect(
+		page.getByText(/pays back about 10\.8% .* 7\.6% on the weapon banner/s)
+	).toBeVisible();
+	await expect.poll(chance).toBeGreaterThan(half);
+
+	// Guaranteed uses the least Starglitter the pulls could give.
+	await slider.fill('0.5');
+	const fates = page.getByRole('spinbutton', { name: 'Total fates' });
+	await fates.fill('178');
+	await expect(row(page, 'Character 1 C0')).toContainText('Guaranteed');
+	await fates.fill('177');
+	await expect(row(page, 'Character 1 C0')).not.toContainText('Guaranteed');
+	await expect(row(page, 'Character 1 C0')).toContainText('99.99');
+});

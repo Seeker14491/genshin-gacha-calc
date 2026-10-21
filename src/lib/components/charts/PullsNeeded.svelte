@@ -1,17 +1,32 @@
 <script lang="ts">
 	// Pulls needed (PLAN.md §4.3, item 3): per milestone, the range from possible to guaranteed, a
 	// 25–75% box, 5–95% whiskers, the median (dot) and mean (tick), and the pulls for a chosen
-	// confidence. Linear axis.
+	// confidence. Linear axis. In Starglitter mode, fates needed.
 	import { scaleLinear } from 'd3-scale';
-	import { pullsNeeded, quantileOf, CONFIDENCE, type Series } from '#lib/state/results.js';
+	import {
+		pullsNeeded,
+		quantileOf,
+		unitWords,
+		CONFIDENCE,
+		type Series,
+		type Unit
+	} from '#lib/state/results.js';
 	import Segmented from '../inputs/Segmented.svelte';
 
 	let {
 		series,
+		unit,
 		budget,
 		confidence = $bindable(),
 		stale = false
-	}: { series: Series[]; budget: number | null; confidence: number; stale?: boolean } = $props();
+	}: {
+		series: Series[];
+		unit: Unit;
+		budget: number | null;
+		confidence: number;
+		stale?: boolean;
+	} = $props();
+	const u = $derived(unitWords(unit));
 
 	let width = $state(560);
 	let hover = $state<number | null>(null);
@@ -31,7 +46,7 @@
 
 <figure class="space-y-3" aria-labelledby="needed-title">
 	<div class="flex flex-wrap items-center justify-between gap-2">
-		<h2 id="needed-title" class="text-base font-semibold">Pulls needed</h2>
+		<h2 id="needed-title" class="text-base font-semibold">{u.title} needed</h2>
 		<Segmented
 			legend="Confidence"
 			size="sm"
@@ -177,7 +192,7 @@
 		<ul
 			class="text-right text-xs"
 			style:padding-top="{M.top}px"
-			aria-label="Pulls for {pctLabel(confidence)} confidence"
+			aria-label="{u.title} for {pctLabel(confidence)} confidence"
 		>
 			{#each rows as r (r.s.m.id)}
 				<li class="flex items-center justify-end gap-1" style:height="{ROW}px">
@@ -189,6 +204,6 @@
 	</div>
 	<p class="text-xs text-muted">
 		Box: 25–75% of outcomes; whiskers: 5–95%; dot: median; tick: mean; thin line: possible to
-		guaranteed. Right column: pulls for a {pctLabel(confidence)} chance.
+		guaranteed. Right column: {u.many} for a {pctLabel(confidence)} chance.
 	</p>
 </figure>

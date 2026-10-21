@@ -76,8 +76,21 @@ export interface PlanInput {
 		/** Advanced setting: featured chance of a 50/50 at Radiance counter 2, in [0.5, 1]. */
 		radianceCounter2Win?: number;
 	};
-	/** The committed budget in pulls. Only picks recommended strategies; curves cover every budget. */
+	/**
+	 * The committed budget in pulls (fates in Starglitter mode). Only picks recommended strategies;
+	 * curves cover every budget.
+	 */
 	budget?: number;
+	/**
+	 * Count the Starglitter refunded by the plan's own pulls (PLAN.md §2.6). Budgets and curves are
+	 * then in fates, with `leftover` Starglitter in hand on top.
+	 */
+	starglitter?: {
+		/** Share of non-target characters already at C6 when the plan starts, 0–1. */
+		maxedShare: number;
+		/** Starglitter in hand that does not make a whole fate yet. Default 0. */
+		leftover?: number;
+	};
 }
 
 export interface Issue {
@@ -101,7 +114,7 @@ export interface MilestoneResult extends Curve {
 	copy: number;
 	/** Constellation or refinement reached (−1 for 'complete'). */
 	level: number;
-	/** P(milestone reached exactly at pull N) for N = pmf.start + i. */
+	/** P(the milestone needs exactly N pulls, or N fates in Starglitter mode) for N = pmf.start + i. */
 	pmf: Dist;
 }
 
@@ -113,10 +126,13 @@ export interface StrategyOption {
 	to: WeaponSlot | null;
 	/** Switch before the pull at this pity if no 5★ yet; null = never. Equal to the start pity = now. */
 	switchAt: number | null;
-	/** Objective completion under this option, composed with the earlier objectives. */
+	/** Objective completion under this option, composed with the earlier objectives (pulls). */
 	possibleFrom: number;
 	guaranteedFrom: number;
-	/** P(objective complete within the budget); null without a budget. */
+	/**
+	 * P(objective complete within the budget); null without a budget. In Starglitter mode, at the
+	 * budget's equivalent in pulls.
+	 */
 	atBudget: Prob | null;
 }
 
@@ -138,6 +154,11 @@ export interface WeaponStrategyResult {
 	 * within 0.1 pp of the best at every budget, or min-E's first move when there is no budget.
 	 */
 	source: 'explicit' | 'budget' | 'dominant' | 'no-budget';
+	/**
+	 * Budget in pulls the options are compared at: the budget, or in Starglitter mode its rough
+	 * equivalent in pulls (the options themselves are always in pulls). Null without a budget.
+	 */
+	comparedAt: number | null;
 	/** True when options cross by at least 0.1 pp each way, so the choice matters. */
 	showControl: boolean;
 	/** Rule of thumb: keep holding while at least this many pulls remain (null when it doesn't apply). */
@@ -148,6 +169,8 @@ export interface WeaponStrategyResult {
 
 export interface PlanResult {
 	modelVersion: string;
+	/** Unit of every budget and curve: pulls, or fates in Starglitter mode. */
+	unit: 'pulls' | 'fates';
 	/** False when the input has errors; `milestones` is then empty. */
 	ok: boolean;
 	issues: Issue[];

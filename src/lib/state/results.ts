@@ -10,6 +10,14 @@ import {
 } from '#lib/engine/index.js';
 import { milestoneColors, type ModeColor } from '../components/charts/palette.js';
 
+export type Unit = PlanResult['unit'];
+
+/** Words for a budget unit: pulls, or fates in Starglitter mode. */
+export const unitWords = (unit: Unit) =>
+	unit === 'fates'
+		? { one: 'fate', many: 'fates', title: 'Fates' }
+		: { one: 'pull', many: 'pulls', title: 'Pulls' };
+
 /** Milestones of one objective, in order, each with its ramp color. */
 export interface Series {
 	m: MilestoneResult;

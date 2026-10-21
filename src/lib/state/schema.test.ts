@@ -87,6 +87,22 @@ describe('budget from currency', () => {
 		expect(toPlanInput(p).budget).toBe(11);
 	});
 
+	it('counts Starglitter in fates, with the starting remainder as leftover', () => {
+		const p = defaultPlan();
+		expect(toPlanInput(p).starglitter).toBeUndefined();
+		p.budget.starglitter.on = true;
+		expect(toPlanInput(p).starglitter).toEqual({ maxedShare: 0.5, leftover: 0 });
+		p.budget.mode = 'currency';
+		p.budget.currency.amounts = { fates: 10, primogems: 0, crystals: 0, starglitter: 13 };
+		p.budget.starglitter.maxedShare = 0.25;
+		const input = toPlanInput(p);
+		expect(input.budget).toBe(12);
+		expect(input.starglitter).toEqual({ maxedShare: 0.25, leftover: 3 });
+		expect(validatePlan(input)).toEqual([]);
+		p.budget.currency.include.starglitter = false;
+		expect(toPlanInput(p).starglitter).toEqual({ maxedShare: 0.25, leftover: 0 });
+	});
+
 	it('invalid amounts are UI errors and give no budget', () => {
 		const p = defaultPlan();
 		p.budget.mode = 'currency';

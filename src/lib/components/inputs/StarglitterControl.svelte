@@ -1,0 +1,81 @@
+<script lang="ts">
+	// "Count Starglitter from these pulls" (PLAN.md §2.6, §4.2): the toggle and the ownership slider t,
+	// with the 4★ refund it implies on each banner. The slider previews while dragging and commits on
+	// release, since a long plan takes a few hundred ms to recompute.
+	import { FFT_FLOOR, fourStarRefundShare, sci } from '#lib/engine/index.js';
+	import { store } from '#lib/state/plan.svelte.js';
+	import FieldIssues from './FieldIssues.svelte';
+	import Toggle from './Toggle.svelte';
+
+	const uid = $props.id();
+	const sg = $derived(store.plan.budget.starglitter);
+	let draft = $state<number | null>(null);
+	const t = $derived(Math.min(1, Math.max(0, draft ?? sg.maxedShare)));
+	const back = $derived({
+		character: fourStarRefundShare('character', t),
+		weapon: fourStarRefundShare('weapon', t)
+	});
+	const pct = (x: number, d = 0) => `${(x * 100).toFixed(d)}%`;
+
+	function commit(e: Event & { currentTarget: HTMLInputElement }) {
+		sg.maxedShare = Math.round(e.currentTarget.valueAsNumber * 100) / 100;
+		draft = null;
+	}
+</script>
+
+<div class="space-y-2">
+	<Toggle label="Count Starglitter from these pulls" bind:checked={sg.on} />
+	{#if sg.on}
+		<div class="space-y-1.5 rounded-md bg-sunken px-3 py-2">
+			<label for="sg-{uid}" class="flex justify-between gap-2 text-sm font-medium">
+				Other characters already at C6
+				<span class="tabular-nums">{pct(t)}</span>
+			</label>
+			<input
+				id="sg-{uid}"
+				type="range"
+				class="w-full accent-accent-ink"
+				min="0"
+				max="1"
+				step="0.01"
+				value={t}
+				aria-valuetext="{pct(t)} of other characters at C6"
+				oninput={(e) => (draft = e.currentTarget.valueAsNumber)}
+				onchange={commit}
+			/>
+			<div class="flex justify-between text-xs text-muted" aria-hidden="true">
+				<span>Owns nothing</span><span>Everything at C6</span>
+			</div>
+			<FieldIssues issues={store.issuesAt('starglitter.maxedShare')} />
+			<p class="text-xs text-muted" aria-live="polite">
+				4★ Starglitter over 90 pulls pays back about
+				<span class="tabular-nums">{pct(back.character, 1)}</span> of their cost on the character
+				banner and <span class="tabular-nums">{pct(back.weapon, 1)}</span> on the weapon banner.
+			</p>
+			<details class="text-xs">
+				<summary class="cursor-pointer font-medium">How Starglitter is counted</summary>
+				<div class="mt-1 space-y-1 text-muted">
+					<p>
+						Every 4★ and 5★ refunds Masterless Starglitter, and Paimon's Bargains sells an
+						Intertwined Fate for 5, with no monthly limit. With this on, the budget is the fates you
+						start with, and Starglitter from the plan's own pulls buys more, but only once it has
+						arrived.
+					</p>
+					<p>
+						Your targets' copies are counted exactly from the cards. For everyone else, the slider
+						sets the share of each group (standard 5★s, the banner's three 4★s, the other 4★s)
+						already at C6; the rest start unowned, and copies pulled during the plan count as they
+						arrive. Starglitter left over from your currency (under 5) joins the first refunds.
+					</p>
+					<p>"Guaranteed" assumes the least Starglitter the pulls could give.</p>
+					<p>
+						This mode approximates the 4★ refunds and when they arrive. Checked against a
+						pull-by-pull simulation it stays within 0.2 percentage points, and it does not resolve
+						chances within {sci(FFT_FLOOR * 100, 1)}&#8239;% of 0% or 100%. Fate Point options are
+						compared without Starglitter.
+					</p>
+				</div>
+			</details>
+		</div>
+	{/if}
+</div>

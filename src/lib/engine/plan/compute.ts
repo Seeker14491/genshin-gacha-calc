@@ -1,8 +1,14 @@
 // computePlan(input) → PlanResult. Objectives run in plan order; for each one the composer, the
 // exact support analysis and (for two-weapon objectives) the strategy resolution advance together,
 // because the recommended Fate Point timing depends on when the objective starts.
-import { cumulative, end } from '../dist/pmf';
-import { MODEL_VERSION } from '../model/params';
+//
+// In Starglitter mode the curves come from the cost-domain composer (cost.ts) and its support walk
+// (support-sg.ts), in fates. Strategies are still chosen in pulls, at the budget's equivalent.
+import { FFT_FLOOR } from '../dist/cost';
+import { cumulative, end, type Dist } from '../dist/pmf';
+import { MODEL_VERSION, STARGLITTER } from '../model/params';
+import { meanInterval } from '../model/pity';
+import { fourStarRates } from '../model/starglitter';
 import { minEDecision } from '../model/weapon';
 import {
 	composeObjective,
@@ -11,38 +17,72 @@ import {
 	type Offsets,
 	type PlanCache
 } from './compose';
+import { composeSgObjective, initialSgContext, type SgContext } from './cost';
 import {
+	initialCarries,
 	objectiveSpecKey,
 	weaponStartState,
 	type ModelSettings,
 	type ResolvedObjective,
 	type ResolvedStrategy
 } from './kernels';
-import { normalizePlan, type NormObjective, type NormWeaponObjective } from './normalize';
+import {
+	normalizePlan,
+	type NormalizedPlan,
+	type NormObjective,
+	type NormWeaponObjective
+} from './normalize';
 import { resolveWeaponStrategy } from './strategy';
 import { initialSpans, supportStep, type Spans } from './support';
+import { fatesFor, starglitterSupport } from './support-sg';
 import type { MilestoneResult, PlanInput, PlanResult, WeaponStrategyResult } from './types';
 
 export function computePlan(input: PlanInput, cache?: PlanCache): PlanResult {
+	return runPlan(input, cache).result;
+}
+
+/** computePlan, plus the normalized plan and the strategies it resolved (for the simulator). */
+export function runPlan(
+	input: PlanInput,
+	cache?: PlanCache
+): { result: PlanResult; plan: NormalizedPlan | null; objectives: ResolvedObjective[] } {
 	const { plan, issues } = normalizePlan(input);
+	const unit = input.starglitter ? 'fates' : 'pulls';
 	if (!plan) {
-		return { modelVersion: MODEL_VERSION, ok: false, issues, milestones: [], strategies: [] };
+		const result: PlanResult = {
+			modelVersion: MODEL_VERSION,
+			unit,
+			ok: false,
+			issues,
+			milestones: [],
+			strategies: []
+		};
+		return { result, plan, objectives: [] };
 	}
 	const model: ModelSettings = { counter2Win: plan.counter2Win };
+	const sg = plan.starglitter;
+	const strategyBudget =
+		sg && plan.budget !== null ? equivalentPulls(plan.budget, sg) : plan.budget;
 	let offsets = initialOffsets(plan);
 	let spans = initialSpans(plan);
+	let sgOffsets = offsets;
+	let sgContext: SgContext | null = sg && initialSgContext(sg.t);
+	let fft = false;
 	let prefix = JSON.stringify({ model, start: plan.start });
 	const milestones: MilestoneResult[] = [];
 	const strategies: WeaponStrategyResult[] = [];
+	const resolvedAll: ResolvedObjective[] = [];
+	const requirements: Dist[][] = [];
 
 	plan.objectives.forEach((o, i) => {
 		let resolved: ResolvedObjective;
 		if (o.kind === 'character') resolved = o;
 		else {
-			const r = resolveWeapon(o, i, offsets, spans, plan.budget, prefix, cache);
+			const r = resolveWeapon(o, i, offsets, spans, strategyBudget, prefix, cache);
 			resolved = { ...o, strategy: r.strategy };
 			if (r.info) strategies.push(r.info);
 		}
+		resolvedAll.push(resolved);
 		prefix += `/${objectiveSpecKey(resolved)}`;
 		let stage = cache?.get(prefix);
 		if (!stage) {
@@ -50,13 +90,64 @@ export function computePlan(input: PlanInput, cache?: PlanCache): PlanResult {
 			cache?.set(prefix, stage);
 		}
 		const support = supportStep(resolved, spans, model);
-		const labels = milestoneLabels(o);
-		stage.milestones.forEach((pmf, m) => {
-			const { possibleFrom, guaranteedFrom } = support.milestones[m];
-			if (pmf.start < possibleFrom || end(pmf) > guaranteedFrom) {
-				throw new Error(`Support mismatch for ${o.id} milestone ${m + 1}`);
+		if (sg && sgContext) {
+			const key = `sg${sg.t}|${prefix}`;
+			let s = cache?.getSg(key);
+			if (!s) {
+				s = composeSgObjective(resolved, sgOffsets, model, sgContext, fft);
+				cache?.setSg(key, s);
 			}
-			milestones.push({
+			requirements.push(s.milestones);
+			sgOffsets = s.next;
+			sgContext = s.context;
+			fft = s.fft;
+		} else {
+			const labels = milestoneLabels(o);
+			stage.milestones.forEach((pmf, m) => {
+				const { possibleFrom, guaranteedFrom } = support.milestones[m];
+				if (pmf.start < possibleFrom || end(pmf) > guaranteedFrom) {
+					throw new Error(`Support mismatch for ${o.id} milestone ${m + 1}`);
+				}
+				milestones.push({
+					id: `${o.id}#${m + 1}`,
+					objectiveId: o.id,
+					objectiveIndex: i,
+					...labels[m],
+					possibleFrom,
+					guaranteedFrom,
+					pmf,
+					...cumulative(pmf, guaranteedFrom)
+				});
+			});
+		}
+		offsets = stage.next;
+		spans = support.next;
+	});
+	if (sg) milestones.push(...starglitterMilestones(plan, sg, resolvedAll, requirements));
+	return {
+		result: { modelVersion: MODEL_VERSION, unit, ok: true, issues, milestones, strategies },
+		plan,
+		objectives: resolvedAll
+	};
+}
+
+/** Curves in fates from the requirement distributions (Starglitter). */
+function starglitterMilestones(
+	plan: NormalizedPlan,
+	sg: { t: number; leftover: number },
+	objectives: ResolvedObjective[],
+	requirements: Dist[][]
+): MilestoneResult[] {
+	const starts = initialCarries(plan).map((c) => c.carry);
+	const support = starglitterSupport(objectives, starts, plan.counter2Win, sg.t);
+	const out: MilestoneResult[] = [];
+	objectives.forEach((o, i) => {
+		const labels = milestoneLabels(o);
+		requirements[i].forEach((R, m) => {
+			const possibleFrom = fatesFor(support[i][m].rMin, sg.leftover);
+			const guaranteedFrom = Math.max(possibleFrom, fatesFor(support[i][m].rMax, sg.leftover));
+			const pmf = toFates(R, sg.leftover, possibleFrom, guaranteedFrom);
+			out.push({
 				id: `${o.id}#${m + 1}`,
 				objectiveId: o.id,
 				objectiveIndex: i,
@@ -64,13 +155,41 @@ export function computePlan(input: PlanInput, cache?: PlanCache): PlanResult {
 				possibleFrom,
 				guaranteedFrom,
 				pmf,
-				...cumulative(pmf, guaranteedFrom)
+				...cumulative(pmf, guaranteedFrom),
+				floor: FFT_FLOOR
 			});
 		});
-		offsets = stage.next;
-		spans = support.next;
 	});
-	return { modelVersion: MODEL_VERSION, ok: true, issues, milestones, strategies };
+	return out;
+}
+
+/**
+ * Fates needed, from the requirement in Starglitter. The approximate model can put a little mass
+ * outside the exact support (it ignores headroom and pigeonhole extremes); it moves to the ends.
+ */
+function toFates(R: Dist, leftover: number, lo: number, hi: number): Dist {
+	const p = new Float64Array(hi - lo + 1);
+	for (let i = 0; i < R.p.length; i++) {
+		if (!R.p[i]) continue;
+		const F = Math.min(hi, Math.max(lo, fatesFor(R.start + i, leftover)));
+		p[F - lo] += R.p[i];
+	}
+	return { start: lo, p };
+}
+
+/**
+ * A fate budget's rough equivalent in pulls, for choosing weapon strategies: the budget's
+ * Starglitter over the net cost of a weapon-banner pull after its average refund.
+ */
+function equivalentPulls(fates: number, sg: { t: number; leftover: number }): number {
+	const r = fourStarRates('weapon');
+	const offValue = STARGLITTER.char4[1] + (STARGLITTER.char4[2] - STARGLITTER.char4[1]) * sg.t;
+	const refund =
+		(r.all - r.offCharacter) * STARGLITTER.weapon4 +
+		r.offCharacter * offValue +
+		STARGLITTER.weapon5 / meanInterval('weapon');
+	const total = STARGLITTER.perFate * fates + sg.leftover;
+	return Math.floor(total / (STARGLITTER.perFate - refund));
 }
 
 function resolveWeapon(

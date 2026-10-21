@@ -2,15 +2,27 @@
 	// Results table (PLAN.md §4.3, item 4): the accessible twin of the charts. Sortable, with
 	// copy-as-text (tab-separated, so it pastes into a spreadsheet).
 	import { formatProb, type Precision } from '#lib/engine/index.js';
-	import { tableRows, type Series, type TableRow } from '#lib/state/results.js';
+	import {
+		tableRows,
+		unitWords,
+		type Series,
+		type TableRow,
+		type Unit
+	} from '#lib/state/results.js';
 
 	let {
 		series,
+		unit,
 		budget,
 		confidence,
 		precision
-	}: { series: Series[]; budget: number | null; confidence: number; precision: Precision } =
-		$props();
+	}: {
+		series: Series[];
+		unit: Unit;
+		budget: number | null;
+		confidence: number;
+		precision: Precision;
+	} = $props();
 
 	type Key = 'order' | 'budget' | 'possible' | 'median' | 'mean' | 'conf' | 'guaranteed';
 	let sortKey = $state<Key>('order');
@@ -42,7 +54,7 @@
 	});
 	const columns: { key: Key; label: () => string; numeric: boolean }[] = [
 		{ key: 'order', label: () => 'Milestone', numeric: false },
-		{ key: 'budget', label: () => `At ${budget ?? '—'} pulls`, numeric: true },
+		{ key: 'budget', label: () => `At ${budget ?? '—'} ${unitWords(unit).many}`, numeric: true },
 		{ key: 'possible', label: () => 'Possible from', numeric: true },
 		{ key: 'median', label: () => 'Median', numeric: true },
 		{ key: 'mean', label: () => 'Mean', numeric: true },

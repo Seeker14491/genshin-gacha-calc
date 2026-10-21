@@ -4,8 +4,6 @@
 
 export const PRIMOGEMS_PER_PULL = 160;
 export const STARGLITTER_PER_PULL = 5;
-/** Paimon's Bargains sells at most this many Intertwined Fates for Starglitter each month. */
-export const STARGLITTER_FATES_PER_MONTH = 5;
 
 export type CurrencySource = 'fates' | 'primogems' | 'crystals' | 'starglitter';
 

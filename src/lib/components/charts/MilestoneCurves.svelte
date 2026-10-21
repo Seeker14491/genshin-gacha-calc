@@ -1,5 +1,6 @@
 <script lang="ts">
-	// Milestone curves (PLAN.md §4.3, item 1): P(reached within N pulls) per milestone, or per pull.
+	// Milestone curves (PLAN.md §4.3, item 1): P(reached within N pulls) per milestone, or per pull;
+	// in Starglitter mode, within a budget of N fates.
 	// Linear axes only; near-0 / near-100% precision lives in the tooltip and labels, which follow
 	// the §3 display rules. The budget line can be dragged: views follow at once, the engine only
 	// on release.
@@ -13,7 +14,7 @@
 		type Precision,
 		type Prob
 	} from '#lib/engine/index.js';
-	import { pmfAt, xMax, type Series } from '#lib/state/results.js';
+	import { pmfAt, unitWords, xMax, type Series } from '#lib/state/results.js';
 	import Segmented from '../inputs/Segmented.svelte';
 
 	let {
@@ -36,6 +37,7 @@
 		oncommit: (n: number) => void;
 	} = $props();
 
+	const u = $derived(unitWords(result.unit));
 	let mode = $state<'cdf' | 'pmf'>('cdf');
 	let range = $state<'likely' | 'full'>('likely');
 	const hidden = new SvelteSet<string>();
@@ -191,13 +193,13 @@
 	const readout = $derived(
 		hoverN === null
 			? ''
-			: `${hoverN} pulls: ` +
+			: `${hoverN} ${u.many}: ` +
 					visible
 						.map((s) => `${s.m.label} ${formatProb(valueAt(s, hoverN!), precision).text}`)
 						.join(', ')
 	);
 	const summary = $derived(
-		`Chance of reaching each milestone by number of pulls, ${series.length} milestones, 0 to ${xmax} pulls.`
+		`Chance of reaching each milestone by number of ${u.many}, ${series.length} milestones, 0 to ${xmax} ${u.many}.`
 	);
 </script>
 
@@ -206,7 +208,9 @@
 		<h2 id="curves-title" class="text-base font-semibold">
 			{mode === 'cdf'
 				? 'Chance of reaching each milestone'
-				: 'Chance of reaching it on exactly this pull'}
+				: result.unit === 'fates'
+					? 'Chance it takes exactly this many fates'
+					: 'Chance of reaching it on exactly this pull'}
 		</h2>
 		<div class="flex flex-wrap gap-2">
 			<Segmented
@@ -216,7 +220,7 @@
 				bind:value={mode}
 				options={[
 					{ value: 'cdf', label: 'Cumulative' },
-					{ value: 'pmf', label: 'Per pull' }
+					{ value: 'pmf', label: `Per ${u.one}` }
 				]}
 			/>
 			<Segmented
@@ -263,7 +267,7 @@
 		bind:clientWidth={width}
 		bind:this={plot}
 		role="slider"
-		aria-label="Read the curves at a number of pulls"
+		aria-label="Read the curves at a number of {u.many}"
 		aria-describedby="curves-summary"
 		aria-valuemin={0}
 		aria-valuemax={xmax}
@@ -302,7 +306,7 @@
 					>
 				{/each}
 				<line x1={0} x2={iw} y1={ih} y2={ih} class="stroke-axis" stroke-width="1" />
-				<text x={iw} y={ih + 32} text-anchor="end" class="fill-muted text-[11px]">pulls</text>
+				<text x={iw} y={ih + 32} text-anchor="end" class="fill-muted text-[11px]">{u.many}</text>
 
 				{#each visible as s (s.m.id)}
 					<g
@@ -423,11 +427,11 @@
 				style:touch-action="none"
 				role="slider"
 				tabindex={canDrag ? 0 : -1}
-				aria-label="Budget in pulls"
+				aria-label="Budget in {u.many}"
 				aria-valuemin={0}
 				aria-valuemax={xmax}
 				aria-valuenow={budget}
-				aria-valuetext="{budget} pulls"
+				aria-valuetext="{budget} {u.many}"
 				aria-disabled={!canDrag}
 				title={canDrag ? 'Drag to change the budget' : 'The budget comes from your currency'}
 				onpointerdown={startDrag}
@@ -445,7 +449,10 @@
 				style:transform={tipOnLeft ? 'translateX(-100%)' : undefined}
 				aria-hidden="true"
 			>
-				<p class="mb-1 font-semibold tabular-nums">{hoverN.toLocaleString('en-US')} pulls</p>
+				<p class="mb-1 font-semibold tabular-nums">
+					{hoverN.toLocaleString('en-US')}
+					{u.many}
+				</p>
 				<ul class="space-y-0.5">
 					{#each visible as s (s.m.id)}
 						<li
@@ -465,6 +472,8 @@
 	<p class="text-xs text-muted">
 		{#if mode === 'cdf'}
 			Ticks under the axis: possible from there. Dots on the 100% line: guaranteed from there.
+		{:else if result.unit === 'fates'}
+			The spikes are soft pity, moved to fewer fates by the Starglitter that pays for some pulls.
 		{:else}
 			The spikes are soft pity: a 5★ is likeliest 75–79 pulls (characters) or 64–67 pulls (weapons)
 			after the previous one.

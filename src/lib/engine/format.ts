@@ -16,6 +16,8 @@ export interface FormattedProb {
 export interface SupportInfo {
 	possibleFrom: number;
 	guaranteedFrom: number;
+	/** Budget unit; 'fates' in Starglitter mode, where "guaranteed" uses worst-case Starglitter. */
+	unit?: 'pulls' | 'fates';
 }
 
 const FULL_SIG = 4;
@@ -29,11 +31,14 @@ export function formatProb(
 	precision: Precision = 2,
 	support?: SupportInfo
 ): FormattedProb {
+	const unit = support?.unit ?? 'pulls';
 	if (prob.exact === 'zero') {
 		return {
 			text: '0%',
 			badge: 'impossible',
-			detail: support ? `Possible from ${support.possibleFrom.toLocaleString('en-US')} pulls` : null
+			detail: support
+				? `Possible from ${support.possibleFrom.toLocaleString('en-US')} ${unit}`
+				: null
 		};
 	}
 	if (prob.exact === 'one') {
@@ -41,11 +46,21 @@ export function formatProb(
 			text: '100%',
 			badge: 'guaranteed',
 			detail: support
-				? `Guaranteed from ${support.guaranteedFrom.toLocaleString('en-US')} pulls`
+				? `Guaranteed from ${support.guaranteedFrom.toLocaleString('en-US')} ${unit}${unit === 'fates' ? ', even with the least Starglitter' : ''}`
 				: null
 		};
 	}
-	const { p, q } = prob;
+	const { p, q, floor } = prob;
+	if (floor && Math.min(p, q) < floor) {
+		const pct = floor * 100;
+		const detail = `The Starglitter model does not resolve values below ${sci(pct, 1)}${THIN}%`;
+		if (precision !== 'full') {
+			const text = p <= q ? formatSmall(p * 100, precision) : formatNearOne(q * 100, precision);
+			return { text, badge: null, detail };
+		}
+		if (p <= q) return { text: `< ${sci(pct, 1)}${THIN}%`, badge: null, detail };
+		return { text: `> ${group(nines(-Math.floor(Math.log10(pct))))}%`, badge: null, detail };
+	}
 	if (p <= q) {
 		if (p <= 0) return { text: '> 0%', badge: null, detail: 'Possible, but below 10⁻³⁰⁰' };
 		return {
