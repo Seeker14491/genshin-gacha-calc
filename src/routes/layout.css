@@ -1,11 +1,84 @@
 @import 'tailwindcss';
 
+/* Semantic tokens (PLAN.md §4.1): neutral surfaces with a restrained gold accent. Dark values are
+   swapped in below, so components use one set of utilities (bg-surface, text-muted, …). */
+@theme {
+	--color-page: oklch(0.985 0.003 85);
+	--color-surface: oklch(1 0 0);
+	--color-sunken: oklch(0.965 0.005 85);
+	--color-line: oklch(0.9 0.008 85);
+	--color-ink: oklch(0.22 0.01 85);
+	--color-muted: oklch(0.5 0.012 85);
+	--color-accent: oklch(0.78 0.14 82);
+	--color-accent-ink: oklch(0.52 0.12 75);
+	--color-accent-soft: oklch(0.95 0.045 88);
+	--color-danger: oklch(0.55 0.19 27);
+	--color-danger-soft: oklch(0.96 0.03 27);
+	--color-warn: oklch(0.55 0.13 65);
+	--color-warn-soft: oklch(0.96 0.04 85);
+	--color-ok: oklch(0.52 0.12 155);
+}
+
 @layer base {
+	@media (prefers-color-scheme: dark) {
+		:root {
+			--color-page: oklch(0.17 0.006 85);
+			--color-surface: oklch(0.21 0.007 85);
+			--color-sunken: oklch(0.185 0.006 85);
+			--color-line: oklch(0.32 0.01 85);
+			--color-ink: oklch(0.93 0.008 85);
+			--color-muted: oklch(0.7 0.012 85);
+			--color-accent: oklch(0.8 0.13 84);
+			--color-accent-ink: oklch(0.83 0.12 84);
+			--color-accent-soft: oklch(0.3 0.05 82);
+			--color-danger: oklch(0.72 0.15 25);
+			--color-danger-soft: oklch(0.28 0.06 25);
+			--color-warn: oklch(0.8 0.12 80);
+			--color-warn-soft: oklch(0.29 0.05 80);
+			--color-ok: oklch(0.75 0.12 155);
+		}
+	}
+
 	html {
 		color-scheme: light dark;
 	}
 
 	body {
-		@apply bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100;
+		@apply bg-page text-ink antialiased;
 	}
+
+	/* Number fields have their own −/+ buttons. */
+	input[type='number'] {
+		-moz-appearance: textfield;
+		appearance: textfield;
+	}
+	input[type='number']::-webkit-inner-spin-button,
+	input[type='number']::-webkit-outer-spin-button {
+		-webkit-appearance: none;
+		margin: 0;
+	}
+
+	:focus-visible {
+		@apply outline-2 outline-offset-2 outline-accent-ink;
+	}
+}
+
+@utility field {
+	@apply rounded-md border border-line bg-surface px-2.5 py-1.5 text-ink tabular-nums placeholder:text-muted/70 disabled:opacity-50 aria-invalid:border-danger;
+}
+
+@utility btn {
+	@apply inline-flex items-center justify-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-sm font-medium text-ink hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+@utility btn-icon {
+	@apply inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent;
+}
+
+@utility card {
+	@apply rounded-xl border border-line bg-surface p-4 shadow-xs;
+}
+
+@utility link {
+	@apply cursor-pointer text-accent-ink underline decoration-accent-ink/40 underline-offset-2 hover:decoration-accent-ink;
 }

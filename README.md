@@ -13,15 +13,16 @@ SvelteKit + Svelte 5 + Tailwind CSS v4 + TypeScript, built as a static site (`ad
 | 0. Scaffold          | SvelteKit, Tailwind, Vitest, Playwright, adapter-static, CI                            | done    |
 | 1. Engine core       | pity, character chain, composition, exact support, `Prob` and formatting, test oracles | done    |
 | 2. Weapon objectives | weapon chain, both-weapon objectives, min-E policy, Fate Point switch timing           | done    |
-| 3. Inputs and state  | starting state, objective cards, counter helper, currency panel, persistence           | next    |
-| 4–6                  | charts, Starglitter, polish                                                            | planned |
+| 3. Inputs and state  | starting state, objective cards, counter helper, currency, autosave, share links       | done    |
+| 4. Visualizations    | milestone curves, budget panel, outcome bar, pulls-needed chart, table                 | next    |
+| 5–6                  | Starglitter, polish                                                                    | planned |
 
 ## Engine
 
 `src/lib/engine/` is pure TypeScript with no Svelte imports.
 
 ```ts
-import { computePlan, probAt, formatProb } from '#lib/engine';
+import { computePlan, probAt, formatProb } from '#lib/engine/index.js';
 
 const result = computePlan({
 	start: {
@@ -41,6 +42,12 @@ for (const m of result.milestones) {
   Fate Point strategy (`strategy.ts`: switch-timing candidates scored at the budget).
 - `testing/`: test oracles: a pull-by-pull brute force, an exact BigInt rational chain, a path
   enumerator and the per-pull optimal Fate Point DP.
+
+## App
+
+`src/lib/state/` holds the editable plan (`schema.ts`), autosave, share links (`#p=…` in the URL
+hash) and the Fate Point control's view model; `plan.svelte.ts` is the reactive store. The engine
+runs in a Web Worker (`src/lib/worker/`). Components live in `src/lib/components/`.
 
 ## Commands
 

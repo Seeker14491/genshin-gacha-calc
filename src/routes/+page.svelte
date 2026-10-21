@@ -1,3 +1,16 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import BudgetPanel from '#lib/components/inputs/BudgetPanel.svelte';
+	import ObjectiveList from '#lib/components/inputs/ObjectiveList.svelte';
+	import StartState from '#lib/components/inputs/StartState.svelte';
+	import BudgetSummary from '#lib/components/results/BudgetSummary.svelte';
+	import SharedNotice from '#lib/components/SharedNotice.svelte';
+	import SharePanel from '#lib/components/SharePanel.svelte';
+	import { store } from '#lib/state/plan.svelte.js';
+
+	onMount(() => store.start());
+</script>
+
 <svelte:head>
 	<title>Genshin Gacha Calc</title>
 	<meta
@@ -6,10 +19,36 @@
 	/>
 </svelte:head>
 
-<main class="mx-auto max-w-2xl px-4 py-12">
-	<h1 class="text-2xl font-semibold">Genshin Gacha Calc</h1>
-	<p class="mt-3 text-neutral-600 dark:text-neutral-400">
-		Exact odds of reaching each milestone of your wish plan. The probability engine is being built;
-		the planner UI comes next.
-	</p>
-</main>
+<div class="mx-auto max-w-6xl px-4 py-6 sm:py-10">
+	<header class="mb-6 flex flex-wrap items-end justify-between gap-4">
+		<div>
+			<h1 class="text-2xl font-semibold tracking-tight">
+				Genshin Gacha Calc <span class="text-accent" aria-hidden="true">★</span>
+			</h1>
+			<p class="mt-1 text-sm text-muted">
+				Exact odds of reaching every milestone of your wish plan, on the Character and Weapon Event
+				banners.
+			</p>
+		</div>
+		{#if store.ready}<SharePanel />{/if}
+	</header>
+
+	{#if store.ready}
+		<div class="mb-4"><SharedNotice /></div>
+		<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+			<div class="min-w-0 space-y-6">
+				<StartState />
+				<ObjectiveList />
+				<BudgetPanel />
+			</div>
+			<div class="min-w-0">
+				<div class="space-y-6 lg:sticky lg:top-6">
+					<BudgetSummary />
+				</div>
+			</div>
+		</div>
+	{:else}
+		<p class="text-sm text-muted">Loading your plan…</p>
+		<noscript><p class="mt-2 text-sm">This calculator needs JavaScript.</p></noscript>
+	{/if}
+</div>

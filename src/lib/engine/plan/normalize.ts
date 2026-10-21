@@ -247,3 +247,8 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 		issues
 	};
 }
+
+/** Input issues only, cheap enough to run on every keystroke on the main thread. */
+export function validatePlan(input: PlanInput): Issue[] {
+	return normalizePlan(input).issues;
+}

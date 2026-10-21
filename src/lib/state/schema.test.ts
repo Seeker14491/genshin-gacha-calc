@@ -1,0 +1,181 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_COUNTER2_WIN, validatePlan } from '#lib/engine/index.js';
+import {
+	budgetView,
+	counter2Setting,
+	defaultPlan,
+	milestoneChips,
+	newCharacter,
+	newWeapon,
+	sameBannerHints,
+	sanitizePlan,
+	toPlanInput,
+	uiIssues,
+	MAX_OBJECTIVES,
+	type UiPlan,
+	type UiWeapon
+} from './schema';
+
+function withWeapons(...ws: Partial<UiWeapon>[]): UiPlan {
+	const p = defaultPlan();
+	p.objectives = [newCharacter(), ...ws.map((w) => ({ ...newWeapon(), ...w }))];
+	return p;
+}
+
+describe('plan state → engine input', () => {
+	it('the default plan is valid', () => {
+		const input = toPlanInput(defaultPlan());
+		expect(validatePlan(input)).toEqual([]);
+		expect(input.budget).toBe(100);
+		expect(input.model).toBeUndefined();
+	});
+
+	it('sends the live banner only on the first weapon card', () => {
+		const p = withWeapons(
+			{ banner: { fatePoints: 1, charted: 'secondary' } },
+			{ banner: { fatePoints: 1, charted: 'primary' } }
+		);
+		const objs = toPlanInput(p).objectives;
+		expect(objs[0]).not.toHaveProperty('banner');
+		expect(objs[1]).toMatchObject({ banner: { fatePoints: 1, charted: 'secondary' } });
+		expect(objs[2]).not.toHaveProperty('banner');
+		expect(validatePlan(toPlanInput(p))).toEqual([]);
+	});
+
+	it('sends a Fate Point choice only with a second weapon', () => {
+		const choice = { switchAt: 40 as const };
+		const single = toPlanInput(withWeapons({ fatePoint: choice })).objectives[1];
+		expect(single).not.toHaveProperty('fatePoint');
+		const both = toPlanInput(
+			withWeapons({ fatePoint: choice, secondary: { name: '', current: 0, target: 1 } })
+		).objectives[1];
+		expect(both).toMatchObject({ fatePoint: choice, secondary: { target: 1 } });
+	});
+
+	it('empty number fields become engine range errors on the right path', () => {
+		const p = defaultPlan();
+		p.start.character.pity = null;
+		p.start.weapon.pity = null;
+		const codes = validatePlan(toPlanInput(p)).map((i) => `${i.path}:${i.code}`);
+		expect(codes).toEqual(['start.character.pity:pity-range', 'start.weapon.pity:pity-range']);
+	});
+
+	it('an empty budget means no budget, not an error', () => {
+		const p = defaultPlan();
+		p.budget.pulls = null;
+		expect(toPlanInput(p)).not.toHaveProperty('budget');
+	});
+
+	it('the counter-2 setting goes in only when non-default', () => {
+		const p = defaultPlan();
+		p.settings.counter2Win = counter2Setting(DEFAULT_COUNTER2_WIN);
+		expect(p.settings.counter2Win).toBeNull();
+		expect(toPlanInput(p)).not.toHaveProperty('model');
+		p.settings.counter2Win = counter2Setting(0.6);
+		expect(toPlanInput(p).model).toEqual({ radianceCounter2Win: 0.6 });
+	});
+});
+
+describe('budget from currency', () => {
+	it('uses the currency breakdown in currency mode', () => {
+		const p = defaultPlan();
+		p.budget.mode = 'currency';
+		p.budget.currency.amounts = { fates: 10, primogems: 1700, crystals: null, starglitter: 7 };
+		expect(budgetView(p).pulls).toBe(10 + 10 + 1);
+		expect(toPlanInput(p).budget).toBe(21);
+		p.budget.currency.include.fates = false;
+		expect(toPlanInput(p).budget).toBe(11);
+	});
+
+	it('invalid amounts are UI errors and give no budget', () => {
+		const p = defaultPlan();
+		p.budget.mode = 'currency';
+		p.budget.currency.amounts.primogems = -5;
+		p.budget.currency.amounts.fates = 2.5;
+		expect(uiIssues(p).map((i) => i.path)).toEqual([
+			'budget.currency.amounts.fates',
+			'budget.currency.amounts.primogems'
+		]);
+		expect(budgetView(p).pulls).toBeNull();
+		// In direct mode the currency fields don't matter.
+		p.budget.mode = 'pulls';
+		expect(uiIssues(p)).toEqual([]);
+	});
+});
+
+describe('cards', () => {
+	it('lists the milestones each card will produce', () => {
+		expect(
+			milestoneChips({ ...newCharacter(), current: 0, target: 2 }).map((c) => c.label)
+		).toEqual(['C1', 'C2']);
+		expect(milestoneChips({ ...newCharacter(), current: 3, target: 2 })).toEqual([]);
+		const w = { ...newWeapon(), primary: { name: 'A', current: 0, target: 2 } };
+		expect(milestoneChips(w).map((c) => c.label)).toEqual(['R1', 'R2']);
+		const both = { ...w, secondary: { name: 'B', current: 1, target: 2 } };
+		expect(milestoneChips(both).map((c) => `${c.group}:${c.label}`)).toEqual([
+			'primary:R1',
+			'primary:R2',
+			'secondary:R2',
+			'both:Both'
+		]);
+	});
+
+	it('hints when consecutive weapon cards share a weapon', () => {
+		const p = withWeapons(
+			{ primary: { name: 'Mistsplitter', current: 0, target: 1 } },
+			{ primary: { name: ' mistsplitter ', current: 1, target: 2 } },
+			{ primary: { name: 'Other', current: 0, target: 1 } }
+		);
+		expect([...sameBannerHints(p)]).toEqual([2]);
+	});
+});
+
+describe('sanitizing saved and shared JSON', () => {
+	it('round-trips a valid plan', () => {
+		const p = withWeapons({
+			secondary: { name: 'B', current: 0, target: 1 },
+			fatePoint: { switchAt: 'now', hold: 'secondary' }
+		});
+		p.history = ['won', 'lost', 'guaranteed'];
+		p.settings = { counter2Win: 0.7, precision: 'full' };
+		expect(sanitizePlan(JSON.parse(JSON.stringify(p)))).toEqual(p);
+	});
+
+	it('falls back field by field and keeps out-of-range values for the engine to report', () => {
+		const s = sanitizePlan({
+			start: { character: { pity: 120, guaranteed: 'yes', counter: 7 }, weapon: null },
+			objectives: [
+				{ kind: 'character', id: 'a', name: 5, current: 2, target: 1 },
+				{ kind: 'nonsense' },
+				{ kind: 'weapon', id: 'a', primary: { name: 'X', current: 0, target: 9 } }
+			],
+			budget: { mode: 'currency', currency: { amounts: { fates: 'many' } } },
+			settings: { precision: 3 },
+			history: ['won', 'teleported']
+		});
+		expect(s.start.character).toEqual({ pity: 120, guaranteed: false, counter: 'unknown' });
+		expect(s.start.weapon).toEqual({ pity: 0, guaranteed: false });
+		expect(s.objectives.map((o) => o.kind)).toEqual(['character', 'weapon']);
+		expect(s.objectives[0]).toMatchObject({ id: 'a', name: '', current: 2, target: 1 });
+		expect(s.objectives[1].id).not.toBe('a'); // duplicate ids are replaced
+		expect(s.objectives[1]).toMatchObject({ primary: { target: 9 }, secondary: null });
+		expect(s.budget.mode).toBe('currency');
+		expect(s.budget.currency.amounts.fates).toBe(0);
+		expect(s.settings.precision).toBe(2);
+		expect(s.history).toEqual(['won']);
+	});
+
+	it('garbage gives the default plan; an explicit empty list stays empty', () => {
+		for (const x of [null, 42, 'plan', [1, 2]]) {
+			const s = sanitizePlan(x);
+			expect(s.objectives).toHaveLength(1);
+			expect(s.budget.pulls).toBe(100);
+		}
+		expect(sanitizePlan({ objectives: [] }).objectives).toEqual([]);
+	});
+
+	it('caps the number of objectives', () => {
+		const objectives = Array.from({ length: 30 }, () => newCharacter());
+		expect(sanitizePlan({ objectives }).objectives).toHaveLength(MAX_OBJECTIVES);
+	});
+});

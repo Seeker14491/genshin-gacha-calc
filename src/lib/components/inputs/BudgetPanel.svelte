@@ -1,0 +1,108 @@
+<script lang="ts">
+	// Budget (PLAN.md §1.6, §4.2): total pulls, or computed from currency with per-source toggles.
+	import {
+		CURRENCY_SOURCES,
+		STARGLITTER_FATES_PER_MONTH,
+		type CurrencySource
+	} from '#lib/engine/index.js';
+	import { store } from '#lib/state/plan.svelte.js';
+	import NumberField from './NumberField.svelte';
+
+	const b = $derived(store.plan.budget);
+	const view = $derived(store.budget);
+	const LABEL: Record<CurrencySource, string> = {
+		fates: 'Intertwined Fates',
+		primogems: 'Primogems',
+		crystals: 'Genesis Crystals',
+		starglitter: 'Masterless Starglitter'
+	};
+	const tabs = [
+		{ mode: 'pulls', label: 'Total pulls' },
+		{ mode: 'currency', label: 'From currency' }
+	] as const;
+	const fmt = (n: number) => n.toLocaleString('en-US');
+</script>
+
+<section class="space-y-4 card" aria-labelledby="budget-title">
+	<div class="flex flex-wrap items-center justify-between gap-2">
+		<h2 id="budget-title" class="text-base font-semibold">Budget</h2>
+		<div
+			role="tablist"
+			aria-label="Budget input"
+			class="inline-flex rounded-md border border-line bg-sunken p-0.5"
+		>
+			{#each tabs as t (t.mode)}
+				<button
+					type="button"
+					role="tab"
+					aria-selected={b.mode === t.mode}
+					aria-controls="budget-panel"
+					class="rounded-[5px] px-2.5 py-1 text-sm font-medium {b.mode === t.mode
+						? 'bg-surface text-ink shadow-xs'
+						: 'text-muted'}"
+					onclick={() => (b.mode = t.mode)}>{t.label}</button
+				>
+			{/each}
+		</div>
+	</div>
+
+	<div id="budget-panel" role="tabpanel" class="space-y-3">
+		{#if b.mode === 'pulls'}
+			<NumberField
+				label="Total pulls"
+				bind:value={b.pulls}
+				min={0}
+				step={10}
+				inputClass="w-24"
+				hint="Intertwined Fates you have or will have, for the whole plan"
+				issues={store.issuesAt('budget')}
+			/>
+		{:else}
+			<div class="grid gap-3 sm:grid-cols-2">
+				{#each CURRENCY_SOURCES as s (s)}
+					<div class="space-y-1">
+						<NumberField
+							label={LABEL[s]}
+							bind:value={b.currency.amounts[s]}
+							min={0}
+							stepper={false}
+							inputClass="w-full"
+							issues={store.issuesAt(`budget.currency.amounts.${s}`)}
+						/>
+						<label class="flex items-center gap-1.5 text-xs text-muted">
+							<input
+								type="checkbox"
+								class="accent-accent-ink"
+								bind:checked={b.currency.include[s]}
+							/>
+							Include
+						</label>
+					</div>
+				{/each}
+			</div>
+			{#if view.breakdown}
+				{@const d = view.breakdown}
+				<div class="rounded-md bg-sunken px-3 py-2 text-sm" aria-live="polite">
+					<p>
+						<strong class="tabular-nums">{fmt(d.pulls)}</strong> pulls =
+						<span class="tabular-nums">{fmt(d.fromFates)}</span> Fates +
+						<span class="tabular-nums">{fmt(d.fromGems)}</span> from Primogems{b.currency.include
+							.crystals
+							? ' and Genesis Crystals'
+							: ''} + <span class="tabular-nums">{fmt(d.fromStarglitter)}</span> from Starglitter
+					</p>
+					<p class="mt-1 text-xs text-muted">
+						{fmt(d.gemsLeft)} Primogems left ({fmt(d.gemsShort)} short of the next pull) ·
+						{d.starglitterLeft} Starglitter left ({d.starglitterShort} short)
+					</p>
+					{#if d.fromStarglitter > STARGLITTER_FATES_PER_MONTH}
+						<p class="mt-1 text-xs text-muted">
+							Paimon's Bargains sells at most {STARGLITTER_FATES_PER_MONTH} Intertwined Fates a month
+							for Starglitter.
+						</p>
+					{/if}
+				</div>
+			{/if}
+		{/if}
+	</div>
+</section>

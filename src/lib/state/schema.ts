@@ -1,0 +1,396 @@
+// The planner's editable state (PLAN.md §4.2, §4.4): a superset of the engine's PlanInput that also
+// holds the budget inputs, display settings and the counter helper's history. Plain JSON, so it
+// autosaves, goes into share links and survives schema changes through `sanitizePlan`.
+import {
+	CURRENCY_SOURCES,
+	currencyToPulls,
+	DEFAULT_COUNTER2_WIN,
+	type ConsLevel,
+	type Counter,
+	type CurrencyBreakdown,
+	type CurrencySource,
+	type FatePointChoice,
+	type FiveStarResult,
+	type Issue,
+	type PlanInput,
+	type Precision,
+	type WeaponSlot,
+	type WeaponTarget
+} from '#lib/engine/index.js';
+
+export const SCHEMA_VERSION = 1;
+export const MAX_OBJECTIVES = 10;
+export const MAX_NAME_LENGTH = 60;
+export const MAX_HISTORY = 200;
+
+export interface UiCharacter {
+	kind: 'character';
+	id: string;
+	name: string;
+	current: ConsLevel;
+	target: number;
+}
+
+export interface UiWeapon {
+	kind: 'weapon';
+	id: string;
+	primary: WeaponTarget;
+	/** "Also want the other featured weapon"; null when not wanted. */
+	secondary: WeaponTarget | null;
+	/** Used only while this is the first weapon card (the live banner). */
+	banner: { fatePoints: 0 | 1; charted: WeaponSlot };
+	/** Explicit Fate Point timing; null follows the recommendation for the budget. */
+	fatePoint: FatePointChoice | null;
+}
+
+export type UiObjective = UiCharacter | UiWeapon;
+
+export interface UiBudget {
+	mode: 'pulls' | 'currency';
+	/** Direct mode; null while the field is empty. */
+	pulls: number | null;
+	currency: {
+		amounts: Record<CurrencySource, number | null>;
+		include: Record<CurrencySource, boolean>;
+	};
+}
+
+export interface UiPlan {
+	v: typeof SCHEMA_VERSION;
+	start: {
+		character: { pity: number | null; guaranteed: boolean; counter: Counter | 'unknown' };
+		weapon: { pity: number | null; guaranteed: boolean };
+	};
+	objectives: UiObjective[];
+	budget: UiBudget;
+	settings: {
+		/** 50/50 win chance at Radiance counter 2; null follows the model default. */
+		counter2Win: number | null;
+		precision: Precision;
+	};
+	/** The counter helper's 5★ results since 5.0, kept so new 5★s can be appended later. */
+	history: FiveStarResult[];
+}
+
+export function newId(taken: Iterable<string> = []): string {
+	const used = new Set(taken);
+	for (;;) {
+		const id = Math.random().toString(36).slice(2, 8);
+		if (id.length === 6 && !used.has(id)) return id;
+	}
+}
+
+export function newCharacter(taken: Iterable<string> = []): UiCharacter {
+	return { kind: 'character', id: newId(taken), name: '', current: -1, target: 0 };
+}
+
+export function newWeapon(taken: Iterable<string> = []): UiWeapon {
+	return {
+		kind: 'weapon',
+		id: newId(taken),
+		primary: { name: '', current: 0, target: 1 },
+		secondary: null,
+		banner: { fatePoints: 0, charted: 'primary' },
+		fatePoint: null
+	};
+}
+
+export function defaultPlan(): UiPlan {
+	return {
+		v: SCHEMA_VERSION,
+		start: {
+			character: { pity: 0, guaranteed: false, counter: 'unknown' },
+			weapon: { pity: 0, guaranteed: false }
+		},
+		objectives: [newCharacter()],
+		budget: {
+			mode: 'pulls',
+			pulls: 100,
+			currency: {
+				amounts: { fates: 0, primogems: 0, crystals: 0, starglitter: 0 },
+				include: { fates: true, primogems: true, crystals: true, starglitter: true }
+			}
+		},
+		settings: { counter2Win: null, precision: 2 },
+		history: []
+	};
+}
+
+/** Display names as the engine defaults them (keep in sync with `normalizePlan`). */
+export function characterName(o: UiCharacter, index: number): string {
+	return o.name.trim() || `Character ${index + 1}`;
+}
+
+export const defaultWeaponName = (slot: WeaponSlot, index: number) =>
+	slot === 'primary' ? `Weapon ${index + 1}` : 'Other featured weapon';
+
+export function weaponNames(o: UiWeapon, index: number): Record<WeaponSlot, string> {
+	return {
+		primary: o.primary.name.trim() || defaultWeaponName('primary', index),
+		secondary: o.secondary?.name.trim() || defaultWeaponName('secondary', index)
+	};
+}
+
+export const firstWeaponIndex = (plan: UiPlan) =>
+	plan.objectives.findIndex((o) => o.kind === 'weapon');
+
+/** Counter-2 setting stored as null when it shows as the default at 0.01% resolution. */
+export function counter2Setting(value: number): number | null {
+	return Math.abs(value - DEFAULT_COUNTER2_WIN) < 5e-5 ? null : value;
+}
+
+export interface BudgetView {
+	/** null when there is no usable budget (empty field or invalid currency). */
+	pulls: number | null;
+	breakdown: CurrencyBreakdown | null;
+}
+
+export function budgetView(plan: UiPlan): BudgetView {
+	const b = plan.budget;
+	if (b.mode === 'pulls') return { pulls: b.pulls, breakdown: null };
+	if (currencyIssues(plan).length) return { pulls: null, breakdown: null };
+	const amounts = Object.fromEntries(
+		CURRENCY_SOURCES.map((s) => [s, b.currency.amounts[s] ?? 0])
+	) as Record<CurrencySource, number>;
+	const breakdown = currencyToPulls({ amounts, include: b.currency.include });
+	return { pulls: breakdown.pulls, breakdown };
+}
+
+const CURRENCY_LABEL: Record<CurrencySource, string> = {
+	fates: 'Intertwined Fates',
+	primogems: 'Primogems',
+	crystals: 'Genesis Crystals',
+	starglitter: 'Masterless Starglitter'
+};
+
+function currencyIssues(plan: UiPlan): Issue[] {
+	if (plan.budget.mode !== 'currency') return [];
+	return CURRENCY_SOURCES.flatMap((s) => {
+		const x = plan.budget.currency.amounts[s];
+		if (x === null || (Number.isInteger(x) && x >= 0)) return [];
+		return [
+			{
+				severity: 'error' as const,
+				path: `budget.currency.amounts.${s}`,
+				code: 'currency-range',
+				message: `${CURRENCY_LABEL[s]} must be a whole number, 0 or more.`
+			}
+		];
+	});
+}
+
+/** Input checks the engine can't see (it only gets pulls). */
+export function uiIssues(plan: UiPlan): Issue[] {
+	const issues = currencyIssues(plan);
+	if (plan.objectives.length > MAX_OBJECTIVES) {
+		issues.push({
+			severity: 'error',
+			path: 'objectives',
+			code: 'too-many-objectives',
+			message: `A plan can have at most ${MAX_OBJECTIVES} objectives.`
+		});
+	}
+	return issues;
+}
+
+/** The engine input. Empty number fields become NaN, which the engine reports as range errors. */
+export function toPlanInput(plan: UiPlan): PlanInput {
+	const n = (x: number | null) => x ?? NaN;
+	const first = firstWeaponIndex(plan);
+	const budget = budgetView(plan).pulls;
+	const input: PlanInput = {
+		start: {
+			character: {
+				pity: n(plan.start.character.pity),
+				guaranteed: plan.start.character.guaranteed,
+				counter: plan.start.character.counter
+			},
+			weapon: { pity: n(plan.start.weapon.pity), guaranteed: plan.start.weapon.guaranteed }
+		},
+		objectives: plan.objectives.map((o, i) => {
+			if (o.kind === 'character') {
+				return { kind: 'character', id: o.id, name: o.name, current: o.current, target: o.target };
+			}
+			return {
+				kind: 'weapon',
+				id: o.id,
+				primary: { ...o.primary },
+				...(o.secondary && { secondary: { ...o.secondary } }),
+				...(i === first && { banner: { ...o.banner } }),
+				...(o.secondary && o.fatePoint && { fatePoint: { ...o.fatePoint } })
+			};
+		})
+	};
+	if (budget !== null) input.budget = budget;
+	if (plan.settings.counter2Win !== null) {
+		input.model = { radianceCounter2Win: plan.settings.counter2Win };
+	}
+	return input;
+}
+
+export interface Chip {
+	label: string;
+	/** Which weapon (two-weapon cards), or 'both' for the completion milestone. */
+	group: WeaponSlot | 'both' | null;
+}
+
+/** The milestones a card will produce, before any result arrives. */
+export function milestoneChips(o: UiObjective): Chip[] {
+	const range = (from: number, to: number) =>
+		Array.from({ length: Math.max(0, to - from) }, (_, i) => from + 1 + i);
+	if (o.kind === 'character') {
+		return range(o.current, o.target).map((l) => ({ label: `C${l}`, group: null }));
+	}
+	const A = range(o.primary.current, o.primary.target);
+	if (!o.secondary) return A.map((l) => ({ label: `R${l}`, group: null }));
+	const B = range(o.secondary.current, o.secondary.target);
+	return [
+		...A.map((l) => ({ label: `R${l}`, group: 'primary' as const })),
+		...B.map((l) => ({ label: `R${l}`, group: 'secondary' as const })),
+		...(A.length && B.length ? [{ label: 'Both', group: 'both' as const }] : [])
+	];
+}
+
+/**
+ * Indices of weapon cards that share a weapon name with the previous weapon card: probably the
+ * same banner, which belongs on one card (Fate Points reset between cards).
+ */
+export function sameBannerHints(plan: UiPlan): Set<number> {
+	const out = new Set<number>();
+	let prev: Set<string> | null = null;
+	plan.objectives.forEach((o, i) => {
+		if (o.kind !== 'weapon') return;
+		const names = new Set(
+			[o.primary.name, o.secondary?.name ?? ''].map((s) => s.trim().toLowerCase()).filter(Boolean)
+		);
+		if (prev && [...names].some((x) => prev!.has(x))) out.add(i);
+		prev = names;
+	});
+	return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sanitizing untrusted JSON (localStorage, share links): keep every well-typed value, even if out
+// of range (the engine reports those), and fall back to defaults for anything malformed.
+
+type Obj = Record<string, unknown>;
+const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x);
+const numOrNull = (x: unknown, fallback: number | null): number | null =>
+	x === null ? null : typeof x === 'number' && Number.isFinite(x) ? x : fallback;
+const num = (x: unknown, fallback: number): number =>
+	typeof x === 'number' && Number.isFinite(x) ? x : fallback;
+const bool = (x: unknown, fallback: boolean): boolean => (typeof x === 'boolean' ? x : fallback);
+const str = (x: unknown): string => (typeof x === 'string' ? x.slice(0, MAX_NAME_LENGTH) : '');
+const oneOf = <T>(x: unknown, values: readonly T[], fallback: T): T =>
+	values.includes(x as T) ? (x as T) : fallback;
+const SLOTS = ['primary', 'secondary'] as const;
+
+function sanitizeTarget(x: unknown, fallback: WeaponTarget): WeaponTarget {
+	if (!isObj(x)) return { ...fallback };
+	return {
+		name: str(x.name),
+		current: num(x.current, fallback.current),
+		target: num(x.target, fallback.target)
+	};
+}
+
+function sanitizeChoice(x: unknown): FatePointChoice | null {
+	if (!isObj(x)) return null;
+	const k = x.switchAt;
+	if (k !== 'never' && k !== 'now' && !(typeof k === 'number' && Number.isFinite(k))) return null;
+	const out: FatePointChoice = { switchAt: k };
+	if (SLOTS.includes(x.hold as WeaponSlot)) out.hold = x.hold as WeaponSlot;
+	if (SLOTS.includes(x.to as WeaponSlot)) out.to = x.to as WeaponSlot;
+	return out;
+}
+
+function sanitizeObjective(x: unknown): UiObjective | null {
+	if (!isObj(x)) return null;
+	const id = typeof x.id === 'string' && /^[\w-]{1,32}$/.test(x.id) ? x.id : '';
+	if (x.kind === 'character') {
+		return {
+			kind: 'character',
+			id,
+			name: str(x.name),
+			current: num(x.current, -1) as ConsLevel,
+			target: num(x.target, 0)
+		};
+	}
+	if (x.kind === 'weapon') {
+		const banner = isObj(x.banner) ? x.banner : {};
+		return {
+			kind: 'weapon',
+			id,
+			primary: sanitizeTarget(x.primary, { name: '', current: 0, target: 1 }),
+			secondary: isObj(x.secondary)
+				? sanitizeTarget(x.secondary, { name: '', current: 0, target: 1 })
+				: null,
+			banner: {
+				fatePoints: oneOf(banner.fatePoints, [0, 1] as const, 0),
+				charted: oneOf(banner.charted, SLOTS, 'primary')
+			},
+			fatePoint: sanitizeChoice(x.fatePoint)
+		};
+	}
+	return null;
+}
+
+/** Any JSON → a valid UiPlan. Unknown future versions are read on a best-effort basis. */
+export function sanitizePlan(raw: unknown): UiPlan {
+	const d = defaultPlan();
+	if (!isObj(raw)) return d;
+	const start = isObj(raw.start) ? raw.start : {};
+	const ch = isObj(start.character) ? start.character : {};
+	const wp = isObj(start.weapon) ? start.weapon : {};
+	const budget = isObj(raw.budget) ? raw.budget : {};
+	const currency = isObj(budget.currency) ? budget.currency : {};
+	const amounts = isObj(currency.amounts) ? currency.amounts : {};
+	const include = isObj(currency.include) ? currency.include : {};
+	const settings = isObj(raw.settings) ? raw.settings : {};
+
+	const objectives: UiObjective[] = [];
+	const ids = new Set<string>();
+	for (const o of Array.isArray(raw.objectives) ? raw.objectives : []) {
+		const s = sanitizeObjective(o);
+		if (!s) continue;
+		if (!s.id || ids.has(s.id)) s.id = newId(ids);
+		ids.add(s.id);
+		objectives.push(s);
+		if (objectives.length === MAX_OBJECTIVES) break;
+	}
+
+	const counter2 = numOrNull(settings.counter2Win, null);
+	return {
+		v: SCHEMA_VERSION,
+		start: {
+			character: {
+				pity: numOrNull(ch.pity, 0),
+				guaranteed: bool(ch.guaranteed, false),
+				counter: oneOf(ch.counter, [0, 1, 2, 3, 'unknown'] as const, 'unknown')
+			},
+			weapon: { pity: numOrNull(wp.pity, 0), guaranteed: bool(wp.guaranteed, false) }
+		},
+		objectives: Array.isArray(raw.objectives) ? objectives : d.objectives,
+		budget: {
+			mode: oneOf(budget.mode, ['pulls', 'currency'] as const, 'pulls'),
+			pulls: numOrNull(budget.pulls, d.budget.pulls),
+			currency: {
+				amounts: Object.fromEntries(
+					CURRENCY_SOURCES.map((s) => [s, numOrNull(amounts[s], 0)])
+				) as Record<CurrencySource, number | null>,
+				include: Object.fromEntries(
+					CURRENCY_SOURCES.map((s) => [s, bool(include[s], true)])
+				) as Record<CurrencySource, boolean>
+			}
+		},
+		settings: {
+			counter2Win: counter2 === null ? null : counter2Setting(counter2),
+			precision: oneOf(settings.precision, [0, 1, 2, 'full'] as const, 2)
+		},
+		history: (Array.isArray(raw.history) ? raw.history : [])
+			.filter((r): r is FiveStarResult =>
+				['won', 'lost', 'guaranteed', 'radiance'].includes(r as string)
+			)
+			.slice(0, MAX_HISTORY)
+	};
+}

@@ -1,6 +1,6 @@
 # Genshin Gacha Calc — Implementation Plan
 
-_Status: phases 0–2 implemented (engine: character and weapon objectives), phase 3 next · 2026-10-21 · Stack: SvelteKit + Svelte 5 (runes) + Tailwind CSS v4 + TypeScript, static build_
+_Status: phases 0–3 implemented (engine, inputs and state), phase 4 next · 2026-10-21 · Stack: SvelteKit + Svelte 5 (runes) + Tailwind CSS v4 + TypeScript, static build_
 
 A web app that, from a player's banner state and an **ordered list of wish objectives**, shows the
 probability of reaching **every milestone** (each character copy / weapon copy) as a function of the
@@ -622,8 +622,9 @@ The tooltip says so and gives both budgets.
 
 ### 2.9 Worker and performance
 
-- `engine.worker.ts` takes a normalized `PlanInput` and returns a `PlanResult`, with typed arrays
-  transferred rather than copied.
+- `engine.worker.ts` takes a `PlanInput` and returns a `PlanResult`. The result is structured-cloned,
+  not transferred: the worker's plan cache shares arrays across results, and transferring would
+  detach them. Input validation also runs on the main thread, so errors show without a round trip.
 - The client wrapper debounces input by ~120 ms, tags each request with a generation number, and
   keeps only the latest response.
 - Curves cover the whole budget range, so **dragging the budget never recomputes** the curves.
@@ -765,15 +766,19 @@ genshin-gacha-calc/
 │  │  │  ├─ plan/compose.ts     # offsets, carried state, milestone curves
 │  │  │  ├─ plan/support.ts     # exact Nmin/Nmax (pulls and Starglitter-cost variants)
 │  │  │  ├─ plan/compute.ts     # computePlan(input) → PlanResult
-│  │  │  ├─ testing/            # test oracles: pull-by-pull brute force, BigInt rational chain, path enumeration
+│  │  │  ├─ model/history.ts    # "Find my counter": replay 5★ results since 5.0
+│  │  │  ├─ plan/strategy.ts    # Fate Point switch-timing candidates and recommendation
+│  │  │  ├─ testing/            # test oracles: pull-by-pull brute force, BigInt rational chain, path enumeration, per-pull Fate Point optimum
 │  │  │  ├─ index.ts            # public engine API
 │  │  │  ├─ currency.ts
 │  │  │  └─ format.ts
 │  │  ├─ sim/reference.ts       # pull-by-pull Monte Carlo of the real mechanics (tests only)
-│  │  ├─ worker/engine.worker.ts, worker/client.ts
-│  │  ├─ state/plan.svelte.ts   # $state store, persistence, URL encode/decode
+│  │  ├─ worker/engine.worker.ts, worker/client.ts, worker/protocol.ts
+│  │  ├─ state/schema.ts        # UiPlan (editable state), defaults, sanitizing, → PlanInput
+│  │  ├─ state/share.ts, state/storage.ts, state/fatepoint.ts (Fate Point control view model)
+│  │  ├─ state/plan.svelte.ts   # $state store: validation, autosave, share links, engine results
 │  │  └─ components/
-│  │     ├─ inputs/  StartState, ObjectiveList, CharacterCard, WeaponCard, BudgetPanel, StarglitterControl, CounterHelper
+│  │     ├─ inputs/  StartState, ObjectiveList, CharacterCard, WeaponCard, FatePointControl, BudgetPanel, CounterHelper, RadianceSetting, StarglitterControl
 │  │     ├─ charts/  MilestoneCurves, PullsNeeded, OutcomeBar, axes/
 │  │     └─ results/ BudgetSummary, ResultsTable, ProbText
 │  └─ routes/ layout.css (@import "tailwindcss"; theme tokens), +layout.svelte, +layout.ts (prerender), +page.svelte, methodology/+page.svelte
@@ -856,7 +861,7 @@ Setup:
 | 0. Scaffold ✅ | sv project, Tailwind v4, Vitest, Playwright, adapter-static, CI (lint, check, test, build) | empty app deploys |
 | 1. Engine core ✅ | pity, character chain, Horner and composition, support analysis, Prob and format, brute-force and rational test oracles | tests 1–4 and 7 pass; `computePlan` works headless |
 | 2. Weapon objectives ✅ | weapon chain, both-weapon objectives, min-E solver, switch-timing kernels and recommendation, explainer | tests 5 pass |
-| 3. Inputs and state | starting state, objective cards with reorder, counter helper, counter-2 setting, currency panel, persistence | plans are editable, saved and validated |
+| 3. Inputs and state ✅ | starting state, objective cards with reorder, counter helper, counter-2 setting, currency panel, persistence | plans are editable, saved and validated |
 | 4. Visualizations | milestone curves (cumulative and per-pull, budget drag), budget panel, outcome bar, pulls-needed chart, table | e2e passes |
 | 5. Starglitter | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation | error budget met |
 | 6. Polish | methodology page from `params.ts`, accessibility pass, performance tuning, share links, empty and error states | release |
@@ -916,6 +921,52 @@ Setup:
     ~6–9 ms per budget change.
 - Appendix A's 12.141 was a double rounding of 12.1405; it now reads 12.1405.
 
+**Phase 3 notes (2026-10-21).**
+- The editable state (`state/schema.ts`, `UiPlan` v1) is a superset of `PlanInput`. It adds the
+  budget inputs, the display precision and the counter helper's history.
+  - Saved and shared JSON goes through `sanitizePlan`, field by field. Well-typed values are kept
+    even when out of range, so the engine reports them; malformed ones fall back to defaults.
+  - Empty number fields reach the engine as NaN and come back as range errors on the right field.
+  - Fate Points and chart are stored on each weapon card. Only the first weapon card's are sent, so
+    reordering never loses them.
+- Validation runs on the main thread on every edit (`validatePlan`, plus UI-only checks for
+  currency amounts and the objective count). The worker only computes valid plans.
+- Autosave: 250 ms after the last edit, and on tab hide.
+- Share links: `#p=` + base64url JSON, without the display precision or the counter helper's
+  history. The hash is cleared after loading.
+  - If the link replaces a *different* saved plan, the old one is backed up and a banner offers
+    "Restore my plan" or "Keep the shared one".
+  - The counter-2 setting is stored as null (default) when it equals the default at the display
+    resolution of 0.01 pp, so dragging the slider back to 54.49% is not "custom".
+- Fate Point control (`state/fatepoint.ts`):
+  - With a Fate Point, the rows are fixed by the held chart. Without one, they are framed on chart
+    F: the player's explicit hold, else the recommendation's. "Now" means charting the other weapon
+    from the start, so picking it doesn't flip the labels.
+  - The weapon to chart after switching is left to the engine (the better one at the budget).
+  - The k field shows the selected or recommended k; otherwise 62, where soft pity starts. Without
+    that rule the best timed option is usually k = start + 1, which only restates "Now".
+  - When the recommendation falls outside the framing, it is described in words, with a "Use
+    recommendation" link.
+- Counter helper (`model/history.ts`):
+  - It replays won / lost / guaranteed / Radiance from counter 1.
+  - Impossible steps get a warning and are replayed as the nearest possible result: anything after a
+    loss counts as guaranteed, a loss or win at counter 3 counts as Radiance, and "guaranteed"
+    without a prior loss counts as a win.
+  - The history is saved locally (not shared), so new 5★s can be appended later.
+- Currency: the formula is unchanged. A hint notes that Paimon's Bargains sells at most 5
+  Intertwined Fates a month for Starglitter.
+- The results column shows a minimal "At your budget" list until phase 4: every milestone with
+  exact Impossible / Guaranteed badges and its support.
+- Moved to phase 4: the phone's sticky budget bar and committing the budget on releasing the budget
+  line (they need the slider and chart). Links from the counter-2 setting to the Methodology page
+  move to phase 6.
+- `#lib/...` subpath imports need explicit file names (`#lib/engine/index.js`,
+  `#lib/state/plan.svelte.js`): Vite resolves directories and extensions, but TypeScript does not
+  for package `imports`.
+- Measured: typical plans compute in 15–20 ms in the worker. 10 Playwright tests cover building,
+  validation, autosave, share links, reordering (buttons and drag), currency, the counter helper,
+  the counter-2 setting, Fate Point stickiness and phone width.
+
 ---
 
 ## 8. Decisions and open questions
@@ -935,6 +986,8 @@ Setup:
 - Fate Point strategy: for two-weapon objectives the player picks **when to give up the Fate Point
   or switch charts** (never / now / if no 5★ by pity k), with the k best for their budget
   recommended (§2.4). After the first 5★, the min-E policy is used.
+- Share links that replace a different saved plan back it up, with a "Restore my plan" banner
+  (phase 3).
 - Starglitter mode: Impossible is exact. Guaranteed is a conservative bound (it ignores the 4★
   stabilization rule). The standard 5★ pool is 8. A milestone's own 5★ Starglitter never funds it.
 - Applied the 2026-10-21 Codex review (GPT-6.1 Sol xhigh; `research/reviews/`). Verified findings

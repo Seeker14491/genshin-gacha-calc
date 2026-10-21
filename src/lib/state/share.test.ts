@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { decodeShare, encodeShare, samePlan, shareFromHash, shareUrl } from './share';
+import { defaultPlan, newWeapon, type UiPlan } from './schema';
+
+function plan(): UiPlan {
+	const p = defaultPlan();
+	p.objectives.push({
+		...newWeapon(),
+		primary: { name: 'Splendor of Tranquil Waters ✨', current: 0, target: 1 },
+		secondary: { name: 'Uraku Misugiri', current: 0, target: 1 },
+		banner: { fatePoints: 1, charted: 'primary' },
+		fatePoint: { switchAt: 62 }
+	});
+	p.start.character = { pity: 33, guaranteed: true, counter: 2 };
+	return p;
+}
+
+describe('share links (PLAN.md §4.4)', () => {
+	it('round-trip the plan, keeping the reader’s local preferences', () => {
+		const p = plan();
+		p.settings.precision = 'full';
+		p.history = ['lost'];
+		const mine = defaultPlan();
+		mine.settings.precision = 0;
+		mine.history = ['won', 'won'];
+		const got = decodeShare(encodeShare(p), mine)!;
+		expect(samePlan(got, p)).toBe(true);
+		expect(got.objectives).toEqual(p.objectives);
+		expect(got.start).toEqual(p.start);
+		expect(got.settings.precision).toBe(0);
+		expect(got.history).toEqual(['won', 'won']);
+	});
+
+	it('include the counter-2 setting only when non-default', () => {
+		const p = plan();
+		const json = (q: UiPlan) => atob(encodeShare(q).replace(/-/g, '+').replace(/_/g, '/'));
+		expect(json(p)).not.toContain('counter2Win');
+		p.settings.counter2Win = 0.75;
+		expect(json(p)).toContain('"counter2Win":0.75');
+		expect(decodeShare(encodeShare(p), defaultPlan())!.settings.counter2Win).toBe(0.75);
+		// A reader with a custom setting still gets the default from a default link.
+		const reader = defaultPlan();
+		reader.settings.counter2Win = 0.9;
+		expect(decodeShare(encodeShare(plan()), reader)!.settings.counter2Win).toBeNull();
+	});
+
+	it('use URL-safe characters and survive the hash', () => {
+		const url = shareUrl('https://example.test/app/#old', plan());
+		expect(url).toMatch(/^https:\/\/example\.test\/app\/#p=[\w-]+$/);
+		const payload = shareFromHash(new URL(url).hash)!;
+		expect(decodeShare(payload, defaultPlan())).not.toBeNull();
+	});
+
+	it('reject payloads that are not plans', () => {
+		expect(decodeShare('not base64!', defaultPlan())).toBeNull();
+		expect(decodeShare(btoa('{"a":1}'), defaultPlan())).toBeNull();
+		expect(decodeShare(btoa('\xff\xfe'), defaultPlan())).toBeNull();
+		expect(shareFromHash('#x=1')).toBeNull();
+		expect(shareFromHash('#p=<script>')).toBeNull();
+	});
+});
