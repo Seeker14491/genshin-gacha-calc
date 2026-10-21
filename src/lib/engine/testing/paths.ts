@@ -3,7 +3,7 @@
 // composition code: it walks the outcome table itself and never merges states.
 import { counterPrior } from '../model/character';
 import { PITY } from '../model/params';
-import type { NormalizedPlan } from '../plan/normalize';
+import type { NormCharacterObjective, NormalizedPlan } from '../plan/normalize';
 
 export function enumerateSupport(
 	plan: NormalizedPlan
@@ -14,7 +14,8 @@ export function enumerateSupport(
 	const { pity, guaranteed, counter } = plan.start.character;
 	const firstMax = PITY.character.hard - pity;
 	const later = PITY.character.hard;
-	const total = plan.objectives.reduce((s, o) => s + o.copies, 0);
+	const objectives = plan.objectives as NormCharacterObjective[]; // character-only plans
+	const total = objectives.reduce((s, o) => s + o.copies, 0);
 	const out = Array.from({ length: total }, () => ({
 		possibleFrom: Infinity,
 		guaranteedFrom: -Infinity

@@ -1,7 +1,8 @@
 // Validation → canonical plan, plus user-facing issues.
 import type { Counter } from '../model/character';
 import { COUNTER2_WIN_RANGE, DEFAULT_COUNTER2_WIN, MAX_PITY_INPUT } from '../model/params';
-import { NOT_OWNED, type Issue, type PlanInput } from './types';
+import { MAX_WEAPON_COPIES, type Decision, type Slot } from '../model/weapon';
+import { NOT_OWNED, type Issue, type PlanInput, type WeaponSlot, type WeaponTarget } from './types';
 
 export interface NormCharacterObjective {
 	kind: 'character';
@@ -14,10 +15,42 @@ export interface NormCharacterObjective {
 	copies: number;
 }
 
-export type NormObjective = NormCharacterObjective;
+export interface NormWeaponChoice {
+	switchAt: 'never' | 'now' | number;
+	hold?: Slot;
+	to?: Slot;
+}
+
+/** A = the primary weapon, B = the other featured weapon (wanted only when `b` > 0). */
+export interface NormWeaponObjective {
+	kind: 'weapon';
+	id: string;
+	names: { A: string; B: string };
+	/** Refinement before the plan (0 = not owned). */
+	current: { A: number; B: number };
+	/** Copies still needed at the start; b = 0 for a single-weapon objective. */
+	a: number;
+	b: number;
+	/** Fate Points and chart when the objective starts (the live banner for the first one). */
+	start: Decision;
+	/** Explicit Fate Point choice; null = recommended. Two-weapon objectives only. */
+	choice: NormWeaponChoice | null;
+}
+
+export type NormObjective = NormCharacterObjective | NormWeaponObjective;
+
+export const slotOf = (w: WeaponSlot): Slot => (w === 'primary' ? 'A' : 'B');
+export const weaponSlot = (s: Slot): WeaponSlot => (s === 'A' ? 'primary' : 'secondary');
+
+/** Milestone count: copies, plus "complete" for two-weapon objectives. */
+export function milestoneCount(o: NormObjective): number {
+	return o.kind === 'character' ? o.copies : o.a + o.b + (o.b > 0 ? 1 : 0);
+}
 
 export interface NormalizedPlan {
 	counter2Win: number;
+	/** Committed budget in pulls, if any. */
+	budget: number | null;
 	start: {
 		character: { pity: number; guaranteed: boolean; counter: Counter | 'unknown' };
 		weapon: { pity: number; guaranteed: boolean };
@@ -82,15 +115,94 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 		);
 	}
 
+	const budget = input.budget ?? null;
+	if (budget !== null && (!isInt(budget) || budget < 0)) {
+		error('budget', 'budget-range', 'The budget must be a whole number of pulls.');
+	}
+
 	const objectives: NormObjective[] = [];
 	const seen = new Set<string>();
+	let firstWeapon = true;
 	input.objectives.forEach((o, i) => {
 		const path = `objectives.${i}`;
 		if (!o.id || seen.has(o.id))
 			error(`${path}.id`, 'objective-id', 'Each objective needs a unique id.');
 		seen.add(o.id);
 		if (o.kind === 'weapon') {
-			error(path, 'weapon-unsupported', 'Weapon objectives are not supported yet.');
+			const target = (t: WeaponTarget | undefined, sub: string): [number, number] | null => {
+				if (!t) return [0, 0];
+				if (!isInt(t.current) || t.current < 0 || t.current > MAX_WEAPON_COPIES) {
+					error(
+						`${path}.${sub}.current`,
+						'refine-range',
+						'Current refinement must be None or R1–R5.'
+					);
+					return null;
+				}
+				if (!isInt(t.target) || t.target < 1 || t.target > MAX_WEAPON_COPIES) {
+					error(`${path}.${sub}.target`, 'refine-range', 'Target refinement must be R1–R5.');
+					return null;
+				}
+				if (t.target <= t.current) {
+					error(
+						`${path}.${sub}.target`,
+						'target-not-above-current',
+						'The target must be above the current refinement.'
+					);
+					return null;
+				}
+				return [t.current, t.target - t.current];
+			};
+			const A = target(o.primary, 'primary');
+			const B = target(o.secondary, 'secondary');
+			let start: Decision = { fp: 0, chart: 'A' };
+			if (o.banner) {
+				if (!firstWeapon) {
+					warn(
+						`${path}.banner`,
+						'banner-not-live',
+						'Only the first weapon objective is on the live banner; later banners start with 0 Fate Points.'
+					);
+				} else if (o.banner.fatePoints !== 0 && o.banner.fatePoints !== 1) {
+					error(`${path}.banner.fatePoints`, 'fate-points', 'Fate Points must be 0 or 1.');
+				} else {
+					start = { fp: o.banner.fatePoints, chart: slotOf(o.banner.charted) };
+				}
+			}
+			firstWeapon = false;
+			let choice: NormWeaponChoice | null = null;
+			if (o.fatePoint) {
+				const k = o.fatePoint.switchAt;
+				if (!o.secondary) {
+					warn(
+						`${path}.fatePoint`,
+						'fate-point-single',
+						'A Fate Point choice only applies when both featured weapons are wanted.'
+					);
+				} else if (k !== 'never' && k !== 'now' && !(isInt(k) && k >= 0 && k <= 79)) {
+					error(`${path}.fatePoint.switchAt`, 'switch-pity', 'The switch pity must be 0–79.');
+				} else {
+					choice = {
+						switchAt: k,
+						hold: o.fatePoint.hold && slotOf(o.fatePoint.hold),
+						to: o.fatePoint.to && slotOf(o.fatePoint.to)
+					};
+				}
+			}
+			if (!A || !B) return;
+			objectives.push({
+				kind: 'weapon',
+				id: o.id,
+				names: {
+					A: o.primary.name.trim() || `Weapon ${i + 1}`,
+					B: o.secondary?.name.trim() || 'Other featured weapon'
+				},
+				current: { A: A[0], B: B[0] },
+				a: A[1],
+				b: B[1],
+				start,
+				choice
+			});
 			return;
 		}
 		const { current, target } = o;
@@ -125,6 +237,7 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 	return {
 		plan: {
 			counter2Win,
+			budget,
 			start: {
 				character: { pity: ch.pity, guaranteed: ch.guaranteed, counter: ch.counter },
 				weapon: { pity: wp.pity, guaranteed: wp.guaranteed }

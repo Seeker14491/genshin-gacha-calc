@@ -3,11 +3,12 @@ import { enumerateSupport } from '../testing/paths';
 import { charPlan, SMALL_PLANS, type CharPlanSpec } from '../testing/plans';
 import { computePlan } from './compute';
 import { normalizePlan } from './normalize';
-import { analyzeSupport } from './support';
 
 function support(spec: CharPlanSpec) {
-	const { plan } = normalizePlan(charPlan(spec));
-	return analyzeSupport(plan!).flat();
+	return computePlan(charPlan(spec)).milestones.map(({ possibleFrom, guaranteedFrom }) => ({
+		possibleFrom,
+		guaranteedFrom
+	}));
 }
 
 describe('exact support analysis (PLAN.md §2.7, §6.4)', () => {
@@ -88,7 +89,7 @@ describe('exact support analysis (PLAN.md §2.7, §6.4)', () => {
 		];
 		for (const spec of specs) {
 			const { plan } = normalizePlan(charPlan(spec));
-			expect(analyzeSupport(plan!).flat(), JSON.stringify(spec)).toEqual(enumerateSupport(plan!));
+			expect(support(spec), JSON.stringify(spec)).toEqual(enumerateSupport(plan!));
 		}
 	});
 

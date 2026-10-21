@@ -1,6 +1,6 @@
 # Genshin Gacha Calc — Implementation Plan
 
-_Status: phases 0–1 implemented (character objectives), phase 2 next · 2026-10-21 · Stack: SvelteKit + Svelte 5 (runes) + Tailwind CSS v4 + TypeScript, static build_
+_Status: phases 0–2 implemented (engine: character and weapon objectives), phase 3 next · 2026-10-21 · Stack: SvelteKit + Svelte 5 (runes) + Tailwind CSS v4 + TypeScript, static build_
 
 A web app that, from a player's banner state and an **ordered list of wish objectives**, shows the
 probability of reaching **every milestone** (each character copy / weapon copy) as a function of the
@@ -855,7 +855,7 @@ Setup:
 |---|---|---|
 | 0. Scaffold ✅ | sv project, Tailwind v4, Vitest, Playwright, adapter-static, CI (lint, check, test, build) | empty app deploys |
 | 1. Engine core ✅ | pity, character chain, Horner and composition, support analysis, Prob and format, brute-force and rational test oracles | tests 1–4 and 7 pass; `computePlan` works headless |
-| 2. Weapon objectives | weapon chain, both-weapon objectives, min-E solver, switch-timing kernels and recommendation, explainer | tests 5 pass |
+| 2. Weapon objectives ✅ | weapon chain, both-weapon objectives, min-E solver, switch-timing kernels and recommendation, explainer | tests 5 pass |
 | 3. Inputs and state | starting state, objective cards with reorder, counter helper, counter-2 setting, currency panel, persistence | plans are editable, saved and validated |
 | 4. Visualizations | milestone curves (cumulative and per-pull, budget drag), budget panel, outcome bar, pulls-needed chart, table | e2e passes |
 | 5. Starglitter | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation | error budget met |
@@ -868,7 +868,7 @@ Setup:
     first-interval kernel.
   - The Starglitter support tests move to phase 5.
   - The check that share links omit the default counter-2 setting moves to phase 3.
-- Until phase 2, `computePlan` rejects weapon objectives with a `weapon-unsupported` issue.
+- Until phase 2, `computePlan` rejected weapon objectives with a `weapon-unsupported` issue.
 - Measured:
   - Brute-force agreement is ≤ 6.3 × 10⁻¹⁴ relative across 7,629 (milestone, N) points, with q as
     small as 6 × 10⁻⁴⁵.
@@ -876,6 +876,45 @@ Setup:
   - C6 + C6 + C6 with an Unknown counter computes in ~15 ms.
 - "Long-run featured rate" (§1.2) means the **50/50 win rate**: the featured share of 5★s that were
   not guaranteed, the quantity behind the official 55%.
+
+**Phase 2 notes (2026-10-21).**
+- Weapon rules (§1.3) live in `model/weapon.ts`. Min-E is a Gauss–Seidel value iteration over the
+  288 states (a, b ≤ 5). Ties keep the current chart (tolerance 10⁻¹²).
+- The explainer turns the solved table into sentences:
+  - without a Fate Point, chart the weapon you need more copies of
+  - with a Fate Point toward a weapon that needs x more copies, give it up when the other needs at
+    least t(x, g) copies; x = 1 always gives it up
+  - x = 2: t = 3, or 2 when the next 5★ is guaranteed featured
+  - x = 5: only when guaranteed featured and the other needs at least 4
+- The candidate family, as implemented:
+  - Holding a Fate Point: keep it, then from pity k give it up and chart the other weapon or
+    re-chart the same one. k runs from the start pity ("now") to the last pull of the first
+    interval.
+  - No Fate Point: hold either weapon and, from pity k (after the start), chart the other.
+  - Order of preference: "never" first, then later k.
+  - The best option is the first one within 10⁻⁶ of the maximum. This keeps float noise from
+    picking a switch point that gains nothing: at 206 pulls, k = 75 beat "never" by 4 × 10⁻⁸.
+- Selection order:
+  1. an explicit player choice
+  2. else the dominant option, when no two options cross by ≥ 0.1 pp at any budget in the
+     objective's support; no control is shown
+  3. else the best at the budget
+  4. else, with no budget, min-E's own first move (A×1 + B×1 with a Fate Point: give it up now)
+- An explicit `switchAt` at or below the start pity means "now"; past the last pull it means
+  "never". The rule of thumb ("keep while ≥ ~131 pulls remain") is the most common
+  budget − (k − start pity) over the budgets where a later switch point wins, for the objective
+  alone. It is shown only when that value occurs at least 3 times.
+- The rest of test 5's last item (the recommendation following the committed budget, the
+  "use recommendation" link) is UI state, so it moves to phase 3. The engine side is tested: a
+  recommendation changes with the budget, and an explicit choice survives budget changes.
+- Measured:
+  - Brute-force agreement is ≤ 3.7 × 10⁻¹⁴ relative across 6,221 (milestone, N) points of weapon
+    and mixed plans, with explicit and recommended switch points. P and 1 − P go down to 2.6 × 10⁻⁷³.
+  - The per-pull optimum port reproduces the research figures. Largest gap on the grid: 0.515 pp
+    (A×2 + B×3, no Fate Point, 414 pulls). It is 0 to 10⁻¹⁵ for every A×1 + B×1 start.
+  - C6 followed by A×5 + B×5 with a Fate Point computes in ~33 ms cold. A×1 + B×1 after a C0 takes
+    ~6–9 ms per budget change.
+- Appendix A's 12.141 was a double rounding of 12.1405; it now reads 12.1405.
 
 ---
 
@@ -918,7 +957,7 @@ Setup:
 | Paimon.moe 50/50 rate: pre-5.0 / 5.2–5.4 / 5.5–7.1 | 51.66% / 55.09% / 58.71%. Post-5.5 is biased by the Mizuki upload filter |
 | Paimon.moe guaranteed wins ÷ losses: pre-5.0 / 5.2–5.4 / 5.5–7.1 | 0.970 / 0.997 / 1.050, the filter's signature |
 | E[5★] for A×1 + B×1 (fresh): min-expected vs never-abandon-Fate-Point | 2.5625 vs 2.6406 |
-| E[5★] for A×5 + B×5 (fresh): min-expected vs never-abandon-Fate-Point | 11.991 vs 12.141 |
+| E[5★] for A×5 + B×5 (fresh): min-expected vs never-abandon-Fate-Point | 11.9913 vs 12.1405 |
 | Worst-case 5★ from fresh A×a + B×b, min-expected policy | equals minimax: 4, 6, 8, 8, 10, 12, 20 for (1,1), (1,2), (2,2), (1,3), (2,3), (1,5), (5,5) |
 | Earlier gaps against a reference that only decided at 5★ events (superseded) | min-E 3.2 × 10⁻³ fresh / 4.5 × 10⁻² with a Fate Point; minimax-first up to 2.1 × 10⁻¹; never-abandon up to 4.7 × 10⁻² |
 | Gap to the **per-pull** optimum, first move only (switch now or never) then min-E | up to 1.29 × 10⁻² (A×1 + B×1, Fate Point, 193 pulls) |

@@ -159,11 +159,12 @@ describe('computePlan', () => {
 					p.objectives.push({
 						kind: 'weapon',
 						id: 'w',
-						primary: { name: 'A', current: 0, target: 1 }
+						primary: { name: 'A', current: 5, target: 5 }
 					})
 				)
 			)
-		).toEqual(['weapon-unsupported']);
+		).toEqual(['target-not-above-current']);
+		expect(codes(bad((p) => (p.budget = -1)))).toEqual(['budget-range']);
 		expect(bad(() => {}).ok).toBe(true);
 	});
 

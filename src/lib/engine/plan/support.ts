@@ -11,9 +11,10 @@ import {
 	initialCarries,
 	objectiveKernel,
 	type Carry,
-	type ModelSettings
+	type ModelSettings,
+	type ResolvedObjective
 } from './kernels';
-import type { NormalizedPlan } from './normalize';
+import { milestoneCount, type NormalizedPlan } from './normalize';
 
 export interface Support {
 	/** P(reached within N pulls) = 0 exactly for N < possibleFrom, and > 0 from it. */
@@ -22,51 +23,54 @@ export interface Support {
 	guaranteedFrom: number;
 }
 
-interface Span {
+export interface Span {
 	carry: Carry;
+	/** Fewest / most pulls before the objective starts in this carried state. */
 	min: number;
 	max: number;
 }
 
-/** Support per objective and milestone, in plan order. */
-export function analyzeSupport(plan: NormalizedPlan): Support[][] {
-	const model: ModelSettings = { counter2Win: plan.counter2Win };
-	let states = new Map<string, Span>();
-	for (const { carry } of initialCarries(plan)) {
-		states.set(carryKey(carry), { carry, min: 0, max: 0 });
-	}
-	const out: Support[][] = [];
-	for (const o of plan.objectives) {
-		const ms: Support[] = Array.from({ length: o.copies }, () => ({
-			possibleFrom: Infinity,
-			guaranteedFrom: -Infinity
-		}));
-		const next = new Map<string, Span>();
-		for (const s of states.values()) {
-			for (const b of objectiveKernel(o, s.carry, model).branches) {
-				// Fewest / most pulls when the objective's n-th 5★ arrives (n ≥ 1). Later intervals
-				// can always be a single pull.
-				const lo = (n: number) => s.min + b.firstMin + (n - 1);
-				const hi = (n: number) => s.max + b.firstMax + (n - 1) * b.intervalMax;
-				b.milestoneN.forEach((r, m) => {
-					if (!r) return;
-					ms[m].possibleFrom = Math.min(ms[m].possibleFrom, lo(r.min));
-					ms[m].guaranteedFrom = Math.max(ms[m].guaranteedFrom, hi(r.max));
-				});
-				for (const e of b.ends) {
-					const cur = next.get(e.key);
-					const min = lo(e.n.min);
-					const max = hi(e.n.max);
-					if (!cur) next.set(e.key, { carry: e.carry, min, max });
-					else {
-						cur.min = Math.min(cur.min, min);
-						cur.max = Math.max(cur.max, max);
-					}
+export type Spans = Map<string, Span>;
+
+export function initialSpans(plan: NormalizedPlan): Spans {
+	const out: Spans = new Map();
+	for (const { carry } of initialCarries(plan)) out.set(carryKey(carry), { carry, min: 0, max: 0 });
+	return out;
+}
+
+/** Support of one objective's milestones from the incoming spans, and the spans after it. */
+export function supportStep(
+	o: ResolvedObjective,
+	spans: Spans,
+	model: ModelSettings
+): { milestones: Support[]; next: Spans } {
+	const ms: Support[] = Array.from({ length: milestoneCount(o) }, () => ({
+		possibleFrom: Infinity,
+		guaranteedFrom: -Infinity
+	}));
+	const next: Spans = new Map();
+	for (const s of spans.values()) {
+		for (const b of objectiveKernel(o, s.carry, model).branches) {
+			// Fewest / most pulls when the objective's n-th 5★ arrives (n ≥ 1). Later intervals can
+			// always be a single pull.
+			const lo = (n: number) => s.min + b.firstMin + (n - 1);
+			const hi = (n: number) => s.max + b.firstMax + (n - 1) * b.intervalMax;
+			b.milestoneN.forEach((r, m) => {
+				if (!r) return;
+				ms[m].possibleFrom = Math.min(ms[m].possibleFrom, lo(r.min));
+				ms[m].guaranteedFrom = Math.max(ms[m].guaranteedFrom, hi(r.max));
+			});
+			for (const e of b.ends) {
+				const cur = next.get(e.key);
+				const min = lo(e.n.min);
+				const max = hi(e.n.max);
+				if (!cur) next.set(e.key, { carry: e.carry, min, max });
+				else {
+					cur.min = Math.min(cur.min, min);
+					cur.max = Math.max(cur.max, max);
 				}
 			}
 		}
-		out.push(ms);
-		states = next;
 	}
-	return out;
+	return { milestones: ms, next };
 }

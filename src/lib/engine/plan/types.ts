@@ -1,7 +1,7 @@
 // Engine input and output. The input is plain JSON (share links, worker messages); the output carries
 // typed arrays that the worker transfers rather than copies.
 import type { Dist } from '../dist/pmf';
-import type { Curve } from '../dist/prob';
+import type { Curve, Prob } from '../dist/prob';
 import type { Counter } from '../model/character';
 
 /** Constellation: −1 = not owned, 0 = C0 … 6 = C6. */
@@ -39,14 +39,31 @@ export interface WeaponTarget {
 	target: number;
 }
 
-/** One Weapon Event banner run. Supported from phase 2 (PLAN.md §7). */
+export type WeaponSlot = 'primary' | 'secondary';
+
+/**
+ * When to give up the Fate Point (or, without one, switch charts) on a two-weapon objective
+ * (PLAN.md §2.4). Omitted on the objective: the option recommended for the budget.
+ */
+export interface FatePointChoice {
+	/** Switch before the pull at this pity if no 5★ has dropped yet; 'now' = before the next pull. */
+	switchAt: 'never' | 'now' | number;
+	/** Without a Fate Point: the chart held until the switch. Omitted: the better one. */
+	hold?: WeaponSlot;
+	/** The chart after the switch. Omitted: the better one at the budget. */
+	to?: WeaponSlot;
+}
+
+/** One Weapon Event banner run: the primary weapon and optionally the other featured weapon. */
 export interface WeaponObjective {
 	kind: 'weapon';
 	id: string;
 	primary: WeaponTarget;
 	secondary?: WeaponTarget;
-	/** Only on the first weapon objective: the live banner's Epitomized Path. */
-	banner?: { fatePoints: 0 | 1; charted: 'primary' | 'secondary' };
+	/** Only on the first weapon objective, the live banner's Epitomized Path. Later banners start fresh. */
+	banner?: { fatePoints: 0 | 1; charted: WeaponSlot };
+	/** Two-weapon objectives only. */
+	fatePoint?: FatePointChoice;
 }
 
 export type Objective = CharacterObjective | WeaponObjective;
@@ -59,6 +76,8 @@ export interface PlanInput {
 		/** Advanced setting: featured chance of a 50/50 at Radiance counter 2, in [0.5, 1]. */
 		radianceCounter2Win?: number;
 	};
+	/** The committed budget in pulls. Only picks recommended strategies; curves cover every budget. */
+	budget?: number;
 }
 
 export interface Issue {
@@ -74,12 +93,57 @@ export interface MilestoneResult extends Curve {
 	objectiveId: string;
 	objectiveIndex: number;
 	label: string;
-	/** 1-based copy within its objective. */
+	/** 'copy' of one character or weapon, or 'complete' for a two-weapon objective. */
+	kind: 'copy' | 'complete';
+	/** Weapon objectives: which weapon this copy is of. */
+	weapon?: WeaponSlot;
+	/** 1-based copy within its character or weapon (0 for 'complete'). */
 	copy: number;
-	/** Constellation (characters) reached at this milestone. */
+	/** Constellation or refinement reached (−1 for 'complete'). */
 	level: number;
 	/** P(milestone reached exactly at pull N) for N = pmf.start + i. */
 	pmf: Dist;
+}
+
+/** One candidate strategy for a two-weapon objective. Slots are 'primary' (A) / 'secondary' (B). */
+export interface StrategyOption {
+	/** Chart held from the start (with the Fate Point, if there is one). */
+	hold: WeaponSlot;
+	/** Chart after the switch; null = never switch. */
+	to: WeaponSlot | null;
+	/** Switch before the pull at this pity if no 5★ yet; null = never. Equal to the start pity = now. */
+	switchAt: number | null;
+	/** Objective completion under this option, composed with the earlier objectives. */
+	possibleFrom: number;
+	guaranteedFrom: number;
+	/** P(objective complete within the budget); null without a budget. */
+	atBudget: Prob | null;
+}
+
+export interface WeaponStrategyResult {
+	objectiveId: string;
+	objectiveIndex: number;
+	/** Weapon pity when the objective starts. */
+	startPity: number;
+	/** Whether the objective starts holding a Fate Point. */
+	fatePoint: boolean;
+	options: StrategyOption[];
+	/** Indices into `options`. `never` keeps the start chart; `now` switches before the first pull. */
+	selected: number;
+	recommended: number;
+	never: number;
+	now: number;
+	/**
+	 * Why `selected` was chosen: the player's explicit choice, the best at the budget, the one option
+	 * within 0.1 pp of the best at every budget, or min-E's first move when there is no budget.
+	 */
+	source: 'explicit' | 'budget' | 'dominant' | 'no-budget';
+	/** True when options cross by at least 0.1 pp each way, so the choice matters. */
+	showControl: boolean;
+	/** Rule of thumb: keep holding while at least this many pulls remain (null when it doesn't apply). */
+	keepWhileRemaining: number | null;
+	/** The min-E policy used after the first 5★, in words. */
+	afterFirst: string[];
 }
 
 export interface PlanResult {
@@ -88,4 +152,6 @@ export interface PlanResult {
 	ok: boolean;
 	issues: Issue[];
 	milestones: MilestoneResult[];
+	/** One entry per two-weapon objective. */
+	strategies: WeaponStrategyResult[];
 }

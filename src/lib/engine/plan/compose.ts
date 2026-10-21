@@ -11,11 +11,13 @@ import {
 	carryKey,
 	initialCarries,
 	objectiveKernel,
-	objectiveSpecKey,
 	type Carry,
-	type ModelSettings
+	type ModelSettings,
+	type ResolvedObjective,
+	type ResolvedStrategy
 } from './kernels';
-import type { NormObjective, NormalizedPlan } from './normalize';
+import { milestoneCount, type NormalizedPlan } from './normalize';
+import type { WeaponStrategyResult } from './types';
 
 export interface OffsetEntry {
 	carry: Carry;
@@ -40,8 +42,12 @@ export function initialOffsets(plan: NormalizedPlan): Offsets {
 	return out;
 }
 
-export function composeObjective(o: NormObjective, offsets: Offsets, model: ModelSettings): Stage {
-	const milestoneAcc = Array.from({ length: o.copies }, () => new DistAccumulator());
+export function composeObjective(
+	o: ResolvedObjective,
+	offsets: Offsets,
+	model: ModelSettings
+): Stage {
+	const milestoneAcc = Array.from({ length: milestoneCount(o) }, () => new DistAccumulator());
 	const nextAcc = new Map<string, { carry: Carry; acc: DistAccumulator }>();
 	for (const { carry, dist } of offsets.values()) {
 		const kernel = objectiveKernel(o, carry, model);
@@ -70,7 +76,22 @@ export function composeObjective(o: NormObjective, offsets: Offsets, model: Mode
  */
 export class PlanCache {
 	private stages = new Map<string, Stage>();
+	private resolutions = new Map<
+		string,
+		{ strategy: ResolvedStrategy; info: WeaponStrategyResult }
+	>();
 	constructor(private readonly max = 64) {}
+
+	getResolution(key: string) {
+		return this.resolutions.get(key);
+	}
+
+	setResolution(key: string, r: { strategy: ResolvedStrategy; info: WeaponStrategyResult }): void {
+		if (this.resolutions.size >= this.max) {
+			this.resolutions.delete(this.resolutions.keys().next().value!);
+		}
+		this.resolutions.set(key, r);
+	}
 
 	get(key: string): Stage | undefined {
 		const s = this.stages.get(key);
@@ -88,21 +109,9 @@ export class PlanCache {
 	}
 }
 
-/** Milestone pull distributions per objective, in plan order. */
-export function composePlan(plan: NormalizedPlan, cache?: PlanCache): Dist[][] {
-	const model: ModelSettings = { counter2Win: plan.counter2Win };
-	let offsets = initialOffsets(plan);
-	let prefix = JSON.stringify({ model, start: plan.start });
-	const out: Dist[][] = [];
-	for (const o of plan.objectives) {
-		prefix += `/${objectiveSpecKey(o)}`;
-		let stage = cache?.get(prefix);
-		if (!stage) {
-			stage = composeObjective(o, offsets, model);
-			cache?.set(prefix, stage);
-		}
-		out.push(stage.milestones);
-		offsets = stage.next;
-	}
-	return out;
+/** Σ_κ O(·, κ): when the objective starts, whatever the carried state. */
+export function totalOffset(offsets: Offsets): Dist {
+	const acc = new DistAccumulator();
+	for (const { dist } of offsets.values()) acc.add(dist, 1);
+	return acc.toDist();
 }

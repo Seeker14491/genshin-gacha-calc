@@ -8,12 +8,13 @@ SvelteKit + Svelte 5 + Tailwind CSS v4 + TypeScript, built as a static site (`ad
 
 ## Status
 
-| Phase                | Scope                                                                                  | State                       |
-| -------------------- | -------------------------------------------------------------------------------------- | --------------------------- |
-| 0. Scaffold          | SvelteKit, Tailwind, Vitest, Playwright, adapter-static, CI                            | done                        |
-| 1. Engine core       | pity, character chain, composition, exact support, `Prob` and formatting, test oracles | done (character objectives) |
-| 2. Weapon objectives | weapon chain, both-weapon objectives, Fate Point switch timing                         | next                        |
-| 3–6                  | inputs, charts, Starglitter, polish                                                    | planned                     |
+| Phase                | Scope                                                                                  | State   |
+| -------------------- | -------------------------------------------------------------------------------------- | ------- |
+| 0. Scaffold          | SvelteKit, Tailwind, Vitest, Playwright, adapter-static, CI                            | done    |
+| 1. Engine core       | pity, character chain, composition, exact support, `Prob` and formatting, test oracles | done    |
+| 2. Weapon objectives | weapon chain, both-weapon objectives, min-E policy, Fate Point switch timing           | done    |
+| 3. Inputs and state  | starting state, objective cards, counter helper, currency panel, persistence           | next    |
+| 4–6                  | charts, Starglitter, polish                                                            | planned |
 
 ## Engine
 
@@ -36,9 +37,10 @@ for (const m of result.milestones) {
 
 - `model/`: rates and outcome chains, with every constant in `model/params.ts`.
 - `dist/`: dense distributions (sums of non-negative products only) and the `Prob` type.
-- `plan/`: normalization, kernels, composition across objectives, exact support analysis.
-- `testing/`: test oracles: a pull-by-pull brute force, an exact BigInt rational chain and a
-  path enumerator.
+- `plan/`: normalization, kernels, composition across objectives, exact support analysis, and the
+  Fate Point strategy (`strategy.ts`: switch-timing candidates scored at the budget).
+- `testing/`: test oracles: a pull-by-pull brute force, an exact BigInt rational chain, a path
+  enumerator and the per-pull optimal Fate Point DP.
 
 ## Commands
 

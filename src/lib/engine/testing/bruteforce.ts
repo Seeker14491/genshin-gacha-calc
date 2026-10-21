@@ -1,96 +1,213 @@
-// Test oracle: a pull-by-pull Markov chain over (objective, copies, pity, guarantee, counter) with no
-// timing/outcome decomposition (PLAN.md §6.2). It re-implements the rates and the outcome table from
-// the raw constants, so it shares no engine code beyond `params.ts` and the counter prior.
+// Test oracle: a pull-by-pull Markov chain over the full state (objective, progress, both banners'
+// pity and guarantee, Radiance counter, Fate Points and chart) with no timing/outcome decomposition
+// (PLAN.md §6.2). It re-implements the rates, the outcome tables and the switch rule from the raw
+// constants. It shares only `params.ts`, the counter prior and the min-E policy table with the
+// engine; the policy table is checked separately against a brute-force minimization.
 import { counterPrior } from '../model/character';
-import { PITY, RADIANCE } from '../model/params';
+import { PITY, RADIANCE, type Banner } from '../model/params';
+import { minEDecision, type Decision, type Slot } from '../model/weapon';
 import type { NormalizedPlan } from '../plan/normalize';
 
-function charRate(k: number): number {
-	const c = PITY.character;
+function rate(banner: Banner, k: number): number {
+	const c = PITY[banner];
 	if (k >= c.hard) return 1;
 	return Math.min(1, c.base + c.step * Math.max(0, k - c.softStart + 1));
 }
 
-/** P and 1 − P of every milestone (plan order) for N = 0 … maxN, each summed from its own side. */
+/** A weapon objective's strategy: hold while pity < k, then `to`; min-E after the first 5★. */
+export interface OracleStrategy {
+	hold: Decision;
+	to: Decision | null;
+	k: number;
+}
+
+interface S {
+	i: number;
+	// Character banner.
+	cp: number;
+	cg: number;
+	c: number;
+	// Weapon banner.
+	wp: number;
+	wg: number;
+	// Progress in objective i: character copies, or weapon copies left / Fate Point / chart.
+	k: number;
+	a: number;
+	b: number;
+	fp: 0 | 1;
+	chart: Slot;
+	/** 1 before the objective's first 5★ (the switch rule applies), 0 after. */
+	first: number;
+}
+
+const keyOf = (s: S) =>
+	`${s.i},${s.cp},${s.cg},${s.c},${s.wp},${s.wg},${s.k},${s.a},${s.b},${s.fp},${s.chart},${s.first}`;
+
+/**
+ * P and 1 − P of every milestone (plan order: per objective, its copies, then "complete" for
+ * two-weapon objectives) for N = 0 … maxN, each summed from its own side.
+ */
 export function bruteForcePlan(
 	plan: NormalizedPlan,
-	maxN: number
+	maxN: number,
+	strategies: Map<number, OracleStrategy> = new Map()
 ): { p: Float64Array[]; q: Float64Array[] } {
 	const objs = plan.objectives;
-	const K = Math.max(...objs.map((o) => o.copies));
 	const r2 = 2 * plan.counter2Win - 1;
 	const rc = [RADIANCE.baseRate, RADIANCE.baseRate, r2, 1];
-	// State index ((((i·K + k)·90 + pity)·2 + g)·4 + c) for live objective i.
-	const idx = (i: number, k: number, pity: number, g: number, c: number) =>
-		(((i * K + k) * 90 + pity) * 2 + g) * 4 + c;
-	const size = objs.length * K * 720;
-	let mass = new Float64Array(size);
-	const { pity: p0, guaranteed, counter } = plan.start.character;
+
+	const flat: number[] = [];
+	let count = 0;
+	for (const o of objs) {
+		flat.push(count);
+		count += o.kind === 'character' ? o.copies : o.a + o.b + (o.b > 0 ? 1 : 0);
+	}
+	const reached = new Float64Array(count);
+	const p = Array.from({ length: count }, () => new Float64Array(maxN + 1));
+	const q = Array.from({ length: count }, () => new Float64Array(maxN + 1));
+
+	/** Enter objective i (or finish the plan) from state s. */
+	const enter = (s: S, i: number): S | null => {
+		if (i === objs.length) return null;
+		const o = objs[i];
+		const t: S = { ...s, i, k: 0, a: 0, b: 0, fp: 0, chart: 'A', first: 1 };
+		if (o.kind === 'weapon') {
+			t.a = o.a;
+			t.b = o.b;
+			t.fp = o.start.fp;
+			t.chart = o.start.chart;
+		}
+		return t;
+	};
+
+	let states = new Map<string, { s: S; m: number }>();
+	const { pity, guaranteed, counter } = plan.start.character;
 	const prior =
 		counter === 'unknown'
 			? counterPrior(plan.counter2Win, guaranteed)
 			: [0, 1, 2, 3].map((c) => +(c === counter));
 	prior.forEach((w, c) => {
-		if (w > 0) mass[idx(0, 0, p0, +guaranteed, c)] = w;
+		if (w <= 0) return;
+		const s = enter(
+			{
+				i: 0,
+				cp: pity,
+				cg: +guaranteed,
+				c,
+				wp: plan.start.weapon.pity,
+				wg: +plan.start.weapon.guaranteed,
+				k: 0,
+				a: 0,
+				b: 0,
+				fp: 0,
+				chart: 'A',
+				first: 1
+			},
+			0
+		);
+		if (s) states.set(keyOf(s), { s, m: w });
 	});
 
-	// Milestone m ↔ (objective i, copy j); `flat[i] + j − 1`.
-	const flat: number[] = [];
-	let count = 0;
-	for (const o of objs) {
-		flat.push(count);
-		count += o.copies;
-	}
-	const reached = new Float64Array(count);
-	const p = Array.from({ length: count }, () => new Float64Array(maxN + 1));
-	const q = Array.from({ length: count }, () => new Float64Array(maxN + 1));
+	/** Milestones of objective s.i already reached in state s. */
+	const reachedIn = (s: S, m: number): boolean => {
+		const o = objs[s.i];
+		const local = m - flat[s.i];
+		if (o.kind === 'character') return local < s.k;
+		if (local < o.a) return local < o.a - s.a;
+		if (local < o.a + o.b) return local - o.a < o.b - s.b;
+		return false;
+	};
 	const record = (N: number) => {
-		// q: live mass in states (i', k') before milestone (i, j), i.e. i' < i, or i' = i and k' < j.
-		const bucket = new Float64Array(count + 1);
-		for (let s = 0; s < size; s++) {
-			const m = mass[s];
-			if (m === 0) continue;
-			const ik = Math.floor(s / 720);
-			const i = Math.floor(ik / K);
-			bucket[flat[i] + (ik % K)] += m;
+		const below = new Float64Array(count);
+		for (const { s, m } of states.values()) {
+			for (let x = flat[s.i]; x < count; x++) if (!reachedIn(s, x)) below[x] += m;
 		}
-		let below = 0;
-		for (let m = 0; m < count; m++) {
-			below += bucket[m];
-			p[m][N] = reached[m];
-			q[m][N] = below;
+		for (let x = 0; x < count; x++) {
+			p[x][N] = reached[x];
+			q[x][N] = below[x];
 		}
 	};
 	record(0);
 
 	for (let N = 1; N <= maxN; N++) {
-		const next = new Float64Array(size);
-		for (let s = 0; s < size; s++) {
-			const m = mass[s];
-			if (m === 0) continue;
-			const c = s % 4;
-			const g = Math.floor(s / 4) % 2;
-			const pity = Math.floor(s / 8) % 90;
-			const k = Math.floor(s / 720) % K;
-			const i = Math.floor(s / (720 * K));
-			const r = charRate(pity + 1);
-			if (r < 1) next[s + 8] += m * (1 - r); // pity + 1
+		const next = new Map<string, { s: S; m: number }>();
+		const add = (s: S | null, m: number) => {
+			if (!s || m === 0) return;
+			const k = keyOf(s);
+			const e = next.get(k);
+			if (e) e.m += m;
+			else next.set(k, { s, m });
+		};
+		for (const { s, m } of states.values()) {
+			const o = objs[s.i];
+			if (o.kind === 'character') {
+				const r = rate('character', s.cp + 1);
+				if (r < 1) add({ ...s, cp: s.cp + 1 }, m * (1 - r));
+				const hit = m * r;
+				const featured = (w: number, c2: number) => {
+					reached[flat[s.i] + s.k] += w;
+					const t: S = { ...s, cp: 0, cg: 0, c: c2, k: s.k + 1 };
+					add(t.k === o.copies ? enter(t, s.i + 1) : t, w);
+				};
+				if (s.cg === 1) featured(hit, s.c);
+				else if (s.c === 3) featured(hit, 1);
+				else {
+					featured(hit * 0.5, Math.max(s.c - 1, 0));
+					if (rc[s.c] > 0) featured(hit * 0.5 * rc[s.c], 1);
+					if (rc[s.c] < 1) add({ ...s, cp: 0, cg: 1, c: s.c + 1 }, hit * 0.5 * (1 - rc[s.c]));
+				}
+				continue;
+			}
+			// Weapon objective. Before the first 5★ the strategy fixes the decision by pity.
+			let d: Decision = { fp: s.fp, chart: s.chart };
+			if (s.first) {
+				const st = strategies.get(s.i) ?? {
+					hold: minEDecision({ a: o.a, b: o.b, fp: o.start.fp, chart: o.start.chart, g: !!s.wg }),
+					to: null,
+					k: Infinity
+				};
+				d = st.to && s.wp >= st.k ? st.to : st.hold;
+			}
+			const r = rate('weapon', s.wp + 1);
+			if (r < 1) add({ ...s, wp: s.wp + 1 }, m * (1 - r));
 			const hit = m * r;
-			const featured = (w: number, c2: number) => {
-				reached[flat[i] + k] += w;
-				if (k + 1 === objs[i].copies) {
-					if (i + 1 < objs.length) next[idx(i + 1, 0, 0, 0, c2)] += w;
-				} else next[idx(i, k + 1, 0, 0, c2)] += w;
-			};
-			if (g === 1) featured(hit, c);
-			else if (c === 3) featured(hit, 1);
-			else {
-				featured(hit * 0.5, Math.max(c - 1, 0));
-				if (rc[c] > 0) featured(hit * 0.5 * rc[c], 1);
-				if (rc[c] < 1) next[idx(i, k, 0, 1, c + 1)] += hit * 0.5 * (1 - rc[c]);
+			const otherChart: Slot = d.chart === 'A' ? 'B' : 'A';
+			const items: [Slot | 'S', number][] =
+				d.fp === 1
+					? [[d.chart, 1]]
+					: s.wg
+						? [
+								[d.chart, 0.5],
+								[otherChart, 0.5]
+							]
+						: [
+								[d.chart, 0.375],
+								[otherChart, 0.375],
+								['S', 0.25]
+							];
+			for (const [item, pr] of items) {
+				const w = hit * pr;
+				let { a, b } = s;
+				if (item === 'A' && a > 0) {
+					reached[flat[s.i] + (o.a - a)] += w;
+					a--;
+				}
+				if (item === 'B' && b > 0) {
+					reached[flat[s.i] + o.a + (o.b - b)] += w;
+					b--;
+				}
+				const fp: 0 | 1 = item === d.chart ? 0 : 1;
+				const wg = item === 'S' ? 1 : 0;
+				if (a === 0 && b === 0) {
+					if (o.b > 0) reached[flat[s.i] + o.a + o.b] += w;
+					add(enter({ ...s, wp: 0, wg: 0, a, b }, s.i + 1), w);
+					continue;
+				}
+				const nd = minEDecision({ a, b, fp, chart: d.chart, g: wg === 1 });
+				add({ ...s, wp: 0, wg, a, b, fp: nd.fp, chart: nd.chart, first: 0 }, w);
 			}
 		}
-		mass = next;
+		states = next;
 		record(N);
 	}
 	return { p, q };
