@@ -261,26 +261,19 @@
 		</ul>
 	{/if}
 
+	<!-- Pointer input on the whole plot; the keyboard readout and the budget handle are separate
+	     sliders on top of it, so neither control contains the other. -->
 	<div
 		class="relative transition-opacity select-none"
 		class:opacity-60={stale}
 		bind:clientWidth={width}
 		bind:this={plot}
-		role="slider"
-		aria-label="Read the curves at a number of {u.many}"
-		aria-describedby="curves-summary"
-		aria-valuemin={0}
-		aria-valuemax={xmax}
-		aria-valuenow={hoverN ?? 0}
-		aria-valuetext={readout || 'No position selected'}
-		tabindex="0"
+		role="presentation"
 		style:touch-action="pan-y"
 		onpointermove={onMove}
 		onpointerleave={() => !dragging && (hoverN = null)}
 		onpointerup={endDrag}
 		onpointercancel={endDrag}
-		onkeydown={onPlotKey}
-		onblur={() => (hoverN = null)}
 	>
 		<p id="curves-summary" class="sr-only">
 			{summary} Use the arrow keys to move along the curves; the table below lists every value.
@@ -407,6 +400,20 @@
 			</g>
 		</svg>
 
+		<div
+			class="absolute inset-0 rounded-md"
+			role="slider"
+			aria-label="Read the curves at a number of {u.many}"
+			aria-describedby="curves-summary"
+			aria-valuemin={0}
+			aria-valuemax={xmax}
+			aria-valuenow={hoverN ?? 0}
+			aria-valuetext={readout || 'No position selected'}
+			tabindex="0"
+			onkeydown={onPlotKey}
+			onblur={() => (hoverN = null)}
+		></div>
+
 		{#if budget !== null && budget <= xmax}
 			<!-- The budget handle: a wide hit strip along the line plus a labelled, focusable pill. -->
 			<div
@@ -419,7 +426,7 @@
 				aria-hidden="true"
 			></div>
 			<div
-				class="absolute -translate-x-1/2 -translate-y-full rounded-full bg-accent-ink px-2 py-0.5 text-xs font-semibold text-surface tabular-nums shadow-sm {canDrag
+				class="absolute -translate-x-1/2 -translate-y-full rounded-full bg-accent-ink px-2 py-1 text-xs font-semibold text-surface tabular-nums shadow-sm {canDrag
 					? 'cursor-ew-resize'
 					: ''}"
 				style:left="{M.left + x(budget)}px"

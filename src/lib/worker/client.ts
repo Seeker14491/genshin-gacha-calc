@@ -75,7 +75,10 @@ export class EngineClient {
 		if (msg.gen !== this.gen) return;
 		this.pending = null;
 		if (msg.ok) this.onUpdate({ result: msg.result, error: null, ms: msg.ms });
-		else this.onUpdate({ result: null, error: msg.error, ms: 0 });
+		else {
+			console.error('Engine error:', msg.error);
+			this.onUpdate({ result: null, error: msg.error, ms: 0 });
+		}
 	}
 
 	private useFallback(): void {

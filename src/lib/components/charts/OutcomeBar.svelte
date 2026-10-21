@@ -25,14 +25,6 @@
 	let width = $state(400);
 	let hover = $state<number | null>(null);
 
-	/** White or ink text on a fill, by its luminance. */
-	function inkOn(hex: string): string {
-		const [r, g, b] = [1, 3, 5].map((i) => {
-			const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-			return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-		});
-		return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.3 ? '#0b0b0b' : '#ffffff';
-	}
 	// Segments under 0.05% are left out of the bar (they would be all gap); the list keeps them.
 	const shown = $derived(steps.map((s, i) => ({ ...s, i })).filter((s) => s.prob.p >= 0.0005));
 </script>
@@ -51,15 +43,14 @@
 				style:--sl={s.color.light}
 				style:--sd={s.color.dark}
 				style:background="var(--s)"
-				style:--tl={inkOn(s.color.light)}
-				style:--td={inkOn(s.color.dark)}
 				class:opacity-50={hover !== null && hover !== s.i}
 				onpointerenter={() => (hover = s.i)}
 				onpointerleave={() => (hover = null)}
 				role="presentation"
 			>
-				{#if w >= s.text.length * 7 + 12}
-					<span class="text-(--tl) dark:text-(--td)">{s.text}</span>
+				<!-- Values wear text colors on a surface chip, never the series color. -->
+				{#if w >= s.text.length * 7 + 18}
+					<span class="rounded-sm bg-surface/90 px-1 leading-4 text-ink">{s.text}</span>
 				{/if}
 			</div>
 		{/each}

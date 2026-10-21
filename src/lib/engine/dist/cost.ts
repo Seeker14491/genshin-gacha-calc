@@ -36,12 +36,25 @@ function fft(re: Float64Array, im: Float64Array, sign: 1 | -1): void {
 		for (; j & bit; bit >>= 1) j ^= bit;
 		j ^= bit;
 		if (i < j) {
-			[re[i], re[j]] = [re[j], re[i]];
-			[im[i], im[j]] = [im[j], im[i]];
+			const tr = re[i];
+			re[i] = re[j];
+			re[j] = tr;
+			const ti = im[i];
+			im[i] = im[j];
+			im[j] = ti;
 		}
 	}
+	// Length-2 butterflies need no twiddles.
+	for (let a = 0; a + 1 < n; a += 2) {
+		const xr = re[a + 1];
+		const xi = im[a + 1];
+		re[a + 1] = re[a] - xr;
+		im[a + 1] = im[a] - xi;
+		re[a] += xr;
+		im[a] += xi;
+	}
 	const { cos, sin } = twiddles(n);
-	for (let len = 2; len <= n; len <<= 1) {
+	for (let len = 4; len <= n; len <<= 1) {
 		const half = len >> 1;
 		const step = n / len;
 		for (let i = 0; i < n; i += len) {

@@ -68,11 +68,14 @@ export function decodeShare(payload: string, keep: UiPlan): UiPlan | null {
 	return plan;
 }
 
-/** The payload from a location hash such as `#p=…`, or null. */
+/**
+ * The payload from a location hash such as `#p=…`, or null when there is none. It is returned even
+ * when malformed (a link cut short or mangled in transit), so the app can say it couldn't read it;
+ * `decodeShare` rejects it.
+ */
 export function shareFromHash(hash: string): string | null {
 	const params = new URLSearchParams(hash.replace(/^#/, ''));
-	const p = params.get(SHARE_PARAM);
-	return p && /^[\w-]+$/.test(p) ? p : null;
+	return params.get(SHARE_PARAM) || null;
 }
 
 export function shareUrl(base: string, plan: UiPlan): string {

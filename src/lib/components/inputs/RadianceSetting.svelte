@@ -6,6 +6,7 @@
 		DEFAULT_COUNTER2_WIN,
 		longRunFeaturedRate
 	} from '#lib/engine/index.js';
+	import { resolve } from '$app/paths';
 	import { store } from '#lib/state/plan.svelte.js';
 	import FieldIssues from './FieldIssues.svelte';
 
@@ -84,5 +85,6 @@
 		HoYoverse publishes the 0.018% base rate, the 55% long-run rate and the guarantee at counter 3,
 		but not this value. The default is the one that reproduces the official 55%. Everything else in
 		the Radiance model is fixed.
+		<a class="link" href="{resolve('/methodology')}#radiance">The model and the evidence</a>
 	</p>
 </div>

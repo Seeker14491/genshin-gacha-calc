@@ -2,6 +2,7 @@
 	// "Count Starglitter from these pulls" (PLAN.md §2.6, §4.2): the toggle and the ownership slider t,
 	// with the 4★ refund it implies on each banner. The slider previews while dragging and commits on
 	// release, since a long plan takes a few hundred ms to recompute.
+	import { resolve } from '$app/paths';
 	import { FFT_FLOOR, fourStarRefundShare, sci } from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
 	import FieldIssues from './FieldIssues.svelte';
@@ -73,6 +74,7 @@
 						pull-by-pull simulation it stays within 0.2 percentage points, and it does not resolve
 						chances within {sci(FFT_FLOOR * 100, 1)}&#8239;% of 0% or 100%. Fate Point options are
 						compared without Starglitter.
+						<a class="link" href="{resolve('/methodology')}#starglitter">More on the model</a>
 					</p>
 				</div>
 			</details>

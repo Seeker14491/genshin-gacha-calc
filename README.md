@@ -4,21 +4,23 @@ Exact odds of reaching each milestone of a Genshin Impact wish plan (every chara
 copy) as a function of pulls, for the Character Event and Weapon Event banners. An optional
 Starglitter mode counts the Masterless Starglitter the plan's own pulls refund; it works in fates and
 is approximate, validated against a simulation to 0.2 percentage points. Design, model and
-evidence: [`PLAN.md`](PLAN.md). Python prototypes behind the numbers: [`research/`](research/).
+evidence: [`PLAN.md`](PLAN.md); the app's own "How it works" page (`/methodology`) computes its
+figures from the same parameters the engine uses. Python prototypes behind the numbers:
+[`research/`](research/).
 
 SvelteKit + Svelte 5 + Tailwind CSS v4 + TypeScript, built as a static site (`adapter-static`).
 
 ## Status
 
-| Phase                | Scope                                                                                  | State   |
-| -------------------- | -------------------------------------------------------------------------------------- | ------- |
-| 0. Scaffold          | SvelteKit, Tailwind, Vitest, Playwright, adapter-static, CI                            | done    |
-| 1. Engine core       | pity, character chain, composition, exact support, `Prob` and formatting, test oracles | done    |
-| 2. Weapon objectives | weapon chain, both-weapon objectives, min-E policy, Fate Point switch timing           | done    |
-| 3. Inputs and state  | starting state, objective cards, counter helper, currency, autosave, share links       | done    |
-| 4. Visualizations    | milestone curves, budget panel, outcome bar, pulls-needed chart, table                 | done    |
-| 5. Starglitter       | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation   | done    |
-| 6. Polish            | methodology page, accessibility pass, performance                                      | planned |
+| Phase                | Scope                                                                                  | State |
+| -------------------- | -------------------------------------------------------------------------------------- | ----- |
+| 0. Scaffold          | SvelteKit, Tailwind, Vitest, Playwright, adapter-static, CI                            | done  |
+| 1. Engine core       | pity, character chain, composition, exact support, `Prob` and formatting, test oracles | done  |
+| 2. Weapon objectives | weapon chain, both-weapon objectives, min-E policy, Fate Point switch timing           | done  |
+| 3. Inputs and state  | starting state, objective cards, counter helper, currency, autosave, share links       | done  |
+| 4. Visualizations    | milestone curves, budget panel, outcome bar, pulls-needed chart, table                 | done  |
+| 5. Starglitter       | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation   | done  |
+| 6. Polish            | methodology page, accessibility pass, performance, error and empty states              | done  |
 
 ## Engine
 
@@ -50,7 +52,9 @@ optional `leftover` of Starglitter in hand) and the budget and every curve are i
   Fate Point strategy (`strategy.ts`: switch-timing candidates scored at the budget). Starglitter
   mode composes in `cost.ts` and bounds its supports in `support-sg.ts`.
 - `testing/`: test oracles: a pull-by-pull brute force, an exact BigInt rational chain, a path
-  enumerator and the per-pull optimal Fate Point DP.
+  enumerator, the per-pull optimal Fate Point DP and a pull-by-pull search for the Starglitter
+  supports.
+- `methodology.ts`: the figures on the methodology page, computed from `model/params.ts`.
 
 `src/lib/sim/` is the Monte Carlo reference simulator (pull by pull, with real 4★ and 5★ owners and
 a running Starglitter balance), used by `npm run validate`.
@@ -59,7 +63,9 @@ a running Starglitter balance), used by `npm run validate`.
 
 `src/lib/state/` holds the editable plan (`schema.ts`), autosave, share links (`#p=…` in the URL
 hash) and the Fate Point control's view model; `plan.svelte.ts` is the reactive store. The engine
-runs in a Web Worker (`src/lib/worker/`). Components live in `src/lib/components/`.
+runs in a Web Worker (`src/lib/worker/`). Components live in `src/lib/components/`. Routes: the
+planner (`/`), the methodology page (`/methodology`) and a not-found page (`404.html`). Playwright
+runs axe-core accessibility checks (WCAG 2.2 A and AA) on every page in both color schemes.
 
 ## Commands
 
@@ -71,5 +77,5 @@ npm run test:e2e     # Playwright (downloads Chromium on first run)
 npm run lint         # Prettier + ESLint
 npm run check        # svelte-check / TypeScript
 npm run build        # static site in build/
-npm run validate     # engine vs the simulator (~6 min); VALIDATE_SCALE=10 for release runs
+npm run validate     # engine vs the simulator (~6 min); VALIDATE_SCALE=10 for release runs (~1 h)
 ```

@@ -1,0 +1,689 @@
+<script lang="ts">
+	// The Methodology page (PLAN.md §1–§3, §6). Every model number comes from the engine, so the page
+	// cannot drift from the code; prose that restates a number reads it from the same facts.
+	import { resolve } from '$app/paths';
+	import PityChart from '#lib/components/charts/PityChart.svelte';
+	import ScrollTable from '#lib/components/ScrollTable.svelte';
+	import SiteFooter from '#lib/components/SiteFooter.svelte';
+	import { FFT_FLOOR, MODEL_VERSION, sci } from '#lib/engine/index.js';
+	import {
+		fourStarFacts,
+		pityFacts,
+		radianceFacts,
+		STARGLITTER_VALIDATION
+	} from '#lib/engine/methodology.js';
+	import {
+		COPIES_TO_C6,
+		DEFAULT_COUNTER2_WIN,
+		POOLS,
+		RADIANCE,
+		STARGLITTER
+	} from '#lib/engine/model/params.js';
+	import { explainMinE, weaponOutcomes } from '#lib/engine/model/weapon.js';
+
+	const pity = { character: pityFacts('character'), weapon: pityFacts('weapon') };
+	const radiance = radianceFacts();
+	const four = { character: fourStarFacts('character'), weapon: fourStarFacts('weapon') };
+	const weaponRules = explainMinE(5, 5, { A: 'A', B: 'B' });
+	/** Charted (A), other featured (B) and standard (S) chances, from the weapon chain. */
+	const weaponRows = (
+		[
+			{ label: '1 Fate Point', fp: 1, g: false },
+			{ label: '0, guaranteed', fp: 0, g: true },
+			{ label: '0, not guaranteed', fp: 0, g: false }
+		] as const
+	).map(({ label, fp, g }) => {
+		const out = weaponOutcomes({ fp, chart: 'A' }, g);
+		const p = (item: string) => out.find((o) => o.item === item)?.p ?? 0;
+		return { label, cells: [p('A'), p('B'), p('S')] };
+	});
+	const worstGap = Math.max(...STARGLITTER_VALIDATION.rows.map((r) => r.maxGap));
+
+	const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)}%`;
+	/** Exact 0 and 1 without trailing zeros. */
+	const share = (x: number, d: number) => (x === 0 || x === 1 ? `${x * 100}%` : pct(x, d));
+	const BANNERS = [
+		{ id: 'character', label: 'Character Event' },
+		{ id: 'weapon', label: 'Weapon Event' }
+	] as const;
+
+	const sections = [
+		['overview', 'What it computes'],
+		['pity', '5★ rates and pity'],
+		['character', 'Character Event banner'],
+		['radiance', 'Capturing Radiance'],
+		['weapon', 'Weapon Event banner'],
+		['plan', 'Plans with several objectives'],
+		['exact', 'How the numbers are computed'],
+		['starglitter', 'Starglitter mode'],
+		['checks', 'How the engine is checked'],
+		['limits', 'Limits and sources']
+	] as const;
+</script>
+
+<svelte:head>
+	<title>How the odds are computed · Genshin Gacha Calc</title>
+	<meta
+		name="description"
+		content="The model behind Genshin Gacha Calc: pity, the 50/50, Capturing Radiance, Epitomized Path, Starglitter and how exact odds are computed."
+	/>
+</svelte:head>
+
+<div class="mx-auto max-w-3xl px-4 pt-6 pb-10 sm:pt-10">
+	<header class="mb-6">
+		<a class="link text-sm" href={resolve('/')}>← Back to the planner</a>
+		<h1 class="mt-3 text-2xl font-semibold tracking-tight">How the odds are computed</h1>
+		<p class="mt-1 text-sm text-muted">
+			Model {MODEL_VERSION}. The rates and derived figures on this page are computed by the same
+			engine the calculator runs.
+		</p>
+	</header>
+
+	<main id="main" class="doc space-y-10 text-sm leading-relaxed">
+		<nav aria-labelledby="toc-title" class="rounded-xl border border-line bg-surface p-4">
+			<h2 id="toc-title" class="mb-2 text-sm font-semibold">On this page</h2>
+			<ol class="grid list-decimal gap-x-6 gap-y-1 pl-5 sm:grid-cols-2">
+				{#each sections as [id, title] (id)}
+					<li><a class="link" href="#{id}">{title}</a></li>
+				{/each}
+			</ol>
+		</nav>
+
+		<section id="overview" aria-labelledby="overview-title">
+			<h2 id="overview-title">What it computes</h2>
+			<p>
+				For each milestone of your plan (every character copy and weapon copy you want), the
+				calculator gives the chance of reaching it within each number of pulls. The chances are
+				<strong>computed exactly</strong> from the model below, not simulated: each is a sum of products
+				of the model's probabilities, in double precision.
+			</p>
+			<p>
+				<strong>0% and 100% are never rounded.</strong> They appear only where a separate count in whole
+				numbers proves that a milestone is impossible, or certain, at that budget. Anything else shows
+				as, for example, "&lt; 0.01%" or "&gt; 99.99%", with the exact figure in the tooltip.
+			</p>
+			<p>
+				Starglitter mode is the one approximation: it is checked against a pull-by-pull simulation
+				and stays within 0.2 percentage points (<a class="link" href="#starglitter"
+					>Starglitter mode</a
+				>).
+			</p>
+			<p>
+				The model is the community's reconstruction of the game's rules. HoYoverse publishes the
+				base rates, the consolidated rates and the guarantees, but not the soft-pity curve or the
+				full Capturing Radiance rules. Where the model goes beyond what is published, this page says
+				so.
+			</p>
+		</section>
+
+		<section id="pity" aria-labelledby="pity-title-h">
+			<h2 id="pity-title-h">5★ rates and pity</h2>
+			<p>
+				The chance of a 5★ depends only on how many pulls you have made since your last one on that
+				banner (your pity). From a soft-pity pull onward, it rises by a fixed step per pull until it
+				reaches 100%:
+			</p>
+			<p class="formula">rate on pull k = base + step × (k − soft pity + 1), at most 100%</p>
+			<ScrollTable label="5★ rates by banner">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Banner</th>
+							<th scope="col">Base rate</th>
+							<th scope="col">Soft pity from</th>
+							<th scope="col">Step</th>
+							<th scope="col">100% on pull</th>
+							<th scope="col">Pulls per 5★, on average</th>
+							<th scope="col">Consolidated rate</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each BANNERS as b (b.id)}
+							{@const f = pity[b.id]}
+							<tr>
+								<th scope="row">{b.label}</th>
+								<td>{pct(f.base)}</td>
+								<td>pull {f.softStart}</td>
+								<td>+{pct(f.step, 0)}</td>
+								<td>{f.certainAt}</td>
+								<td>{f.meanPulls.toFixed(2)}</td>
+								<td
+									>{pct(f.consolidated, 3)}
+									<span class="text-muted">(official {pct(f.official.consolidated, 2)})</span></td
+								>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</ScrollTable>
+			<p>
+				The consolidated rate is one 5★ per {pity.character.meanPulls.toFixed(2)} pulls on the character
+				banner, which matches the official {pct(pity.character.official.consolidated, 1)}. On the
+				weapon banner the model's rate reaches 100% on pull {pity.weapon.certainAt}, before the
+				official hard pity of {pity.weapon.official.hard}, so no weapon 5★ takes more than
+				{pity.weapon.certainAt} pulls. About {pct(pity.character.softShare, 0)} of character and
+				{pct(pity.weapon.softShare, 0)} of weapon 5★s come in soft pity.
+			</p>
+			<div class="rounded-xl border border-line bg-surface p-4">
+				<PityChart character={pity.character} weapon={pity.weapon} />
+			</div>
+			<p>
+				The base rates and step sizes come from the community's statistical model of soft pity
+				(genshin-wishes and HoYoLAB, about 24 million wishes) and the Fandom wiki's Wish page. Your
+				starting pity shifts only the first 5★: it comes from the same curve, given that no 5★ has
+				dropped in the pulls so far.
+			</p>
+		</section>
+
+		<section id="character" aria-labelledby="character-title">
+			<h2 id="character-title">Character Event banner</h2>
+			<p>
+				Each 5★ is the featured character or one of the {POOLS.standard5} standard 5★ characters (Diluc,
+				Jean, Keqing, Mona, Qiqi, Tighnari, Dehya and, since version 5.5, Mizuki). The outcome depends
+				on whether your next 5★ is guaranteed and on the Capturing Radiance counter c:
+			</p>
+			<ScrollTable label="Character Event outcomes">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Before the 5★</th>
+							<th scope="col">Outcome</th>
+							<th scope="col">Chance</th>
+							<th scope="col">After</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<th scope="row">Guaranteed</th>
+							<td>featured</td>
+							<td>100%</td>
+							<td>not guaranteed, c unchanged</td>
+						</tr>
+						<tr>
+							<th scope="row">Not guaranteed, c = {RADIANCE.certainAt}</th>
+							<td>Capturing Radiance: featured</td>
+							<td>100%</td>
+							<td>c = 1</td>
+						</tr>
+						<tr>
+							<th scope="row" rowspan="3">Not guaranteed, c &lt; {RADIANCE.certainAt}</th>
+							<td>won the 50/50: featured</td>
+							<td>½</td>
+							<td>c − 1 (not below 0)</td>
+						</tr>
+						<tr>
+							<td>Capturing Radiance: featured</td>
+							<td>½ × r<sub>c</sub></td>
+							<td>c = 1</td>
+						</tr>
+						<tr>
+							<td>lost: a standard 5★</td>
+							<td>½ × (1 − r<sub>c</sub>)</td>
+							<td>guaranteed, c + 1</td>
+						</tr>
+					</tbody>
+				</table>
+			</ScrollTable>
+			<p>
+				The Radiance check happens only on a would-be loss, which matches the in-game wording: a
+				"50.000% chance (excluding the triggering of Capturing Radiance)". Pity, the guarantee and
+				the counter are shared by both Character Event wishes and carry over between banners.
+			</p>
+		</section>
+
+		<section id="radiance" aria-labelledby="radiance-title">
+			<h2 id="radiance-title">Capturing Radiance</h2>
+			<p>
+				The calculator uses OneBST's counter model, fitted to about 4 million pulls made after
+				version 5.0 (Reddit, December 2024). The counter starts at {RADIANCE.counterAtV5} with version
+				5.0 (2024-08-28), goes down by 1 when you win a 50/50 (not below 0), up by 1 when you lose one,
+				and back to 1 after Capturing Radiance. A guaranteed 5★ leaves it alone.
+			</p>
+			<ScrollTable label="Capturing Radiance by counter">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Counter c</th>
+							<th scope="col">Radiance chance on a would-be loss, r<sub>c</sub></th>
+							<th scope="col">50/50 win chance</th>
+							<th scope="col">Source</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each radiance.r as r, c (c)}
+							<tr>
+								<th scope="row">{c}</th>
+								<td>{share(r, c === 2 ? 2 : 3)}</td>
+								<td>{share(radiance.featured[c], c === 2 ? 2 : 3)}</td>
+								<td>
+									{#if c < 2}
+										official base rate of {pct(RADIANCE.baseRate, 3)}
+									{:else if c === 2}
+										not published; set to match the official {pct(RADIANCE.officialLongRun, 0)}
+										(you can change it)
+									{:else}
+										official: three losses in a row force Radiance
+									{/if}
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</ScrollTable>
+			<p>
+				In this chain, the long-run share of 50/50s won is
+				<span class="whitespace-nowrap">(1 + w₀) / (2 + a + a·b)</span>, with
+				<span class="whitespace-nowrap">w₀ = ½(1 + r₀)</span>,
+				<span class="whitespace-nowrap">a = ½(1 − r₁)</span> and
+				<span class="whitespace-nowrap">b = ½(1 − r₂)</span>. The counter-2 chance is the one
+				unknown: from no boost to certain Radiance it moves the long run from {pct(
+					radiance.longRunRange[0],
+					2
+				)} to
+				{pct(radiance.longRunRange[1], 2)}. The default, a {pct(DEFAULT_COUNTER2_WIN, 2)} win chance at
+				counter 2, gives exactly the official {pct(radiance.longRun, 0)}, and fits OneBST's
+				estimates from before version 5.5 (52–62%).
+			</p>
+			<p>
+				You can change it under "Advanced" in the starting state. It moves the chances in between,
+				but never the Impossible and Guaranteed points, which depend only on which outcomes can
+				happen. The one exception is 100%, which makes losing at counter 2 impossible.
+			</p>
+			<p>
+				<strong>Why not calibrate it to Paimon.moe?</strong> Paimon.moe's public counts show 58.7%
+				of 50/50s won since version 5.5, well above 55%. But Mizuki joined the standard pool in 5.5,
+				and the site's
+				<a
+					class="link"
+					href="https://github.com/MadeBaruna/paimon-moe-api/blob/main/src/queue/wish.ts"
+					rel="external noopener">upload validator</a
+				>
+				does not list her as a standard 5★, so it rejects every banner upload that contains her. Uploads
+				with a Mizuki loss are dropped whole, which biases the rate upward in a way no simple correction
+				can undo. The site also reads high without it: in versions 4.1–4.8, when the true rate was exactly
+				50%, it showed 51.66%.
+			</p>
+			<h3>"Unknown" counter</h3>
+			<p>
+				If you don't know your counter, the calculator averages over the counter values in the
+				chain's long run. The counter helper can work it out instead from your 5★ results since
+				version 5.0.
+			</p>
+			<ScrollTable label="Counter when unknown">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Next 5★</th>
+							{#each [0, 1, 2, 3] as c (c)}<th scope="col">c = {c}</th>{/each}
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<th scope="row">Not guaranteed</th>
+							{#each radiance.prior as p, c (c)}<td>{share(p, 2)}</td>{/each}
+						</tr>
+						<tr>
+							<th scope="row">Guaranteed (just lost)</th>
+							{#each radiance.priorGuaranteed as p, c (c)}<td>{share(p, 2)}</td>{/each}
+						</tr>
+					</tbody>
+				</table>
+			</ScrollTable>
+		</section>
+
+		<section id="weapon" aria-labelledby="weapon-title">
+			<h2 id="weapon-title">Weapon Event banner</h2>
+			<p>
+				The banner features two 5★ weapons. You chart one with the Epitomized Path. Fate Points (at
+				most 1 since version 5.0) make the next 5★ the charted weapon:
+			</p>
+			<ScrollTable label="Weapon Event outcomes">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Before the 5★</th>
+							<th scope="col">Charted weapon</th>
+							<th scope="col">Other featured weapon</th>
+							<th scope="col">Standard 5★</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each weaponRows as r (r.label)}
+							<tr>
+								<th scope="row">{r.label}</th>
+								{#each r.cells as p, i (i)}<td>{+(p * 100).toFixed(1)}%</td>{/each}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</ScrollTable>
+			<p>
+				Getting the charted weapon resets Fate Points to 0; any other 5★ gives one. A standard 5★
+				makes the next 5★ guaranteed featured. Changing the chart resets Fate Points to 0 and keeps
+				the guarantee. Pity and the guarantee carry over between banners; Fate Points do not.
+			</p>
+			<h3>Which weapon to chart</h3>
+			<p>
+				With one target weapon, the plan always charts it. With both featured weapons wanted, the
+				best course depends on your budget. Giving up a Fate Point can be right, because the other
+				weapon is also wanted and losing it gives a fresh Fate Point.
+			</p>
+			<ul>
+				<li>
+					<strong>Before the first 5★</strong>, the weapon card asks when to give up the Fate Point
+					(or switch charts): never, now, or if no 5★ has dropped by pity k. The calculator
+					recommends the k with the best chance at your budget, from the full plan.
+				</li>
+				<li>
+					<strong>After it</strong>, the plan follows the policy with the fewest 5★s on average:
+					<ul>
+						{#each weaponRules as rule (rule)}<li>{rule}</li>{/each}
+					</ul>
+				</li>
+			</ul>
+			<p>
+				The game lets you change the chart before any pull, so the true optimum decides before every
+				pull. On every tested case (up to 2 copies of one weapon and 3 of the other, every starting
+				state), the recommended timing comes within 0.52 percentage points of it, and matches it
+				exactly for one copy of each with a Fate Point. "Now or never" alone can be 1.29 points
+				worse.
+			</p>
+		</section>
+
+		<section id="plan" aria-labelledby="plan-title">
+			<h2 id="plan-title">Plans with several objectives</h2>
+			<p>
+				Objectives are pulled in order from one budget. You stop pulling for an objective on the
+				pull that completes it, and the next starts on the very next pull: the calculator counts
+				single pulls, so a 10-pull never overshoots. The state each objective leaves carries into
+				the next on the same banner:
+			</p>
+			<ScrollTable label="What carries over between objectives">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Carried over</th>
+							<th scope="col">Character Event</th>
+							<th scope="col">Weapon Event</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr><th scope="row">Pity</th><td>yes</td><td>yes</td></tr>
+						<tr><th scope="row">Guarantee</th><td>yes</td><td>yes</td></tr>
+						<tr><th scope="row">Radiance counter</th><td>yes</td><td>—</td></tr>
+						<tr
+							><th scope="row">Fate Points</th><td>—</td><td
+								>no: each weapon card is its own banner</td
+							></tr
+						>
+					</tbody>
+				</table>
+			</ScrollTable>
+			<p>
+				Your starting state applies to the first objective on each banner. The Fate Points and chart
+				you set belong to the first weapon card, the banner that is running now.
+			</p>
+		</section>
+
+		<section id="exact" aria-labelledby="exact-title">
+			<h2 id="exact-title">How the numbers are computed</h2>
+			<ul>
+				<li>
+					<strong>Timing and outcomes are separate.</strong> The pulls between two 5★s don't depend on
+					which 5★ dropped. So for each milestone the engine works out how many 5★s it takes (from the
+					small chain of guarantee, counter and Fate Point states) and, separately, how many pulls a given
+					number of 5★s takes, then combines the two. Objectives are combined in order, with the exact
+					distribution of where each one starts.
+				</li>
+				<li>
+					<strong>Nothing is cut off.</strong> Every distribution is kept to its last possible pull, so
+					even a 1-in-10¹⁸ tail is computed, not dropped.
+				</li>
+				<li>
+					<strong>Both sides of every chance.</strong> Each chance is computed as success and, separately,
+					as failure, from sums of non-negative terms only. A value near 100% is read from its tiny failure
+					chance, so "&gt; 99.99%" keeps its digits instead of rounding to 100%.
+				</li>
+				<li>
+					<strong>Exact Impossible and Guaranteed.</strong> A separate count in whole numbers finds, for
+					each milestone, the fewest pulls that could reach it (every 5★ on its first pull, every outcome
+					lucky) and the most it could take (every 5★ at its last possible pull, every outcome unlucky).
+					The badges and the 0% and 100% labels come only from there.
+				</li>
+				<li>
+					<strong>Display.</strong> Chances are rounded to your chosen precision, but never to 0% or 100%:
+					a chance that would round to 0% shows as "&lt; 0.01%", with the full figure (for example "1
+					in 3.1 × 10¹⁹") in its tooltip.
+				</li>
+				<li>
+					<strong>In your browser.</strong> The engine runs in a background thread on your device. The
+					plan is saved in this browser only, and share links carry it in the link itself.
+				</li>
+			</ul>
+		</section>
+
+		<section id="starglitter" aria-labelledby="starglitter-title">
+			<h2 id="starglitter-title">Starglitter mode</h2>
+			<p>
+				Every 4★ and 5★ refunds Masterless Starglitter, and Paimon's Bargains sells an Intertwined
+				Fate for {STARGLITTER.perFate}, with no monthly limit. With "Count Starglitter from these
+				pulls" on, the budget is the fates you start with, and the Starglitter your plan's own pulls
+				refund buys more. Starglitter pays only for pulls after it arrives: a 5★'s own Starglitter
+				never pays for that 5★. Starglitter left over from your currency (under {STARGLITTER.perFate})
+				joins the first refunds.
+			</p>
+			<ScrollTable label="Starglitter per item">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Item</th>
+							<th scope="col">New</th>
+							<th scope="col">Copy that adds C1–C6</th>
+							<th scope="col">Copy beyond C6</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<th scope="row">5★ character</th>
+							{#each STARGLITTER.char5 as v, i (i)}<td>{v}</td>{/each}
+						</tr>
+						<tr>
+							<th scope="row">4★ character</th>
+							{#each STARGLITTER.char4 as v, i (i)}<td>{v}</td>{/each}
+						</tr>
+						<tr><th scope="row">5★ weapon</th><td colspan="3">{STARGLITTER.weapon5}, always</td></tr
+						>
+						<tr><th scope="row">4★ weapon</th><td colspan="3">{STARGLITTER.weapon4}, always</td></tr
+						>
+					</tbody>
+				</table>
+			</ScrollTable>
+			<h3>Who you already own</h3>
+			<p>
+				Your targets' copies are known from the cards. For everyone else, the slider "Other
+				characters already at C6" sets a share t: in each group (the {POOLS.standard5} standard 5★s, the
+				banner's {POOLS.featured4} featured 4★s and the {POOLS.offBanner4} other 4★s), that share of the
+				characters start at C6 and the rest start unowned. Copies pulled during the plan count as they
+				arrive: a character's first copy pays 0 and the next {COPIES_TO_C6 - 1} pay the C1–C6 rate, so
+				at a low t refunds grow over a long plan. Each character objective has its own banner, with a
+				new featured trio.
+			</p>
+			<h3>4★s</h3>
+			<ScrollTable label="4★ rates and mix">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Banner</th>
+							<th scope="col">4★ rate</th>
+							<th scope="col">Featured 4★ chance</th>
+							<th scope="col">4★s per pull</th>
+							<th scope="col">Mix: featured / other characters / other weapons</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each BANNERS as b (b.id)}
+							{@const f = four[b.id]}
+							{@const off = f.perPull.all - f.perPull.featured}
+							<tr>
+								<th scope="row">{b.label}</th>
+								<td>
+									{pct(f.params.base)}; {pct(f.params.soft)} on the {f.params.softAt}th pull since
+									the last; certain on the {f.params.hard}th
+								</td>
+								<td>{pct(f.params.featured, 0)}, guaranteed after a loss</td>
+								<td>{pct(f.perPull.all, 2)}</td>
+								<td>
+									{pct(f.perPull.featured / f.perPull.all)} / {pct(
+										f.perPull.offCharacter / f.perPull.all
+									)}
+									/ {pct((off - f.perPull.offCharacter) / f.perPull.all)}
+									<span class="text-muted"
+										>(measured {pct(f.measured.featured)} / {pct(f.measured.offCharacters)} / {pct(
+											f.measured.offWeapons
+										)})</span
+									>
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</ScrollTable>
+			<p>
+				The featured 4★s are characters on the character banner and weapons on the weapon banner. A
+				5★ takes priority over a 4★ that is due, which moves to the next pull. The split of other
+				4★s into characters and weapons is Paimon.moe's measured mix over the last 12 banners of
+				each type.
+			</p>
+			<p>
+				Over 90 pulls, 4★ Starglitter pays back on average
+				{pct(four.character.refundShare[0])} of their cost on the character banner and
+				{pct(four.weapon.refundShare[0])} on the weapon banner when you own nothing, up to
+				{pct(four.character.refundShare[2])} and {pct(four.weapon.refundShare[2])} with everything at
+				C6.
+			</p>
+			<h3>What is approximated</h3>
+			<ul>
+				<li>
+					5★s are counted exactly: when each one arrives and what it refunds, including which
+					standard 5★ a loss gives.
+				</li>
+				<li>
+					4★ refunds are random, with their distribution given the number of pulls. The featured
+					trio is tracked exactly; the other {POOLS.offBanner4} 4★ characters pay by their expected ownership.
+					Each objective's 4★s start from the long-run 4★ pity state, and a 5★ pull costs about
+					{four.character.fiveStarPullLoss.toFixed(2)} (character banner) or
+					{four.weapon.fiveStarPullLoss.toFixed(2)} (weapon banner) pulls' worth of 4★s.
+				</li>
+				<li>
+					When Starglitter arrives between 5★s is modeled one step back: a refund can pay for the
+					next stretch of pulls, not two stretches later.
+				</li>
+				<li>
+					Chances closer than {sci(FFT_FLOOR * 100, 1)}&#8239;% to 0% or 100% are not resolved; they
+					show as the floor, with a note.
+				</li>
+				<li>
+					Fate Point options are compared without Starglitter, at about the same budget in pulls.
+				</li>
+			</ul>
+			<p>
+				<strong>Impossible and Guaranteed stay certain.</strong> "Impossible" uses the luckiest pulls
+				and refunds. "Guaranteed" uses the least Starglitter the game allows: the fewest 4★s (each at
+				its hard pity, pushed back by 5★s), the cheapest ones the 4★ guarantee and the ownership limits
+				allow, and the cheapest standard 5★s. It ignores the game's balancing of 4★ characters against
+				weapons, so it can appear a little later than the true point, never earlier.
+			</p>
+			<h3>Checked against a simulation</h3>
+			<p>
+				A pull-by-pull simulation plays the real mechanics: every 4★ and 5★ drop with its owner, the
+				Starglitter balance, and fates bought only once the Starglitter has arrived. Each scenario
+				runs {STARGLITTER_VALIDATION.scale} to {2 * STARGLITTER_VALIDATION.scale} million times, and the
+				curves stay within {worstGap.toFixed(2)} percentage points of it; the budget is 0.2 points beyond
+				twice the simulation's noise. Targets start unowned unless the plan says otherwise.
+			</p>
+			<ScrollTable label="Starglitter mode against the simulation">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Plan</th>
+							<th scope="col">Others at C6</th>
+							<th scope="col">Largest gap</th>
+							<th scope="col">Simulation noise (1σ)</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each STARGLITTER_VALIDATION.rows as r, i (i)}
+							<tr>
+								<th scope="row">{r.plan}</th>
+								<td>{pct(r.t, 0)}</td>
+								<td>{r.maxGap.toFixed(3)} pp</td>
+								<td>{r.sigma.toFixed(3)} pp</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</ScrollTable>
+		</section>
+
+		<section id="checks" aria-labelledby="checks-title">
+			<h2 id="checks-title">How the engine is checked</h2>
+			<ul>
+				<li>
+					A separate pull-by-pull calculation, with no shortcuts, agrees with the engine to 1 part
+					in 10¹² on small plans, for both the chance and its complement.
+				</li>
+				<li>
+					Exact fractions confirm the smallest tails, for example the 2.19 × 10⁻¹⁸ chance of C6
+					within 7 pulls.
+				</li>
+				<li>
+					Hand-derived thresholds: a C0 from pity 0 without a guarantee is certain by 180 pulls at
+					counter 1 and by 90 at counter 3; an R1 without a Fate Point is certain by 154 pulls.
+				</li>
+				<li>
+					A Monte Carlo simulation of the real mechanics agrees within 5 standard errors with
+					Starglitter off; no simulated run ever falls outside the Impossible and Guaranteed points.
+				</li>
+				<li>
+					The weapon policy is checked against brute-force searches, and the switch timing against
+					the per-pull optimum.
+				</li>
+			</ul>
+		</section>
+
+		<section id="limits" aria-labelledby="limits-title">
+			<h2 id="limits-title">Limits and sources</h2>
+			<p>Not modeled: 4★ targets, Chronicled Wish, the standard banner, and future rule changes.</p>
+			<p>Sources:</p>
+			<ul>
+				<li>
+					The in-game wish details: base and consolidated rates, guarantees, Capturing Radiance.
+				</li>
+				<li>
+					The community statistical model of soft pity (genshin-wishes and HoYoLAB) and the Fandom
+					wiki's <a
+						class="link"
+						href="https://genshin-impact.fandom.com/wiki/Wish"
+						rel="external noopener">Wish</a
+					>
+					and
+					<a
+						class="link"
+						href="https://genshin-impact.fandom.com/wiki/Masterless_Starglitter"
+						rel="external noopener">Masterless Starglitter</a
+					> pages.
+				</li>
+				<li>
+					OneBST's Capturing Radiance counter model (Reddit, December 2024;
+					<a class="link" href="https://github.com/OneBST" rel="external noopener">GitHub</a>).
+				</li>
+				<li>
+					<a class="link" href="https://paimon.moe" rel="external noopener">Paimon.moe</a>'s 4★ mix
+					and 50/50 counts.
+				</li>
+			</ul>
+		</section>
+	</main>
+
+	<SiteFooter />
+</div>

@@ -1,0 +1,109 @@
+// Accessibility checks (phase 6): axe-core on every page and the main planner states, in both
+// color schemes. WCAG 2.2 A and AA rules.
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+async function axe(page: Page) {
+	const { violations } = await new AxeBuilder({ page })
+		.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+		.analyze();
+	return violations.map((v) => ({
+		id: v.id,
+		impact: v.impact,
+		help: v.help,
+		nodes: v.nodes.slice(0, 5).map((n) => `${n.target.join(' ')} :: ${n.failureSummary}`)
+	}));
+}
+
+const results = (page: Page) => page.getByRole('region', { name: /At your budget/ });
+
+/** Waits for the latest result (the previous one is dimmed while a newer one computes). */
+async function settled(page: Page) {
+	await expect(results(page).getByRole('row').first()).toBeVisible();
+	await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+	test.describe(`${colorScheme} scheme`, () => {
+		test.use({ colorScheme });
+
+		test('planner: default plan', async ({ page }) => {
+			await page.goto('/');
+			await settled(page);
+			expect(await axe(page)).toEqual([]);
+		});
+
+		test('planner: two-weapon plan, Starglitter, currency and settings open', async ({ page }) => {
+			await page.goto('/');
+			await page.getByRole('button', { name: '+ Weapon' }).click();
+			await page
+				.getByRole('switch', { name: 'Also want the other featured weapon' })
+				.check({ force: true });
+			await page.getByRole('group', { name: 'Fate Points' }).getByText('1').click();
+			await page.getByRole('tab', { name: 'From currency' }).click();
+			await page.getByRole('switch', { name: 'Count Starglitter from these pulls' }).check({
+				force: true
+			});
+			for (const d of await page.locator('details').all())
+				await d.evaluate((e) => e.setAttribute('open', ''));
+			await settled(page);
+			expect(await axe(page)).toEqual([]);
+		});
+
+		test('planner: input errors', async ({ page }) => {
+			await page.goto('/');
+			await page.getByRole('spinbutton', { name: 'Pity' }).first().fill('95');
+			await expect(results(page).getByRole('alert')).toBeVisible();
+			expect(await axe(page)).toEqual([]);
+		});
+
+		test('planner: counter helper dialog', async ({ page }) => {
+			await page.goto('/');
+			await page.getByRole('button', { name: 'Find my counter' }).click();
+			const dialog = page.getByRole('dialog', { name: 'Find my Radiance counter' });
+			for (const r of ['Lost 50/50', 'Guaranteed', 'Lost 50/50'])
+				await dialog.getByRole('button', { name: `+ ${r}` }).click();
+			await settled(page);
+			expect(await axe(page)).toEqual([]);
+		});
+
+		test('methodology page', async ({ page }) => {
+			await page.goto('/methodology');
+			for (const d of await page.locator('details').all())
+				await d.evaluate((e) => e.setAttribute('open', ''));
+			expect(await axe(page)).toEqual([]);
+		});
+
+		test('not-found page', async ({ page }) => {
+			await page.goto('/no-such-page');
+			await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+			expect(await axe(page)).toEqual([]);
+		});
+	});
+}
+
+test('planner at phone width', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/');
+	await settled(page);
+	expect(await axe(page)).toEqual([]);
+});
+
+test('methodology at phone width', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/methodology');
+	expect(await axe(page)).toEqual([]);
+});
+
+test('the skip link moves focus to the results', async ({ page }) => {
+	await page.goto('/');
+	await settled(page);
+	await page.keyboard.press('Tab');
+	const skip = page.getByRole('link', { name: 'Skip to the results' });
+	await expect(skip).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(page.locator('#results')).toBeFocused();
+	// The next Tab lands inside the results.
+	await page.keyboard.press('Tab');
+	expect(await page.evaluate(() => !!document.activeElement?.closest('#results'))).toBe(true);
+});

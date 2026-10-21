@@ -14,6 +14,20 @@ function storage(): Storage | null {
 	}
 }
 
+/** Whether this browser keeps what the app saves: storage can exist and still refuse writes. */
+export function storageWorks(): boolean {
+	try {
+		const s = storage();
+		if (!s) return false;
+		const probe = 'genshin-gacha-calc:probe';
+		s.setItem(probe, '1');
+		s.removeItem(probe);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 export function loadPlan(key = STORAGE_KEY): UiPlan | null {
 	try {
 		const raw = storage()?.getItem(key);

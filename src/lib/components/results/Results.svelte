@@ -28,7 +28,17 @@
 {:else if store.engine?.error}
 	<section class="card" aria-labelledby="results-title">
 		<h2 id="results-title" class="mb-2 text-base font-semibold">At your budget</h2>
-		<p class="text-sm text-danger" role="alert">The calculation failed: {store.engine.error}</p>
+		<div class="rounded-md bg-danger-soft px-3 py-2 text-sm" role="alert">
+			<p class="font-medium text-danger">These odds couldn't be computed.</p>
+			<p class="mt-1 text-xs">
+				This is a bug in the calculator, not in your plan. Changing an input may get around it; a
+				share link of this plan helps reproduce it.
+			</p>
+			<details class="mt-1 text-xs">
+				<summary class="cursor-pointer">Technical details</summary>
+				<p class="mt-1 font-mono break-all">{store.engine.error}</p>
+			</details>
+		</div>
 	</section>
 {:else if !result}
 	<section class="card" aria-labelledby="results-title" aria-busy="true">

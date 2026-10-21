@@ -647,13 +647,18 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
   distribution of losses and headroom is one step back (§2.6), so neither multiplies the states.
   The cost is in the 4★ tables, one per objective and t, built up to the longest pull count the
   objective can need (~1,100 pulls for C6, ~1,500 for R5/R5), in the FFT convolutions and in the
-  support walks. Measured cold in Node, Unknown counter (phase 5):
-  - C6 + R5/R5 + C6 + R5/R5 (two-weapon cards): 480–565 ms across the slider, **over the 500 ms
-    target at t ≤ 0.5**; C6 + R5 + C6 + R5 with one-weapon cards: 240–335 ms
-  - C6 + R5: 115–160 ms; R5/R5 alone: 75–90 ms
+  support walks. Measured in Node, Unknown counter (phase 6): cold is a fresh process; warm is
+  after one earlier computation of the same plan at another slider position, as when the slider
+  moves.
+  - C6 + R5/R5 + C6 + R5/R5 (two-weapon cards): 411–528 ms cold across the slider, **at or
+    over the 500 ms target for t ≤ 0.25** (499–528 ms); 345–463 ms warm. C6 + R5 + C6 + R5 with
+    one-weapon cards: 220–320 ms cold
+  - C6 + R5: 108–155 ms; R5/R5 alone: 75–88 ms
   - The slider commits on release, and the previous result stays visible (dimmed) meanwhile.
-    Remaining levers for phase 6: a faster FFT kernel, reused buffers in the 4★ stream, and
-    skipping the pull-mode composition after the last weapon objective.
+  - The 4★ tables take over a third of the extreme plan. Every 4★ state reads its whole refund
+    distribution on every pull, so going further there needs coarser tails or approximate C6 odds,
+    which §2.8 rules out. Cold runs also spend part of their time in code V8 has not fully
+    optimized yet.
 
 ---
 
@@ -775,32 +780,37 @@ genshin-gacha-calc/
 │  │  │  ├─ model/pity.ts       # rate curves → f_b, S_b, first-interval pmfs
 │  │  │  ├─ model/character.ts  # character outcome chain
 │  │  │  ├─ model/weapon.ts     # weapon chain + value-iteration policy solver + policy explainer
-│  │  │  ├─ model/starglitter.ts
+│  │  │  ├─ model/starglitter.ts # Starglitter values, standard 5★ losses, 4★ refund distributions
 │  │  │  ├─ dist/pmf.ts         # Float64Array ops: convolve (direct), horner, prefix/suffix sums, quantiles
 │  │  │  ├─ dist/prob.ts        # Prob type and helpers
+│  │  │  ├─ dist/cost.ts        # Starglitter-mode distributions, FFT convolution
 │  │  │  ├─ plan/types.ts       # PlanInput, Objective (discriminated union), Milestone, PlanResult
 │  │  │  ├─ plan/normalize.ts   # validation → canonical input (+ user-facing issues)
 │  │  │  ├─ plan/kernels.ts     # ObjectiveKernel interface + 5★ implementations (+ cache)
 │  │  │  ├─ plan/compose.ts     # offsets, carried state, milestone curves
 │  │  │  ├─ plan/support.ts     # exact Nmin/Nmax (pulls and Starglitter-cost variants)
+│  │  │  ├─ plan/cost.ts        # Starglitter-mode composition (deficit distributions)
+│  │  │  ├─ plan/support-sg.ts  # Starglitter-mode support walks
 │  │  │  ├─ plan/compute.ts     # computePlan(input) → PlanResult
 │  │  │  ├─ model/history.ts    # "Find my counter": replay 5★ results since 5.0
 │  │  │  ├─ plan/strategy.ts    # Fate Point switch-timing candidates and recommendation
-│  │  │  ├─ testing/            # test oracles: pull-by-pull brute force, BigInt rational chain, path enumeration, per-pull Fate Point optimum
+│  │  │  ├─ testing/            # test oracles: pull-by-pull brute force, BigInt rational chain, path enumeration, per-pull Fate Point optimum, Starglitter support search
+│  │  │  ├─ methodology.ts      # the methodology page's figures, computed from params.ts
 │  │  │  ├─ index.ts            # public engine API
 │  │  │  ├─ currency.ts
 │  │  │  └─ format.ts
-│  │  ├─ sim/reference.ts       # pull-by-pull Monte Carlo of the real mechanics (tests only)
+│  │  ├─ sim/reference.ts       # pull-by-pull Monte Carlo of the real mechanics (tests only); *.validate.ts for npm run validate
 │  │  ├─ worker/engine.worker.ts, worker/client.ts, worker/protocol.ts
 │  │  ├─ state/schema.ts        # UiPlan (editable state), defaults, sanitizing, → PlanInput
 │  │  ├─ state/share.ts, state/storage.ts, state/fatepoint.ts (Fate Point control view model)
 │  │  ├─ state/plan.svelte.ts   # $state store: validation, autosave, share links, engine results
 │  │  ├─ state/results.ts       # chart views of a PlanResult: series, outcome chain, quantiles, x range, table rows
 │  │  └─ components/
+│  │     ├─ PlanNotices (shared plan, unreadable link, blocked storage), SiteFooter, ScrollTable
 │  │     ├─ inputs/  StartState, ObjectiveList, CharacterCard, WeaponCard, FatePointControl, BudgetPanel, BudgetBar, CounterHelper, RadianceSetting, StarglitterControl
-│  │     ├─ charts/  MilestoneCurves, PullsNeeded, OutcomeBar, palette.ts
+│  │     ├─ charts/  MilestoneCurves, PullsNeeded, OutcomeBar, PityChart, palette.ts
 │  │     └─ results/ Results, AtBudget, ResultsTable, ProbText
-│  └─ routes/ layout.css (@import "tailwindcss"; theme tokens), +layout.svelte, +layout.ts (prerender), +page.svelte, methodology/+page.svelte
+│  └─ routes/ layout.css (@import "tailwindcss"; theme tokens), +layout.svelte, +layout.ts (prerender), +page.svelte, +error.svelte, methodology/+page.svelte
 └─ (Playwright specs live next to routes as *.e2e.ts; Vitest specs next to sources as *.test.ts)
 ```
 
@@ -841,9 +851,11 @@ Setup:
    - plus brute-force path enumeration
    - Starglitter mode, Guaranteed: the worst-case bound against hand-derived supports (C0 at t = 1
      is [1, 164] fates), and no simulated run outside the support in any `npm run validate`
-     scenario. *Planned but not built in phase 5:* a brute-force search over 4★ schedules and types
-     for short multi-objective plans (the 4★/5★ collision across an objective boundary, the
-     pigeonhole limits, carried 4★ pity and guarantee).
+     scenario. A pull-by-pull search (`testing/sgsupport.ts`) over every 5★ and 4★ timing and type
+     with positive probability, for short plans of characters and R1 weapons, tracks 4★ pity and
+     guarantee across objectives and banners, the 4★/5★ collision and the owned copies in every
+     pool. Against it, "possible from" is exact and "guaranteed from" is never early and at most
+     2 fates late (`plan/support-sg.test.ts`).
    - Starglitter mode, funding: the §2.6 example (pity 73, guaranteed, C0 → C1, t = 0, 1 fate)
      gives exactly 6.6%. The headroom model is checked by the simulator rather than by a
      brute-force funding DP.
@@ -871,7 +883,12 @@ Setup:
    0.2 pp beyond 2σ of simulation noise).
 7. **Formatting**: "0%" and "100%" only for exact results; boundary-rounding cases.
 8. **E2E** (Playwright): build a plan, see the curves; currency toggles change the budget; drag the
-   budget line; share link round-trip; phone viewport has no horizontal scroll.
+   budget line; share link round-trip; phone viewport has no horizontal scroll; a share link cut
+   short, blocked storage and unknown pages.
+9. **Accessibility** (Playwright + axe-core, WCAG 2.2 A and AA): the planner in its main states
+   (default, a two-weapon Starglitter plan with every panel open, input errors, the counter
+   helper), the methodology and not-found pages, in light and dark schemes and at phone width; the
+   skip link moves focus to the results.
 
 ---
 
@@ -885,7 +902,7 @@ Setup:
 | 3. Inputs and state ✅ | starting state, objective cards with reorder, counter helper, counter-2 setting, currency panel, persistence | plans are editable, saved and validated |
 | 4. Visualizations ✅ | milestone curves (cumulative and per-pull, budget drag), budget panel, outcome bar, pulls-needed chart, table | e2e passes |
 | 5. Starglitter ✅ | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation | error budget met |
-| 6. Polish | methodology page from `params.ts`, accessibility pass, performance tuning, share links, empty and error states | release |
+| 6. Polish ✅ | methodology page from `params.ts`, accessibility pass, performance tuning, share links, empty and error states | release |
 | Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface), full per-pull Fate Point policy for later decisions, Chronicled Wish, primogem income planner, i18n | — |
 
 **Phase 1 notes (2026-10-21).**
@@ -1089,6 +1106,59 @@ Setup:
 - Measured: 143 unit tests (new: `model/starglitter.test.ts`, `dist/cost.test.ts`,
   `plan/starglitter.test.ts`, and Starglitter cases in the schema and share tests) and 16
   Playwright tests (new: Starglitter mode). `npm run validate` takes about 6 minutes.
+
+**Phase 6 notes (2026-10-21).**
+- Methodology page (`/methodology`): every figure is computed from `params.ts` by
+  `engine/methodology.ts`: pity rates, means and the soft-pity share; the Radiance chain, its
+  priors and long-run rates; the weapon outcome table and the min-E rules (from the explainer);
+  4★ rates, the measured mix and refund shares. A chart of the 5★ rate per pull and when the 5★
+  comes, with a keyboard readout and a table of every pull. The Starglitter validation table is
+  recorded from the release run (`STARGLITTER_VALIDATION`), and a unit test keeps it within the
+  error budget. Linked from the header, the footer, the counter-2 setting and the Starglitter note.
+- States: a share link that can't be read says so and leaves the plan unchanged; blocked storage
+  is reported and the planner still works; an engine error shows an alert with the technical
+  details folded away; unknown paths get a not-found page (adapter-static `404.html` fallback).
+- Accessibility: axe-core found scroll regions that keyboards could not reach (wide tables now
+  sit in focusable labelled regions), a slider nested in the chart's pointer surface (the
+  keyboard slider is now its own overlay), the budget handle under 24 px, and outcome-bar labels
+  drawn in ink on the segment color (they now sit on their own surface). Also added: a skip link
+  to the results, a `main` landmark, reduced motion for the reorder animation, and forced-colors
+  styles for selected segments, tabs and switches, while chart marks keep their colors.
+- Performance (§2.9): the pull-mode stages stop at the last weapon objective in Starglitter mode;
+  the strategy curves reuse their buffers across budgets; the FFT does its length-2 butterflies
+  without twiddles. 7–9% off the extreme plan cold and 8–11% warm, and no smaller plan is slower.
+  Tried and dropped: a fused single pass in the 4★ stream and a joint pass over the short and long
+  deficits (no gain, and slower on small plans). Results are bit-identical: 25 plans against the
+  phase 5 engine, identical supports and CDFs.
+- Support search (§6.4): of 23 cases tried, "guaranteed from" was exact in 18 and 1–2 fates late
+  in the rest (C0 at t = 0.75: 178 vs 177; C0, then a second character's C6 copy, at t = 0.75 from
+  pity 75: 193 vs 191); "possible from" was exact in all. The test keeps the 15 that run in
+  seconds; the search needs too much memory for multi-objective plans at t = 0, where every pool
+  is large.
+- Release validation (`VALIDATE_SCALE=10`, 27 tests, all passing, 55 minutes). Starglitter off:
+  max z 3.38 over four scenarios, no run outside the support. Starglitter on, max |Δ| against the
+  simulator (10–20 × 10⁶ runs, σ ≈ 0.011–0.016 pp), now on the methodology page:
+
+  | Scenario | max \|Δ\| (pp) |
+  |---|---|
+  | Pinned: pity 73, guaranteed, C0 → C1, t = 0 | 0.017 |
+  | C0, t = 0 / 0.5 / 1 | 0.071 / 0.029 / 0.021 |
+  | C2, t = 0 / 1 | 0.123 / 0.043 |
+  | C1, t = 0.25; C1 from C0 with 3 leftover | 0.040; 0.055 |
+  | R1, t = 0 / 1; R5, t = 0 | 0.029 / 0.021; 0.027 |
+  | R1 + R1, t = 0.5, budget 40 | 0.065 |
+  | C1, R1, C0, t = 0.25 | 0.039 |
+  | C6, t = 0 / 0.5 / 1 | 0.092 / 0.037 / 0.028 |
+  | C6 + R5, t = 0 | 0.115 |
+
+  The largest error beyond 2σ is 0.095 pp (C2, t = 0), within the 0.2 pp budget. No simulated run
+  falls outside the support. With ten times the runs most gaps shrank toward the noise (R5 0.165 →
+  0.027 pp), so much of the phase 5 figures was noise. What remains is systematic, for characters
+  at t = 0 (z up to 15 for C2 and C6): there expected pool ownership makes the 4★ tables too narrow
+  over long runs (sd 10.8 vs 12.6 at 400 pulls, as in phase 5).
+- Measured: 150 unit tests (new: `engine/methodology.test.ts`, `plan/support-sg.test.ts`) and 35
+  Playwright tests (new: methodology, states, and 15 accessibility runs). The static build is
+  532 KB.
 
 ---
 

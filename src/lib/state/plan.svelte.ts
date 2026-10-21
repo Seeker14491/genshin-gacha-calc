@@ -19,7 +19,7 @@ import {
 	type UiPlan
 } from './schema';
 import { decodeShare, samePlan, shareFromHash, shareUrl } from './share';
-import { BACKUP_KEY, loadPlan, removePlan, savePlan } from './storage';
+import { BACKUP_KEY, loadPlan, removePlan, savePlan, storageWorks } from './storage';
 
 const AUTOSAVE_MS = 250;
 
@@ -29,6 +29,10 @@ export class PlanStore {
 	ready = $state(false);
 	/** A share link replaced a different saved plan, which can be restored. */
 	sharedOverSaved = $state(false);
+	/** The link's share payload could not be read; the saved or default plan is shown instead. */
+	shareInvalid = $state(false);
+	/** This browser does not keep the plan (storage missing, blocked or full). */
+	storageBlocked = $state(false);
 	/** The latest engine response, and whether a newer one is on its way. */
 	engine = $state<EngineUpdate | null>(null);
 	computing = $state(false);
@@ -60,6 +64,7 @@ export class PlanStore {
 
 	/** Client start-up: load, then keep the engine and the saved copy in sync. Returns a cleanup. */
 	start(): () => void {
+		this.storageBlocked = !storageWorks();
 		this.load();
 		const onHash = () => {
 			if (shareFromHash(location.hash)) this.load();
@@ -73,7 +78,7 @@ export class PlanStore {
 		let saveTimer: ReturnType<typeof setTimeout> | undefined;
 		const flush = () => {
 			clearTimeout(saveTimer);
-			savePlan($state.snapshot(this.plan));
+			if (!savePlan($state.snapshot(this.plan))) this.storageBlocked = true;
 		};
 		const onHide = () => document.visibilityState === 'hidden' && flush();
 		addEventListener('visibilitychange', onHide);
@@ -109,6 +114,7 @@ export class PlanStore {
 		const payload = shareFromHash(location.hash);
 		const shared = payload ? decodeShare(payload, saved ?? defaultPlan()) : null;
 		if (payload) history.replaceState(history.state, '', location.pathname + location.search);
+		this.shareInvalid = payload !== null && !shared;
 		if (shared) {
 			if (saved && !samePlan(saved, shared)) {
 				savePlan(saved, BACKUP_KEY);

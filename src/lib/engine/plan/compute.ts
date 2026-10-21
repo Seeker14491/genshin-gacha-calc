@@ -73,6 +73,10 @@ export function runPlan(
 	const strategies: WeaponStrategyResult[] = [];
 	const resolvedAll: ResolvedObjective[] = [];
 	const requirements: Dist[][] = [];
+	// In Starglitter mode the pull-mode stages only feed the strategy choice of later weapon
+	// objectives, so they stop at the last one.
+	let pullStages = plan.objectives.length;
+	if (sg) while (pullStages > 0 && plan.objectives[pullStages - 1].kind !== 'weapon') pullStages--;
 
 	plan.objectives.forEach((o, i) => {
 		let resolved: ResolvedObjective;
@@ -84,12 +88,6 @@ export function runPlan(
 		}
 		resolvedAll.push(resolved);
 		prefix += `/${objectiveSpecKey(resolved)}`;
-		let stage = cache?.get(prefix);
-		if (!stage) {
-			stage = composeObjective(resolved, offsets, model);
-			cache?.set(prefix, stage);
-		}
-		const support = supportStep(resolved, spans, model);
 		if (sg && sgContext) {
 			const key = `sg${sg.t}|${prefix}`;
 			let s = cache?.getSg(key);
@@ -101,7 +99,13 @@ export function runPlan(
 			sgOffsets = s.next;
 			sgContext = s.context;
 			fft = s.fft;
+			if (i < pullStages - 1) {
+				offsets = pullStage(resolved, offsets, model, prefix, cache).next;
+				spans = supportStep(resolved, spans, model).next;
+			}
 		} else {
+			const stage = pullStage(resolved, offsets, model, prefix, cache);
+			const support = supportStep(resolved, spans, model);
 			const labels = milestoneLabels(o);
 			stage.milestones.forEach((pmf, m) => {
 				const { possibleFrom, guaranteedFrom } = support.milestones[m];
@@ -119,9 +123,9 @@ export function runPlan(
 					...cumulative(pmf, guaranteedFrom)
 				});
 			});
+			offsets = stage.next;
+			spans = support.next;
 		}
-		offsets = stage.next;
-		spans = support.next;
 	});
 	if (sg) milestones.push(...starglitterMilestones(plan, sg, resolvedAll, requirements));
 	return {
@@ -129,6 +133,22 @@ export function runPlan(
 		plan,
 		objectives: resolvedAll
 	};
+}
+
+/** The pull-mode composition of an objective, from the plan cache when it has it. */
+function pullStage(
+	o: ResolvedObjective,
+	offsets: Offsets,
+	model: ModelSettings,
+	prefix: string,
+	cache?: PlanCache
+) {
+	let stage = cache?.get(prefix);
+	if (!stage) {
+		stage = composeObjective(o, offsets, model);
+		cache?.set(prefix, stage);
+	}
+	return stage;
 }
 
 /** Curves in fates from the requirement distributions (Starglitter). */

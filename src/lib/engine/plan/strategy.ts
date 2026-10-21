@@ -86,6 +86,8 @@ export class CandidateCurves {
 	private readonly splits: number[];
 	private readonly holdIdx: number[];
 	private readonly toIdx: number[];
+	/** `at`'s running sums by decision, reused across budgets: pre and suf, of cdf and of sf. */
+	private readonly sums: Float64Array[][];
 
 	constructor(
 		readonly candidates: ResolvedStrategy[],
@@ -120,44 +122,43 @@ export class CandidateCurves {
 		this.splits = candidates.map((c) => switchSplit(c, pity, this.M));
 		this.holdIdx = candidates.map((c) => index(c.hold));
 		this.toIdx = candidates.map((c) => (c.to ? index(c.to) : -1));
+		this.sums = keys.map(() => [0, 1, 2, 3].map(() => new Float64Array(this.M + 1)));
 	}
 
 	/** P and q of every candidate at budget N (q only when `withQ`). */
 	at(N: number, withQ: boolean): PQ[] {
-		const M = this.M;
-		const D = this.decisions.length;
+		const { M, g } = this;
 		// pre[d][j] = Σ_{x ≤ j} g(x)·Q_d(N − x), suf[d][j] = Σ_{x > j} …, and the same for sf.
-		const pre: Float64Array[] = [];
-		const suf: Float64Array[] = [];
-		const preQ: Float64Array[] = [];
-		const sufQ: Float64Array[] = [];
-		for (let d = 0; d < D; d++) {
+		for (let d = 0; d < this.decisions.length; d++) {
 			const cdf = this.cdf[d];
 			const sf = this.sf[d];
 			const top = cdf.length - 1;
-			const cAt = (y: number) => (y < 0 ? 0 : y > top ? this.mass[d] : cdf[y]);
-			const sAt = (y: number) => (y < 0 ? this.mass[d] : y > top ? 0 : sf[y]);
-			const p0 = new Float64Array(M + 1);
-			const p1 = new Float64Array(M + 1);
-			for (let j = 1; j <= M; j++) p0[j] = p0[j - 1] + this.g[j - 1] * cAt(N - j);
-			for (let j = M - 1; j >= 0; j--) p1[j] = p1[j + 1] + this.g[j] * cAt(N - j - 1);
-			pre.push(p0);
-			suf.push(p1);
-			if (withQ) {
-				const q0 = new Float64Array(M + 1);
-				const q1 = new Float64Array(M + 1);
-				for (let j = 1; j <= M; j++) q0[j] = q0[j - 1] + this.g[j - 1] * sAt(N - j);
-				for (let j = M - 1; j >= 0; j--) q1[j] = q1[j + 1] + this.g[j] * sAt(N - j - 1);
-				preQ.push(q0);
-				sufQ.push(q1);
+			const mass = this.mass[d];
+			const [p0, p1, q0, q1] = this.sums[d];
+			for (let j = 1; j <= M; j++) {
+				const y = N - j;
+				p0[j] = p0[j - 1] + g[j - 1] * (y < 0 ? 0 : y > top ? mass : cdf[y]);
+			}
+			for (let j = M - 1; j >= 0; j--) {
+				const y = N - j - 1;
+				p1[j] = p1[j + 1] + g[j] * (y < 0 ? 0 : y > top ? mass : cdf[y]);
+			}
+			if (!withQ) continue;
+			for (let j = 1; j <= M; j++) {
+				const y = N - j;
+				q0[j] = q0[j - 1] + g[j - 1] * (y < 0 ? mass : y > top ? 0 : sf[y]);
+			}
+			for (let j = M - 1; j >= 0; j--) {
+				const y = N - j - 1;
+				q1[j] = q1[j + 1] + g[j] * (y < 0 ? mass : y > top ? 0 : sf[y]);
 			}
 		}
 		return this.candidates.map((_, c) => {
 			const j = this.splits[c];
-			const h = this.holdIdx[c];
-			const t = this.toIdx[c];
-			const p = pre[h][j] + (t >= 0 ? suf[t][j] : 0);
-			const q = withQ ? preQ[h][j] + (t >= 0 ? sufQ[t][j] : 0) : NaN;
+			const h = this.sums[this.holdIdx[c]];
+			const t = this.toIdx[c] >= 0 ? this.sums[this.toIdx[c]] : null;
+			const p = h[0][j] + (t ? t[1][j] : 0);
+			const q = withQ ? h[2][j] + (t ? t[3][j] : 0) : NaN;
 			return { p, q };
 		});
 	}

@@ -66,6 +66,19 @@
 	:focus-visible {
 		@apply outline-2 outline-offset-2 outline-accent-ink;
 	}
+	/* A skip-link target takes focus without showing a ring around the whole column. */
+	[tabindex='-1']:focus {
+		outline: none;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		::before,
+		::after {
+			transition-duration: 0.01ms !important;
+			animation-duration: 0.01ms !important;
+		}
+	}
 }
 
 @utility field {
@@ -84,8 +97,54 @@
 	@apply rounded-xl border border-line bg-surface p-4 shadow-xs;
 }
 
+@utility notice {
+	@apply flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border px-4 py-2 text-sm;
+}
+
 @utility link {
 	@apply cursor-pointer text-accent-ink underline decoration-accent-ink/40 underline-offset-2 hover:decoration-accent-ink;
+}
+
+/* Long-form pages (Methodology): headings, lists and tables in sections, by child selectors so
+   components inside (charts) keep their own styles. */
+@layer components {
+	.doc > section > h2 {
+		@apply mb-3 scroll-mt-4 text-lg font-semibold tracking-tight;
+	}
+	.doc > section > h3 {
+		@apply mt-5 mb-2 text-sm font-semibold;
+	}
+	.doc > section > :is(p, ul, .table-wrap) {
+		@apply my-3;
+	}
+	.doc > section > ul,
+	.doc > section > ul ul {
+		@apply list-disc space-y-1.5 pl-5;
+	}
+	.doc > section > ul ul {
+		@apply mt-1.5;
+	}
+	.doc .formula {
+		@apply rounded-md bg-sunken px-3 py-2 font-mono text-xs;
+	}
+	.doc .table-wrap {
+		@apply overflow-x-auto rounded-lg border border-line bg-surface;
+	}
+	.doc .table-wrap table {
+		@apply w-full text-left text-xs tabular-nums;
+	}
+	.doc .table-wrap :is(th, td) {
+		@apply px-2.5 py-1.5 align-top;
+	}
+	.doc .table-wrap thead th {
+		@apply bg-sunken font-medium text-muted;
+	}
+	.doc .table-wrap tbody tr {
+		@apply border-t border-line;
+	}
+	.doc .table-wrap tbody th {
+		@apply font-medium;
+	}
 }
 
 /* Series colors come as a light/dark pair (--sl / --sd, set inline from charts/palette.ts); --s is
@@ -96,5 +155,38 @@
 @media (prefers-color-scheme: dark) {
 	.series {
 		--s: var(--sd);
+	}
+}
+
+/* Windows high contrast forces SVG strokes and fills to one color; keep the series colors (and
+   their swatches) so curves stay apart. Text and chrome follow the system colors. Unlayered, so it
+   wins over the utilities. */
+@media (forced-colors: active) {
+	svg .series,
+	svg.series,
+	.series > [aria-hidden='true'],
+	[aria-hidden='true'] > .series {
+		forced-color-adjust: none;
+	}
+	/* Selected segments and tabs, and switch states, are shown by fills the system would drop. */
+	label:has(> input[type='radio']:checked),
+	[role='tab'][aria-selected='true'] {
+		forced-color-adjust: none;
+		background: Highlight;
+		color: HighlightText;
+	}
+	input[role='switch'] + span {
+		forced-color-adjust: none;
+		background: Canvas;
+		border: 1px solid CanvasText;
+	}
+	input[role='switch'] + span::after {
+		background: CanvasText;
+	}
+	input[role='switch']:checked + span {
+		background: Highlight;
+	}
+	input[role='switch']:checked + span::after {
+		background: HighlightText;
 	}
 }

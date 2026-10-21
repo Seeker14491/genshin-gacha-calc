@@ -68,6 +68,11 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(decodeShare(btoa('{"a":1}'), defaultPlan())).toBeNull();
 		expect(decodeShare(btoa('\xff\xfe'), defaultPlan())).toBeNull();
 		expect(shareFromHash('#x=1')).toBeNull();
-		expect(shareFromHash('#p=<script>')).toBeNull();
+		expect(shareFromHash('#p=')).toBeNull();
+		// Malformed payloads still come back, so the app can report them, and never decode.
+		expect(shareFromHash('#p=<script>')).toBe('<script>');
+		expect(decodeShare('<script>', defaultPlan())).toBeNull();
+		const cut = shareUrl('https://example.test/', plan()).slice(0, -7);
+		expect(decodeShare(shareFromHash(new URL(cut).hash)!, defaultPlan())).toBeNull();
 	});
 });

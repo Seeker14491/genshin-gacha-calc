@@ -16,6 +16,8 @@
 	import WeaponCard from './WeaponCard.svelte';
 
 	let list: HTMLOListElement | undefined = $state();
+	const reduceMotion =
+		typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 	let dragId = $state<string | null>(null);
 
 	const objectives = $derived(store.plan.objectives);
@@ -75,7 +77,7 @@
 	<ol bind:this={list} class="space-y-3">
 		{#each objectives as o, i (o.id)}
 			<li
-				animate:flip={{ duration: 150 }}
+				animate:flip={{ duration: reduceMotion ? 0 : 150 }}
 				class="series card border-l-4 border-l-(--s) p-0 {dragId === o.id
 					? 'shadow-lg ring-2 ring-accent'
 					: ''}"
