@@ -47,6 +47,9 @@ test('two-weapon objective: the Fate Point timing control follows the budget', a
 	await expect(control.locator('label', { hasText: 'Now' })).toContainText('83.53%');
 	await expect(control).toContainText('at least ~131 pulls remain');
 	await expect(row(page, 'Splendor \\+ Uraku')).toContainText('84.82%');
+	await expect(results(page)).toContainText(
+		'Assumes: Keep the Fate Point toward Splendor; if no 5★ by pity 62, give it up and chart Uraku (best at this budget).'
+	);
 
 	// The recommendation follows the budget…
 	await pulls(page).fill('137');
@@ -56,6 +59,9 @@ test('two-weapon objective: the Fate Point timing control follows the budget', a
 	await pulls(page).fill('193');
 	await expect(control.getByRole('radio', { name: 'Never' })).toBeChecked();
 	await expect(row(page, 'Splendor \\+ Uraku')).toContainText('83.24%');
+	await expect(results(page)).toContainText(
+		'Assumes: Keep the Fate Point toward Splendor (your choice). The recommended choice gives 84.82% for both weapons.'
+	);
 	await page.reload();
 	await expect(control.getByRole('radio', { name: 'Never' })).toBeChecked();
 	await control.getByRole('button', { name: 'Use recommendation' }).click();
@@ -220,4 +226,154 @@ test('phone width has no horizontal scroll', async ({ page }) => {
 		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
 	);
 	expect(overflow).toBe(0);
+});
+
+// -- Charts (phase 4) -----------------------------------------------------------------------------
+
+const curves = (page: Page) => page.getByRole('figure', { name: /^Chance of reaching/ });
+const heading = (page: Page) => results(page).getByRole('heading', { level: 2 });
+
+/** The default character, aiming for C1. */
+async function twoCopies(page: Page, budget: number) {
+	await open(page);
+	await page.getByRole('combobox', { name: 'Target' }).selectOption('C1');
+	await pulls(page).fill(String(budget));
+	await expect(row(page, 'Character 1 C1')).toBeVisible();
+}
+
+test('dragging the budget line previews, and commits on release', async ({ page }) => {
+	await open(page);
+	await pulls(page).fill('150');
+	const handle = curves(page).getByRole('slider', { name: 'Budget in pulls' });
+	await expect(handle).toHaveText('150');
+	await expect(curves(page).locator('svg path').first()).toBeVisible();
+
+	await handle.scrollIntoViewIfNeeded();
+	const b = (await handle.boundingBox())!;
+	await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(b.x + b.width / 2 + 120, b.y + b.height / 2, { steps: 6 });
+	await expect(heading(page)).toContainText('(previewing)');
+	await expect(pulls(page)).toHaveValue('150');
+	await page.mouse.up();
+	await expect(heading(page)).not.toContainText('previewing');
+	const committed = Number(await pulls(page).inputValue());
+	expect(committed).toBeGreaterThan(150);
+	await expect(heading(page)).toHaveText(`At your budget: ${committed} pulls`);
+	await expect(handle).toHaveText(String(committed));
+
+	await handle.focus();
+	await page.keyboard.press('PageUp');
+	await expect(pulls(page)).toHaveValue(String(committed + 10));
+	await page.keyboard.press('ArrowLeft');
+	await expect(pulls(page)).toHaveValue(String(committed + 9));
+});
+
+test('the curves switch view and range, hide series, and read out by keyboard', async ({
+	page
+}) => {
+	await twoCopies(page, 100);
+	const fig = curves(page);
+	await fig.getByText('Per pull').click();
+	await expect(fig.getByRole('heading')).toHaveText('Chance of reaching it on exactly this pull');
+	await fig.getByText('Cumulative').click();
+	await expect(fig.getByRole('heading')).toHaveText('Chance of reaching each milestone');
+
+	const plot = fig.getByRole('slider', { name: 'Read the curves at a number of pulls' });
+	await fig.getByText('Full range').click();
+	await expect(plot).toHaveAttribute('aria-valuemax', '360');
+
+	// The legend hides series, but never the last one shown.
+	const c0 = fig.getByRole('button', { name: 'Character 1 C0' });
+	const c1 = fig.getByRole('button', { name: 'Character 1 C1' });
+	await c0.click();
+	await expect(c0).toHaveAttribute('aria-pressed', 'false');
+	await c1.click();
+	await expect(c1).toHaveAttribute('aria-pressed', 'true');
+	await c0.click();
+	await expect(c0).toHaveAttribute('aria-pressed', 'true');
+
+	// Arrow keys read the curves from the budget onwards.
+	await plot.focus();
+	await page.keyboard.press('ArrowRight');
+	await expect(plot).toHaveAttribute('aria-valuenow', '101');
+	await expect(plot).toHaveAttribute('aria-valuetext', /^101 pulls: Character 1 C0 [\d.]+%/);
+});
+
+test('pulls needed and the table agree; the table sorts and copies', async ({ page, context }) => {
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await twoCopies(page, 100);
+	await page.getByRole('group', { name: 'Confidence' }).getByText('50%').click();
+	const needed = page.getByRole('list', { name: 'Pulls for 50% confidence' });
+	const neededC0 = (await needed.getByRole('listitem').first().locator('strong').textContent())!;
+
+	const table = page.getByRole('region', { name: 'All milestones' });
+	const c0 = table.getByRole('row', { name: /^Character 1 C0/ }).getByRole('cell');
+	await expect(table.getByRole('columnheader', { name: '50% by' })).toBeVisible();
+	await expect(c0.nth(4)).toHaveText(neededC0);
+	await expect(c0.nth(2)).toHaveText(neededC0); // 50% = median
+
+	// Numeric columns sort high to low first.
+	const guaranteed = table.getByRole('columnheader', { name: 'Guaranteed from' });
+	await guaranteed.getByRole('button').click();
+	await expect(guaranteed).toHaveAttribute('aria-sort', 'descending');
+	await expect(table.getByRole('rowheader').first()).toHaveText('Character 1 C1');
+
+	// Copy follows the sort.
+	await table.getByRole('button', { name: 'Copy as text' }).click();
+	await expect(table.getByText('Copied')).toBeVisible();
+	const text = await page.evaluate(() => navigator.clipboard.readText());
+	const lines = text.split('\n');
+	expect(lines[0]).toBe(
+		'Milestone\tAt 100 pulls\tPossible from\tMedian\tMean\t50% by\tGuaranteed from'
+	);
+	expect(lines.map((l) => l.split('\t')[0])).toEqual([
+		'Milestone',
+		'Character 1 C1',
+		'Character 1 C0'
+	]);
+
+	await guaranteed.getByRole('button').click();
+	await expect(guaranteed).toHaveAttribute('aria-sort', 'ascending');
+	await expect(table.getByRole('rowheader').first()).toHaveText('Character 1 C0');
+});
+
+test('where you’ll end up adds up to 100%', async ({ page }) => {
+	await twoCopies(page, 150);
+	const fig = results(page).getByRole('figure', { name: /Where you.ll end up/ });
+	const items = fig.getByRole('listitem');
+	await expect(items).toHaveCount(3);
+	await expect(items.first()).toContainText('No milestone yet');
+	const values = await items.locator('strong').allTextContents();
+	const sum = values.reduce((a, v) => a + Number(v.replace(/[^\d.]/g, '')), 0);
+	expect(Math.abs(sum - 100)).toBeLessThanOrEqual(0.03);
+	// The first two steps match the milestone rows: P(C0) = P(stop at C0) + P(C1).
+	const pC0 = Number((await row(page, 'Character 1 C0').textContent())!.match(/([\d.]+)%/)![1]);
+	expect(Math.abs(100 - Number(values[0].replace(/[^\d.]/g, '')) - pC0)).toBeLessThanOrEqual(0.01);
+});
+
+test('the phone budget bar previews while sliding and commits on release', async ({ page }) => {
+	await open(page);
+	const bar = page.getByRole('region', { name: 'Quick budget' });
+	await expect(bar).toBeHidden(); // desktop: the chart's budget line does this
+	await page.setViewportSize({ width: 390, height: 800 });
+	await expect(bar).toBeVisible();
+	const slider = bar.getByRole('slider', { name: 'Budget in pulls' });
+	await slider.evaluate((el: HTMLInputElement) => {
+		el.value = '150';
+		el.dispatchEvent(new Event('input', { bubbles: true }));
+	});
+	await expect(heading(page)).toContainText('150 pulls (previewing)');
+	await expect(pulls(page)).toHaveValue('100');
+	await slider.evaluate((el: HTMLInputElement) =>
+		el.dispatchEvent(new Event('change', { bubbles: true }))
+	);
+	await expect(pulls(page)).toHaveValue('150');
+	await expect(heading(page)).toHaveText('At your budget: 150 pulls');
+	await expect(bar).toContainText('150 pulls');
+
+	// A currency budget can't be slid.
+	await page.getByRole('tab', { name: 'From currency' }).click();
+	await expect(bar.getByRole('slider')).toHaveCount(0);
+	await expect(bar).toContainText('from your currency');
 });

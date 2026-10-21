@@ -37,6 +37,16 @@ export class PlanStore {
 	issues: Issue[] = $derived([...uiIssues(this.plan), ...validatePlan(this.input)]);
 	hasErrors = $derived(this.issues.some((i) => i.severity === 'error'));
 	budget = $derived(budgetView(this.plan));
+	/**
+	 * A budget being dragged on a chart or slider: every view below follows it, but nothing is
+	 * recomputed until it is committed (PLAN.md §2.9).
+	 */
+	preview = $state<number | null>(null);
+	shownBudget = $derived(this.preview ?? this.budget.pulls);
+	/** Only a direct budget can be dragged; a currency budget is edited at its sources. */
+	canSetBudget = $derived(this.plan.budget.mode === 'pulls');
+	/** Confidence for "pulls needed", shared by the chart and the table. */
+	confidence = $state(0.9);
 
 	private client: EngineClient | null = null;
 
@@ -148,6 +158,11 @@ export class PlanStore {
 		if (to < 0 || to >= list.length || from === to) return;
 		const [o] = list.splice(from, 1);
 		list.splice(to, 0, o);
+	}
+
+	commitBudget(pulls: number): void {
+		this.preview = null;
+		if (this.canSetBudget) this.plan.budget.pulls = Math.max(0, Math.round(pulls));
 	}
 
 	// Settings ---------------------------------------------------------------------------------

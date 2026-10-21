@@ -10,7 +10,7 @@
 		sameBannerHints,
 		weaponNames
 	} from '#lib/state/schema.js';
-	import { objectiveHue } from '../colors';
+	import { objectiveColor } from '../charts/palette';
 	import CharacterCard from './CharacterCard.svelte';
 	import FieldIssues from './FieldIssues.svelte';
 	import WeaponCard from './WeaponCard.svelte';
@@ -76,10 +76,11 @@
 		{#each objectives as o, i (o.id)}
 			<li
 				animate:flip={{ duration: 150 }}
-				class="card border-l-4 border-l-[oklch(0.65_0.13_var(--hue))] p-0 {dragId === o.id
+				class="series card border-l-4 border-l-(--s) p-0 {dragId === o.id
 					? 'shadow-lg ring-2 ring-accent'
 					: ''}"
-				style:--hue={objectiveHue(i)}
+				style:--sl={objectiveColor(i).light}
+				style:--sd={objectiveColor(i).dark}
 				data-objective={o.id}
 			>
 				<div class="flex items-center gap-1 border-b border-line px-2 py-1.5">

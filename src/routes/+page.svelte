@@ -3,7 +3,8 @@
 	import BudgetPanel from '#lib/components/inputs/BudgetPanel.svelte';
 	import ObjectiveList from '#lib/components/inputs/ObjectiveList.svelte';
 	import StartState from '#lib/components/inputs/StartState.svelte';
-	import BudgetSummary from '#lib/components/results/BudgetSummary.svelte';
+	import BudgetBar from '#lib/components/inputs/BudgetBar.svelte';
+	import Results from '#lib/components/results/Results.svelte';
 	import SharedNotice from '#lib/components/SharedNotice.svelte';
 	import SharePanel from '#lib/components/SharePanel.svelte';
 	import { store } from '#lib/state/plan.svelte.js';
@@ -19,7 +20,7 @@
 	/>
 </svelte:head>
 
-<div class="mx-auto max-w-6xl px-4 py-6 sm:py-10">
+<div class="mx-auto max-w-7xl px-4 pt-6 pb-20 sm:pt-10 lg:pb-10">
 	<header class="mb-6 flex flex-wrap items-end justify-between gap-4">
 		<div>
 			<h1 class="text-2xl font-semibold tracking-tight">
@@ -35,18 +36,17 @@
 
 	{#if store.ready}
 		<div class="mb-4"><SharedNotice /></div>
-		<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+		<div class="grid gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
 			<div class="min-w-0 space-y-6">
 				<StartState />
 				<ObjectiveList />
 				<BudgetPanel />
 			</div>
 			<div class="min-w-0">
-				<div class="space-y-6 lg:sticky lg:top-6">
-					<BudgetSummary />
-				</div>
+				<Results />
 			</div>
 		</div>
+		<BudgetBar />
 	{:else}
 		<p class="text-sm text-muted">Loading your plan…</p>
 		<noscript><p class="mt-2 text-sm">This calculator needs JavaScript.</p></noscript>

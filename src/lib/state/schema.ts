@@ -19,7 +19,8 @@ import {
 } from '#lib/engine/index.js';
 
 export const SCHEMA_VERSION = 1;
-export const MAX_OBJECTIVES = 10;
+/** One categorical chart hue per objective, never cycled (components/charts/palette.ts). */
+export const MAX_OBJECTIVES = 8;
 export const MAX_NAME_LENGTH = 60;
 export const MAX_HISTORY = 200;
 

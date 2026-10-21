@@ -14,8 +14,9 @@ SvelteKit + Svelte 5 + Tailwind CSS v4 + TypeScript, built as a static site (`ad
 | 1. Engine core       | pity, character chain, composition, exact support, `Prob` and formatting, test oracles | done    |
 | 2. Weapon objectives | weapon chain, both-weapon objectives, min-E policy, Fate Point switch timing           | done    |
 | 3. Inputs and state  | starting state, objective cards, counter helper, currency, autosave, share links       | done    |
-| 4. Visualizations    | milestone curves, budget panel, outcome bar, pulls-needed chart, table                 | next    |
-| 5–6                  | Starglitter, polish                                                                    | planned |
+| 4. Visualizations    | milestone curves, budget panel, outcome bar, pulls-needed chart, table                 | done    |
+| 5. Starglitter       | cost-domain kernels, Starglitter support analysis, slider UI                           | next    |
+| 6. Polish            | methodology page, accessibility pass, performance                                      | planned |
 
 ## Engine
 

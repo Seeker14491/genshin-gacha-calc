@@ -17,6 +17,9 @@
 	--color-warn: oklch(0.55 0.13 65);
 	--color-warn-soft: oklch(0.96 0.04 85);
 	--color-ok: oklch(0.52 0.12 155);
+	/* Chart chrome: hairline grid one step off the surface, a slightly stronger baseline. */
+	--color-grid: oklch(0.93 0.004 85);
+	--color-axis: oklch(0.8 0.008 85);
 }
 
 @layer base {
@@ -36,6 +39,8 @@
 			--color-warn: oklch(0.8 0.12 80);
 			--color-warn-soft: oklch(0.29 0.05 80);
 			--color-ok: oklch(0.75 0.12 155);
+			--color-grid: oklch(0.27 0.006 85);
+			--color-axis: oklch(0.38 0.01 85);
 		}
 	}
 
@@ -81,4 +86,15 @@
 
 @utility link {
 	@apply cursor-pointer text-accent-ink underline decoration-accent-ink/40 underline-offset-2 hover:decoration-accent-ink;
+}
+
+/* Series colors come as a light/dark pair (--sl / --sd, set inline from charts/palette.ts); --s is
+   the one for the current scheme. */
+.series {
+	--s: var(--sl);
+}
+@media (prefers-color-scheme: dark) {
+	.series {
+		--s: var(--sd);
+	}
 }

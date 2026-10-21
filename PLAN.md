@@ -732,7 +732,8 @@ The tooltip says so and gives both budgets.
 4. **Results table**: the accessible version of all of the above, sortable, with copy-as-text.
 
 Colors: one hue family per objective, lightness stepping by milestone. Pass a color-blind palette
-check, and give every series a direct label, not only the legend.
+check. Identity is never color alone: a legend for two or more series, direct labels when there are
+at most four, and the results table for everything.
 
 ### 4.4 Persistence and sharing
 
@@ -777,10 +778,11 @@ genshin-gacha-calc/
 │  │  ├─ state/schema.ts        # UiPlan (editable state), defaults, sanitizing, → PlanInput
 │  │  ├─ state/share.ts, state/storage.ts, state/fatepoint.ts (Fate Point control view model)
 │  │  ├─ state/plan.svelte.ts   # $state store: validation, autosave, share links, engine results
+│  │  ├─ state/results.ts       # chart views of a PlanResult: series, outcome chain, quantiles, x range, table rows
 │  │  └─ components/
-│  │     ├─ inputs/  StartState, ObjectiveList, CharacterCard, WeaponCard, FatePointControl, BudgetPanel, CounterHelper, RadianceSetting, StarglitterControl
-│  │     ├─ charts/  MilestoneCurves, PullsNeeded, OutcomeBar, axes/
-│  │     └─ results/ BudgetSummary, ResultsTable, ProbText
+│  │     ├─ inputs/  StartState, ObjectiveList, CharacterCard, WeaponCard, FatePointControl, BudgetPanel, BudgetBar, CounterHelper, RadianceSetting, StarglitterControl
+│  │     ├─ charts/  MilestoneCurves, PullsNeeded, OutcomeBar, palette.ts
+│  │     └─ results/ Results, AtBudget, ResultsTable, ProbText
 │  └─ routes/ layout.css (@import "tailwindcss"; theme tokens), +layout.svelte, +layout.ts (prerender), +page.svelte, methodology/+page.svelte
 └─ (Playwright specs live next to routes as *.e2e.ts; Vitest specs next to sources as *.test.ts)
 ```
@@ -862,7 +864,7 @@ Setup:
 | 1. Engine core ✅ | pity, character chain, Horner and composition, support analysis, Prob and format, brute-force and rational test oracles | tests 1–4 and 7 pass; `computePlan` works headless |
 | 2. Weapon objectives ✅ | weapon chain, both-weapon objectives, min-E solver, switch-timing kernels and recommendation, explainer | tests 5 pass |
 | 3. Inputs and state ✅ | starting state, objective cards with reorder, counter helper, counter-2 setting, currency panel, persistence | plans are editable, saved and validated |
-| 4. Visualizations | milestone curves (cumulative and per-pull, budget drag), budget panel, outcome bar, pulls-needed chart, table | e2e passes |
+| 4. Visualizations ✅ | milestone curves (cumulative and per-pull, budget drag), budget panel, outcome bar, pulls-needed chart, table | e2e passes |
 | 5. Starglitter | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation | error budget met |
 | 6. Polish | methodology page from `params.ts`, accessibility pass, performance tuning, share links, empty and error states | release |
 | Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface), full per-pull Fate Point policy for later decisions, Chronicled Wish, primogem income planner, i18n | — |
@@ -966,6 +968,55 @@ Setup:
 - Measured: typical plans compute in 15–20 ms in the worker. 10 Playwright tests cover building,
   validation, autosave, share links, reordering (buttons and drag), currency, the counter helper,
   the counter-2 setting, Fate Point stickiness and phone width.
+
+**Phase 4 notes (2026-10-21).**
+- Colors (`charts/palette.ts`):
+  - One categorical slot per objective, from the dataviz skill's validated default palette in its
+    fixed order (blue, orange, aqua, yellow, magenta, green, violet, red). Hues are never cycled,
+    so `MAX_OBJECTIVES` drops from 10 to 8. Saved plans with more objectives are cut to 8 on load.
+  - Milestones step through an OKLCH lightness ramp at the slot's hue: darker for later milestones
+    in light mode, lighter in dark mode. Chroma is capped at 0.16 and reduced only as far as the
+    sRGB gamut needs. Steps are at most 0.12, so two milestones don't jump from pastel to
+    near-black. A lone milestone keeps the slot color.
+  - Validator results, on #ffffff and #1a1815:
+    - The categorical slots pass in both modes. Light mode warns on contrast for aqua, yellow and
+      magenta, so the legend, direct labels and table carry identity there.
+    - Ramps pass for 2, 4 and 7 milestones in all eight hues and both modes. At 11 (A×5 + B×5 +
+      completion) adjacent steps are ΔL 0.038, under the 0.06 target. That is accepted, with the
+      legend, labels and table as relief.
+  - Unit tests check monotone lightness, the step limit, the hue, and 2:1 contrast for every ramp
+    of 2–11 milestones.
+- Milestone curves:
+  - Paths are drawn at every integer N. Ticks under the axis mark "possible from" and ringed dots
+    on the 100% line mark "guaranteed from".
+  - The plot is a keyboard slider: arrow keys move a readout of every visible curve, also given as
+    `aria-valuetext`.
+  - Legend buttons hide series, but never the last one shown.
+  - With at most four series, direct labels sit at the 50% crossing (else 75%, then 25%) and are
+    skipped where they would collide.
+  - The x-axis brush became a **Likely range | Full range** toggle. A brush adds little for one
+    axis of pull counts; it can return in phase 6.
+- Budget preview: dragging the budget line (or the phone's slider) sets `store.preview`. Every
+  panel reads `store.shownBudget` and recomputes its views from the existing result, without
+  calling the engine. Releasing commits the budget, which recomputes the recommendations. The handle
+  also takes arrow keys, Page Up/Down, Home and End. In currency mode it is read-only.
+- At your budget: Fate Point odds for Never / Now / k stay in the card's control. The panel states
+  the strategy its numbers assume and why ("best at this budget", "your choice"), plus the
+  recommended chance when the player's choice differs. A/B copy odds are rows of the objective's
+  table rather than a sub-table.
+- "Where you'll end up" (`outcomesAt`): neighbouring chain steps are differenced on whichever side
+  is smaller, and steps the support analysis rules out are exactly 0. The bar hides segments under
+  0.05%; the list below it keeps them.
+- `d3-array` was not needed; only `d3-scale` and `d3-shape` are dependencies.
+- Measured:
+  - 120 unit tests (new: `state/results.test.ts`, `charts/palette.test.ts`). The outcome
+    distribution sums to 1 within 10⁻¹² at every budget. A guaranteed featured 5★ takes 62.30
+    pulls on average.
+  - 15 Playwright tests. New ones cover budget drag (preview, then commit on release, plus keys),
+    curve view, range and legend, the keyboard readout, pulls-needed against the table, table sort
+    and copy, the outcome bar summing to 100%, and the phone budget bar.
+  - Charts re-render without recomputing while dragging. A six-milestone plan computes in ~14 ms.
+    The static build is 364 KB.
 
 ---
 
