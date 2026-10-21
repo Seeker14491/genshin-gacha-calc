@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import { GUARANTEED, IMPOSSIBLE, type Prob } from './dist/prob';
+import { formatProb, oneIn, sci, type Precision } from './format';
+
+const T = ' ';
+const prob = (p: number, q = 1 - p): Prob => ({ p, q, exact: null });
+const text = (pr: Prob, precision: Precision = 2) => formatProb(pr, precision).text;
+
+describe('probability display rules (PLAN.md §3)', () => {
+	it('shows 0% and 100% only for exact results', () => {
+		expect(formatProb(IMPOSSIBLE, 2, { possibleFrom: 7, guaranteedFrom: 1080 })).toEqual({
+			text: '0%',
+			badge: 'impossible',
+			detail: 'Possible from 7 pulls'
+		});
+		expect(formatProb(GUARANTEED, 2, { possibleFrom: 7, guaranteedFrom: 1080 })).toEqual({
+			text: '100%',
+			badge: 'guaranteed',
+			detail: 'Guaranteed from 1,080 pulls'
+		});
+		const samples = [
+			prob(0.99995, 0.00005),
+			prob(0.999951, 0.000049),
+			prob(1 - 1e-12, 1e-12),
+			prob(1, 1e-300),
+			prob(0.00004999),
+			prob(0.00005),
+			prob(1e-300),
+			prob(0, 1),
+			prob(1, 0),
+			prob(0.995, 0.005),
+			prob(0.005)
+		];
+		for (const s of samples) {
+			for (const precision of [0, 1, 2, 'full'] as Precision[]) {
+				const out = formatProb(s, precision);
+				expect(out.text, `${s.p} @ ${precision}`).not.toMatch(/^(0|100)(\.0*)?%$/);
+				expect(out.badge).toBeNull();
+			}
+		}
+	});
+
+	it('rounds at the boundaries from the small side', () => {
+		expect(text(prob(0.00004999))).toBe('< 0.01%');
+		expect(text(prob(0.99995001, 0.00004999))).toBe('> 99.99%');
+		expect(text(prob(0.99995, 0.00005))).toBe('99.99%');
+		expect(text(prob(0.004, 0.996), 0)).toBe('< 1%');
+		expect(text(prob(0.996, 0.004), 0)).toBe('> 99%');
+		expect(text(prob(0.9996, 0.0004), 1)).toBe('> 99.9%');
+		expect(text(prob(0.123456))).toBe('12.35%');
+		expect(text(prob(0.876544, 0.123456))).toBe('87.65%');
+		expect(text(prob(0.5))).toBe('50.00%');
+	});
+
+	it('explains hidden tails', () => {
+		expect(formatProb(prob(3.2e-20), 2).detail).toBe(`≈ 3.2 × 10⁻¹⁸${T}% (about 1 in 3.1 × 10¹⁹)`);
+		expect(formatProb(prob(1 - 4.2e-10, 4.2e-10), 2).detail).toBe('Fails about 1 in 2.4 × 10⁹');
+		expect(formatProb(prob(0.3), 2).detail).toBeNull();
+	});
+
+	it('handles underflow without claiming exactness', () => {
+		expect(formatProb(prob(0, 1), 2)).toMatchObject({ text: '> 0%', badge: null });
+		expect(formatProb(prob(1, 0), 2)).toMatchObject({ text: '< 100%', badge: null });
+	});
+
+	it("'full' mode shows significant figures, near 1 built from q", () => {
+		expect(text(prob(1 - 1.8e-9, 1.8e-9), 'full')).toBe(`99.999${T}999${T}82%`);
+		expect(text(prob(0.5341234, 0.4658766), 'full')).toBe('53.41%');
+		expect(text(prob(0.00000123456), 'full')).toBe(`0.000${T}123${T}5%`);
+		expect(text(prob(3.2e-20), 'full')).toBe(`3.2 × 10⁻¹⁸${T}%`);
+		expect(text(prob(1, 1e-25), 'full')).toBe(`> 99.999${T}999${T}999${T}999${T}999%`);
+	});
+
+	it('number helpers', () => {
+		expect(sci(3.14e19, 2)).toBe('3.1 × 10¹⁹');
+		expect(sci(4.2e-10, 2)).toBe('4.2 × 10⁻¹⁰');
+		expect(oneIn(2400.4)).toBe('2,400');
+		expect(oneIn(Infinity)).toBe('more than 10³⁰⁸');
+	});
+});

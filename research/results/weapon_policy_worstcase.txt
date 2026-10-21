@@ -1,0 +1,7 @@
+(a,b)=(1,1) minimax 5*=4 | minE: E5*=2.5625 worst5*=4 maxgap=5.55e-16@N=135 | keepFP: E5*=2.6406 worst5*=4 maxgap=4.69e-02@N=204
+(a,b)=(1,2) minimax 5*=6 | minE: E5*=3.8359 worst5*=6 maxgap=2.22e-16@N=240 | keepFP: E5*=3.8848 worst5*=6 maxgap=2.06e-02@N=271
+(a,b)=(2,2) minimax 5*=8 | minE: E5*=4.9492 worst5*=8 maxgap=2.46e-04@N=390 | keepFP: E5*=5.0432 worst5*=8 maxgap=3.41e-02@N=335
+(a,b)=(1,3) minimax 5*=8 | minE: E5*=5.2412 worst5*=8 maxgap=2.63e-04@N=390 | keepFP: E5*=5.2717 worst5*=8 maxgap=1.03e-02@N=340
+(a,b)=(2,3) minimax 5*=10 | minE: E5*=6.1567 worst5*=10 maxgap=2.23e-03@N=468 | keepFP: E5*=6.2338 worst5*=10 maxgap=2.40e-02@N=401
+(a,b)=(1,5) minimax 5*=12 | minE: E5*=8.2681 worst5*=12 maxgap=1.73e-04@N=546 | keepFP: E5*=8.2800 worst5*=12 maxgap=3.12e-03@N=488
+(a,b)=(5,5) minimax 5*=20 | minE: E5*=11.9913 worst5*=20 maxgap=3.78e-04@N=700 | keepFP: E5*=12.1405 worst5*=20 maxgap=3.28e-02@N=700

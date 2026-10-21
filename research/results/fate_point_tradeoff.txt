@@ -1,0 +1,30 @@
+
+A x1 + B x1, Fate Point toward A (got B while needing B x2)   state=(1, 1, 1, 'A', False)
+  keep chart A (Fate Point)        worst case 3 5*
+  chart B (gives up Fate Point)    worst case 4 5*
+  max advantage: keep chart A (Fate Point) +4.52 pp at R=206 (0.9955 vs 0.9503); chart B (gives up Fate Point) +8.67 pp at R=137 (0.6059 vs 0.5192)
+  better by >= 0.01 pp: chart B (gives up Fate Point) for 7-193, keep chart A (Fate Point) for 194-231
+
+A x1 + B x2, Fate Point toward A   state=(1, 2, 1, 'A', False)
+  keep chart A (Fate Point)        worst case 5 5*
+  chart B (gives up Fate Point)    worst case 6 5*
+  max advantage: keep chart A (Fate Point) +0.65 pp at R=343 (0.9996 vs 0.9931); chart B (gives up Fate Point) +18.34 pp at R=207 (0.5605 vs 0.3771)
+  better by >= 0.01 pp: chart B (gives up Fate Point) for 23-333, keep chart A (Fate Point) for 334-385
+
+A x1 + B x2, fresh banner   state=(1, 2, 0, 'A', False)
+  keep chart A                     worst case 6 5*
+  chart B                          worst case 6 5*
+  max advantage: keep chart A +0.32 pp at R=343 (0.9963 vs 0.9931); chart B +10.11 pp at R=215 (0.6099 vs 0.5088)
+  better by >= 0.01 pp: chart B for 30-335, keep chart A for 336-403
+
+A x2 + B x3, Fate Point toward A   state=(2, 3, 1, 'A', False)
+  keep chart A (Fate Point)        worst case 9 5*
+  chart B (gives up Fate Point)    worst case 10 5*
+  max advantage: keep chart A (Fate Point) +0.93 pp at R=469 (0.9843 vs 0.9750); chart B (gives up Fate Point) +3.99 pp at R=335 (0.5577 vs 0.5178)
+  better by >= 0.01 pp: chart B (gives up Fate Point) for 107-413, keep chart A (Fate Point) for 414-603
+
+A x1 + B x1, fresh banner   state=(1, 1, 0, 'A', False)
+  keep chart A                     worst case 4 5*
+  chart B                          worst case 4 5*
+  max advantage: keep chart A +0.00 pp at R=0 (0.0000 vs 0.0000); chart B +-0.00 pp at R=0 (0.0000 vs 0.0000)
+  better by >= 0.01 pp: 

@@ -1,0 +1,53 @@
+# Genshin Gacha Calc
+
+Exact odds of reaching each milestone of a Genshin Impact wish plan (every character copy and weapon
+copy) as a function of pulls, for the Character Event and Weapon Event banners. Design, model and
+evidence: [`PLAN.md`](PLAN.md). Python prototypes behind the numbers: [`research/`](research/).
+
+SvelteKit + Svelte 5 + Tailwind CSS v4 + TypeScript, built as a static site (`adapter-static`).
+
+## Status
+
+| Phase                | Scope                                                                                  | State                       |
+| -------------------- | -------------------------------------------------------------------------------------- | --------------------------- |
+| 0. Scaffold          | SvelteKit, Tailwind, Vitest, Playwright, adapter-static, CI                            | done                        |
+| 1. Engine core       | pity, character chain, composition, exact support, `Prob` and formatting, test oracles | done (character objectives) |
+| 2. Weapon objectives | weapon chain, both-weapon objectives, Fate Point switch timing                         | next                        |
+| 3–6                  | inputs, charts, Starglitter, polish                                                    | planned                     |
+
+## Engine
+
+`src/lib/engine/` is pure TypeScript with no Svelte imports.
+
+```ts
+import { computePlan, probAt, formatProb } from '#lib/engine';
+
+const result = computePlan({
+	start: {
+		character: { pity: 20, guaranteed: false, counter: 1 },
+		weapon: { pity: 0, guaranteed: false }
+	},
+	objectives: [{ kind: 'character', id: 'a', name: 'Furina', current: -1, target: 1 }]
+});
+for (const m of result.milestones) {
+	console.log(m.label, formatProb(probAt(m, 160)).text, `guaranteed from ${m.guaranteedFrom}`);
+}
+```
+
+- `model/`: rates and outcome chains, with every constant in `model/params.ts`.
+- `dist/`: dense distributions (sums of non-negative products only) and the `Prob` type.
+- `plan/`: normalization, kernels, composition across objectives, exact support analysis.
+- `testing/`: test oracles: a pull-by-pull brute force, an exact BigInt rational chain and a
+  path enumerator.
+
+## Commands
+
+```sh
+npm install
+npm run dev          # dev server
+npm run test:unit    # Vitest (watch); add -- --run for a single pass
+npm run test:e2e     # Playwright (downloads Chromium on first run)
+npm run lint         # Prettier + ESLint
+npm run check        # svelte-check / TypeScript
+npm run build        # static site in build/
+```

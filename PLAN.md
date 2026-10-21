@@ -1,0 +1,938 @@
+# Genshin Gacha Calc — Implementation Plan
+
+_Status: phases 0–1 implemented (character objectives), phase 2 next · 2026-10-21 · Stack: SvelteKit + Svelte 5 (runes) + Tailwind CSS v4 + TypeScript, static build_
+
+A web app that, from a player's banner state and an **ordered list of wish objectives**, shows the
+probability of reaching **every milestone** (each character copy / weapon copy) as a function of the
+number of pulls, for the Character Event and Weapon Event banners. v1 covers 5★ items only. The
+architecture leaves room for 4★ objectives later.
+
+---
+
+## 0. Key decisions at a glance
+
+| Topic | Decision |
+|---|---|
+| Computation | Exact probability distributions, not Monte Carlo. Pity timing is independent of what each 5★ turns out to be, so the engine splits into a small **outcome chain per 5★** and a **pity renewal process** in pulls, joined with direct convolutions. Runs in a Web Worker. |
+| Capturing Radiance | OneBST's **counter model** (counter 0–3, starts at 1 at v5.0, −1 on a 50/50 win, +1 on a loss, reset to 1 on Radiance, Radiance guaranteed at 3), with the official base rate of 0.018%. The uncertain counter-2 rate defaults to the value that gives the **official 55% long-run featured rate**: ≈ 9% Radiance on a would-be loss at counter 2, i.e. **54.49% featured**. Paimon.moe's higher post-5.5 rates come from an upload filter that drops Mizuki losses, so they can't calibrate it (§1.2). That one number, the **50/50 win chance at counter 2**, is an advanced UI setting. The rest of the model is fixed. All parameters live in one versioned config and are recalibrated by a script. |
+| Fate Point strategy | The game allows changing the course before **any** pull, so the reference is the true per-pull optimum. For two-weapon objectives the player picks **when to give up the Fate Point (or switch charts)**: never, now, or "if no 5★ by pity k". The k best for their budget is recommended (e.g. keep it while ≥ ~131 pulls remain). After the first 5★ the fixed min-expected-5★ policy is used. With the recommended timing this is within **0.52 pp** of the per-pull optimum on every tested case (exact in the main Fate Point case), versus 1.29 pp for "switch now or never" (§2.4). Curves always reflect one consistent strategy. |
+| Exact 0% / 100% | A separate **exact support analysis** in integer arithmetic gives, per milestone, the smallest budget at which it becomes possible and the budget from which it is guaranteed. "0%" and "100%" appear only from that analysis. In Starglitter mode, "100%" uses a conservative worst case: never early, possibly slightly late. Every other value is shown from whichever of *p* (success) or *q* (failure) is smaller. Both are computed with sums of non-negative terms only, so tiny values keep their precision. |
+| Starglitter | Optional. 5★ Starglitter is modeled **exactly** per outcome. The current constellation of each target is known; non-target characters use the slider. 4★ Starglitter is an **expected cumulative refund** from the slider ("owns nothing" ↔ "everything at C6" at plan start) and Paimon.moe's measured 4★ mix. It is **pigeonhole-aware**: copies pulled during the plan become duplicates, so at low t the refund grows over a long run. "Guaranteed" uses the **worst-case Starglitter** the mechanics allow (fewest 4★s, cheapest types under pigeonhole limits), which is usually not zero. |
+| Charts | Hand-built SVG Svelte components on `d3-scale`, `d3-shape` and `d3-array`, with **linear axes only**. Near-0% and near-100% values are told apart in numeric labels and tooltips, never by distorting the chart. |
+| Hosting | `@sveltejs/adapter-static`, fully client-side, no backend. |
+
+---
+
+## 1. Game mechanics model
+
+All numbers live in `src/lib/engine/model/params.ts` under a `MODEL_VERSION`. The UI's
+"Methodology" page renders from the same object, so the docs cannot drift from the code.
+
+### 1.1 5★ rate per pull (community-standard model)
+
+The rate on the *k*-th pull since the last 5★ is:
+
+| Banner | Base | Soft pity | Step per pull | Rate reaches 100% at | Mean pulls per 5★ | Consolidated |
+|---|---|---|---|---|---|---|
+| Character Event | 0.6% | from pull 74 | +6% | pull 90 | 62.297 | 1.6052% (official: 1.6%) |
+| Weapon Event | 0.7% | from pull 63 | +7% | **pull 77** (official hard pity is 80) | 53.250 | 1.8779% (official: 1.85%) |
+
+Sources: the genshin-wishes / HoYoLAB statistical model (24M wishes) and the Fandom "Wish" page. The
+consolidated rates come from the prototype and match the community estimates.
+
+- `r_b(k) = min(1, base + step·max(0, k − softStart + 1))` for `k < hard`, and `r_b(hard) = 1`.
+- Interval pmf `f_b(x) = r_b(x) · Π_{k<x} (1 − r_b(k))`.
+- Starting pity *p*: the first interval is `f_b(p + x) / S_b(p)` with `S_b(p) = Σ_{y>p} f_b(y)`. If
+  `S_b(p) = 0` (weapon pity ≥ 77 in the model), the next pull is a certain 5★.
+- Pity inputs: 0–89 for characters, 0–79 for weapons. Weapon values of 76 or more get a note that the
+  model gives a certain 5★ on the next pull.
+
+### 1.2 Character Event banner: 50/50, guarantee and Capturing Radiance
+
+The state of the character outcome chain is **g** (next 5★ guaranteed featured) and **c** (Radiance
+counter, 0–3). At each 5★:
+
+| State | Outcome (probability) | Next state |
+|---|---|---|
+| g = 1 | featured (1) | g = 0, c unchanged |
+| g = 0, c = 3 | Radiance → featured (1) | c = 1 |
+| g = 0, c < 3 | won the 50/50 → featured (½) | c = max(c − 1, 0) |
+| | Radiance → featured (½ · r_c) | c = 1 |
+| | lost → standard 5★ (½ · (1 − r_c)) | g = 1, c = c + 1 |
+
+The Radiance check runs only on a would-be loss, matching the in-game wording "50.000% chance
+(excluding the triggering of Capturing Radiance)".
+
+**Structure (OneBST counter model, Reddit, Dec 2024, ~4M post-5.0 pulls):**
+
+- `r_0 = r_1 = 0.018%`: the official "base probability of triggering Capturing Radiance". It is read as
+  conditional on a would-be loss (the Zhihu reading: featured rate 50.009%).
+- `r_3 = 1`. Officially confirmed: three consecutive "lost, then won the guarantee" cycles force
+  Radiance.
+- The counter only moves on 50/50s. A guaranteed 5★ leaves it unchanged.
+- `r_2` (Radiance chance on a would-be loss at counter 2) is the one unknown. For this chain the
+  long-run featured rate is `(1 + w_0) / (2 + a + a·b)`, with `w_0 = ½(1 + r_0)`, `a = ½(1 − r_1)` and
+  `b = ½(1 − r_2)`. It runs from 54.5% (r₂ = 0) to 60.0% (r₂ = 1).
+
+**Default r₂: anchored to the official 55%.** Solving the formula for a long-run rate of exactly
+55.000% gives **`r_2 = 0.0897`**, a featured rate at counter 2 of **w₂ = 54.49%**. This fits
+OneBST's per-counter estimates from before 5.5 (52–62% featured at counter 2). With r₂ = 0 the long
+run is 54.551%; with r₂ = 1 it is 60.006%.
+
+**Why Paimon.moe's aggregates can't calibrate it** (`research/paimon_calibration.py`). Paimon.moe's
+public per-banner counts give these observed 50/50 win rates:
+
+| Period | Observed 50/50 win rate | 50/50s |
+|---|---|---|
+| 4.1–4.8 (pre-Radiance, true rate exactly 50%) | 51.66% (site reads **+1.66 pp** high) | — |
+| 5.2–5.4 | 55.09% | 1.0 M |
+| 5.5–7.1 | 58.71% (each banner 58.1–59.5%) | 3.7 M |
+
+- **The post-5.5 numbers are biased upward by a filter, not by the game.** Mizuki joined the
+  standard 5★ pool in 5.5, so she can be the loss on any character event banner (HoYoverse 5.4
+  update notes). Paimon.moe's upload validator
+  ([`queue/wish.ts`](https://github.com/MadeBaruna/paimon-moe-api/blob/main/src/queue/wish.ts)) does
+  not list her as a standard 5★ and **rejects any banner upload containing her**. So uploads with a
+  Mizuki loss are silently dropped, along with everything else in them.
+- Evidence of the filter: guaranteed featured wins, which should roughly match losses, run at 0.97×
+  losses before 5.0, 1.00× in 5.2–5.4, and 1.05× after 5.5. Mizuki never appears as a standard 5★
+  in any post-5.5 banner.
+- The earlier claim that the rate jumped from an unannounced 5.5 change, and the 57.22% / 75.67%
+  calibration built on it, are **withdrawn**. Losses were dropped together with whole uploads, so no
+  simple rescaling repairs the data.
+- The 5.2–5.4 rate, corrected for the site bias, is 53.4–53.6%. That sits below even the r₂ = 0 long
+  run, consistent with player counters still settling from 1 after 5.0. It can't pin r₂ either.
+- Aggregate data also can't tell a counter-2 boost from a small counter-1 boost; the model keeps
+  the boost at counter 2.
+- r₂ only changes the probabilities in between, never the Impossible/Guaranteed thresholds, which
+  depend only on which outcomes are possible. The one exception is a user setting of exactly 100%,
+  which makes losing at counter 2 impossible.
+- `params.ts` records the default, its source and `MODEL_VERSION`. The script stays as a diagnostic
+  (it prints the guaranteed-to-loss ratio and checks for Mizuki) for when the validator is fixed. The
+  Methodology page shows this evidence.
+
+**User setting: "50/50 win chance at Radiance counter 2."** This one number can be changed in the
+UI. Everything else in the Radiance model stays fixed.
+- **Shown as** the featured chance at counter 2, w₂ = ½ + ½·r₂, from 50% to 100%. Default **54.49%**
+  (matches the official 55% long run).
+- **Live derived figure:** "→ long-run featured rate 55.00%", from the formula above. Reference marks:
+  54.49% (official 55%, the default) and 50% (no counter-2 boost). It shows that the value is not
+  officially published, and links to the evidence above and to OneBST's estimate range.
+- **Placement:** an "Advanced" disclosure next to the starting Radiance counter, with a "Reset to
+  default" link.
+- **Visibility:** when the value differs from the default, a "Custom Radiance: X% at counter 2" chip
+  appears above the results, so screenshots and shared links are unambiguous.
+- **Engine:** the value enters as `PlanInput.model.radianceCounter2Win` and is validated to
+  [0.5, 1]. Changing it recomputes everything (well under 100 ms) and also recomputes the "Unknown
+  counter" prior below.
+- **Persistence:** autosaved. It goes into share links **only when non-default**. A user who never
+  touched it follows future recalibrations; a custom value is kept as an explicit override.
+
+**Direct validation with per-player data.** Aggregate rates can't separate counter states.
+Measuring P(featured | counter) directly takes full post-5.0 character-banner histories:
+- Replay each player's counter from 1 at 5.0. Radiance at counter 0/1 is 0.018%, so a featured
+  50/50 there can be read as a plain win without real ambiguity.
+- Tally 50/50 outcomes by counter and by version.
+
+About 100 counter-2 50/50s narrow w₂ to roughly ±10 pp; about 1,800 pin it to ±2 pp. The same tally
+also checks "counter 3 never loses", the counter 0/1 rates, whether anything changed between
+versions, and the 4★ stabilization cap.
+
+| Source | Per-player sequences | Access | Notes |
+|---|---|---|---|
+| **Paimon.moe server** ([paimon-moe-api](https://github.com/MadeBaruna/paimon-moe-api)) | Yes. Every uploaded 5★ (time, name, pity, guarantee flag) is stored under a hashed UID shared across banners. | Not exposed; public endpoints are aggregates only. Someone else already opened an issue on paimon-moe-api asking for this data, still unanswered as of 2026-10. **We are waiting on it.** | Largest sample (~0.2–0.3 M uploaders per banner). Guarantee flags are computed client-side. Needs coverage from 5.0. **Since 5.5, uploads with a Mizuki loss were rejected and never stored**, so affected players' histories have gaps. Usable only after the validator is fixed and data re-uploaded, or by excluding post-5.5 histories. |
+| **非小酋 feixiaoqiu.com via OneBST** | Yes; the source of the Dec 2024 4M-pull analysis | Ask OneBST ([GitHub](https://github.com/OneBST), bilibili 一棵平衡树) for an updated per-counter table split at 5.5 | Most efficient: they already have the pipeline |
+| Snap.Hutao (胡桃工具箱) cloud backups | Yes (opt-in backups) | Ask the maintainers | Mostly CN-server players |
+| [OneBST/GI_gacha_dataset](https://github.com/OneBST/GI_gacha_dataset) | Yes | Public | Ends 2022 (pre-5.0); no use for Radiance |
+| Public UIGF exports on GitHub | Yes | Public (code search) | Only ~7 files found; too few |
+| This app, later | — | UIGF import in the counter helper, plus opt-in anonymous (version, counter, outcome) submissions | Needs a small backend; slow to accumulate |
+
+Analysis rules for any of these:
+- Include only histories covering 5.0 onward without gaps longer than the 6-month in-game window.
+- Drop each history's last 5★ / last 100 pulls (OneBST's practice) to avoid stopping-rule bias.
+- Report counts, not just rates, so the band can be re-derived.
+
+**Counter input.** Offer 0, 1, 2, 3 or **Unknown**. Unknown uses the chain's stationary distribution
+as a prior, computed from the current counter-2 setting. With the default:
+- not guaranteed: c = 0/1/2/3 with 36.66% / 36.66% / 18.33% / 8.34%
+- guaranteed (just lost): c = 1/2/3 with 40.73% / 40.73% / 18.54%
+
+A **counter helper** dialog lets the player enter their post-5.0 (from 2024-08-28) sequence of
+character-banner 5★ results (won / lost / guaranteed / Radiance) and derives the counter, starting at
+1. It warns about impossible sequences, such as a loss at counter 3. The UI blocks "guaranteed" with
+c = 0.
+
+### 1.3 Weapon Event banner: 75/25 and the Epitomized Path
+
+The state is **fp** (Fate Points, 0 or 1; the cap has been 1 since v5.0), **chart** (A or B), **g**
+(next 5★ guaranteed featured) and the copies still needed of A and of B.
+
+| State | Outcome |
+|---|---|
+| fp = 1 | the charted weapon (1) |
+| fp = 0, g = 1 | A (½), B (½) |
+| fp = 0, g = 0 | charted (37.5%), the other featured weapon (37.5%), standard (25%) |
+
+Getting the charted weapon resets fp to 0. Any other 5★ sets fp to 1. A standard 5★ sets g = 1, and
+any featured 5★ clears it. **Changing the chart resets fp to 0 and leaves g alone.**
+
+### 1.4 What carries over between objectives and banners
+
+| Carried | Character Event | Weapon Event |
+|---|---|---|
+| Pity | yes (both character event wishes share it) | yes |
+| Guarantee | yes | yes |
+| Radiance counter | yes | — |
+| Fate Points | — | **no, reset when the banner ends** |
+
+When a 5★ objective completes, its final pull was a 5★, so pity is 0 and g = 0. A character
+objective can therefore end with only **c** varying (4 values). A weapon objective always ends in one
+fixed state: pity 0, g = 0, fp = 0, because no sensible policy charts a weapon that is already
+complete. With Starglitter off this keeps the carried state tiny (§2.5).
+
+With Starglitter on, some extra state also carries over:
+- ownership of standard 5★ characters
+- expected 4★ ownership (for the averages)
+- 4★ pity, 4★ guarantee and 4★ ownership (for the worst-case walk)
+- the funding "headroom" (§2.6)
+
+§2.5 and §2.7 cover how each is carried.
+
+The player's starting state applies to the **first** objective on each banner:
+- Character: pity, guarantee, Radiance counter (or Unknown).
+- Weapon: pity, guarantee.
+- Fate Points and chart are set on the **first weapon objective's card** ("This is the current
+  banner: Fate Points 0/1, charted to A/B"), because they belong to that specific banner.
+
+### 1.5 Starglitter (Masterless Starglitter, Fandom table)
+
+| Item | Starglitter |
+|---|---|
+| 5★ character, new | 0 |
+| 5★ character, copy that adds C1–C6 | 10 |
+| 5★ character, copy beyond C6 | 25 |
+| 4★ character, new / copy that adds C1–C6 / copy beyond C6 | 0 / 2 / 5 |
+| 5★ weapon / 4★ weapon | 10 / 2 (always) |
+
+The Starglitter shop sells Intertwined Fate at **5 Starglitter each with no monthly limit**. The
+monthly limit of 5 applies to the Stardust shop, which is out of scope.
+
+**Slider *t* ∈ [0, 1]** ("Owns nothing" ↔ "Everything at C6"). The two ends are **account states at
+the start of the plan**. Copies pulled during the plan count toward ownership; this is the
+**pigeonhole principle**.
+- **t = 0, owns nothing.** A non-target character's first copy gives 0. Copies 2–7 give 2 (4★) or
+  10 (5★). Copies 8+ give 5 or 25. Only 48 4★ characters exist (3 featured per banner + 45
+  off-banner) and **8 standard 5★ characters** (Diluc, Jean, Keqing, Mona, Qiqi, Tighnari, Dehya,
+  and Mizuki since 5.5). So "every character is new" cannot last. In a long run, the featured 4★
+  trio reaches C6 quickly and then pays 5 per copy.
+- **t = 1, everything maxed.** Every 4★ character gives 5, every standard 5★ gives 25.
+- **In between:** each non-target character drop is worth `(1 − t)·v₀ + t·v₁`. Here v₀ is the
+  owns-nothing value given the plan's own drop history so far, and v₁ the maxed value.
+
+The pool sizes (48, 8) are versioned constants in `params.ts`, updated when the standard pool
+changes.
+
+Known values stay exact:
+- **target character copies:** from the current constellation (0 for the first copy, 10 for each
+  copy that adds C1–C6)
+- **every 5★ weapon:** 10
+- **4★ weapons:** 2
+
+**4★ mechanics** (community model, matches Paimon.moe):
+- 4★ rate per pull:
+  - character banner: 5.1%, 56.1% on the 9th pull since the last 4★, certain on the 10th
+  - weapon banner: 6.0%, 66% on the 8th, certain on the **9th**
+  - a 5★ takes priority and pushes a due 4★ to the next pull
+- Featured 4★ 50/50 with guarantee: 50% on the character banner (featured = characters), 75% on the
+  weapon banner (featured = weapons).
+- When a 4★ is *not* featured, a "stabilization" rule (平稳机制) weights character vs weapon by how
+  long since each type last dropped. Since featured 4★s are characters on character banners and
+  weapons on weapon banners, off-banner 4★s skew heavily the other way.
+
+**Measured 4★ mix** (Paimon.moe, last 12 banners of each type, very stable from banner to banner):
+
+| Banner | 4★ per pull | Featured | Off-banner characters | Off-banner weapons |
+|---|---|---|---|---|
+| Character | 13.06% | 66.5% (characters) | 5.1% | 28.4% |
+| Weapon | 14.84% | 79.9% (weapons) | 18.4% | 1.7% |
+
+**Average 4★ refund** (feeds the probability curves). Because of pigeonhole, at t < 1 this is
+**not a constant rate per pull**. The refund grows as the plan's own pulls turn new characters into
+duplicates.
+- Each objective gets a precomputed **expected cumulative 4★ Starglitter table `E(L)`** for its
+  first L pulls. It is built from:
+  - the measured mix (66.5% featured, 5.1% off-banner characters, 28.4% off-banner weapons on
+    character banners; 79.9% / 18.4% / 1.7% on weapon banners)
+  - the 4★ pity process
+  - the expected copy counts of the objective's featured trio (a fresh trio per character
+    objective, since future banners' 4★s are unknown)
+  - the off-banner pool, whose expected ownership carries over between objectives
+- At t = 1 the refund is constant: 0.542 SG/pull (character banner), 0.379 (weapon banner).
+- `research/pigeonhole_starglitter.py` shows the effect at t = 0 on a character banner (cumulative
+  4★ Starglitter):
+
+| Pulls | Old constant-rate model | With pigeonhole: average | With pigeonhole: worst case |
+|---|---|---|---|
+| 90 | 7 | 16 | 2 |
+| 180 | 13 | 40 | 12 |
+| 360 | 27 | 114 | 30 |
+| 720 | 53 | 296 | 111 |
+| 1260 | 94 | 572 | 282 |
+
+**Worst-case 4★ Starglitter** (feeds "Guaranteed", §2.7). It is a small adversarial DP over the
+**whole plan**, not per objective and not a per-pull rate:
+- **Fewest 4★s:** one at each hard-pity point (every 10th pull on the character banner, every 9th
+  on the weapon banner, shifted by 5★ collisions).
+- **Carried state:** the unknown starting 4★ pity and 4★ guarantee on each banner are taken at their
+  worst once, at plan start. After that, 4★ pity, guarantee and ownership **carry across objectives**.
+  For example, a 4★ delayed by a 5★ at pull 90 must land on pull 91, even if pull 91 belongs to the
+  next objective.
+- **Cheapest types,** chosen adversarially subject to:
+  - the 4★ guarantee chain (a lost 4★ 50/50 forces the next 4★ to be featured)
+  - pigeonhole limits: each character is new only once; copies 2–7 and 8+ pay more; 48 4★
+    characters in all, 3 featured per objective
+- At t = 0 on a character banner, the worst pattern alternates "off-banner new character (0)" with
+  "guaranteed featured" until new characters run out. Featured copies cost 0, then 2, then 5 as the
+  trio fills.
+- The stabilization rule (§1.5 4★ mechanics) is **ignored** in the worst case. Ignoring a
+  constraint can only make the worst case worse, so the result is a **conservative bound**: "100%"
+  is never shown early, but may appear a little later than the true onset of certainty. If
+  per-player data confirms its hard cap (forced weapon after ~20 pulls without one), it can be added
+  to tighten the threshold.
+- Standard 5★ characters follow the same rule: at t = 0 the worst case gives 0 for the first 8
+  losses of the plan (one per standard character), then 10 for copies 2–7 of each, then 25.
+
+The UI shows the expected refund over the plan (and the t = 1 rate) under the slider.
+
+### 1.6 Turning currency into pulls
+
+`pulls = IF + floor((Primogems + Genesis Crystals) / 160) + floor(Starglitter / 5)`.
+
+- Genesis Crystals convert 1:1 to Primogems before dividing.
+- Each source has an include toggle, so a player can see results with or without Genesis Crystals.
+- The breakdown shows leftovers, e.g. "95 Primogems left (65 short of the next pull)".
+- Direct mode is one "Total pulls" number.
+- With Starglitter feedback on, the starting Starglitter remainder (`SG mod 5`) is added to the
+  refund pool, so 3 leftover Starglitter plus 2 earned make a pull.
+
+---
+
+## 2. Probability engine (`src/lib/engine/`, pure TypeScript, no Svelte imports)
+
+### 2.1 Core idea: split timing from outcomes
+
+On a given banner, the pulls between 5★s are independent and identically distributed (the first one
+is shifted by the starting pity). They do not depend on which 5★ drops. What each 5★ is depends only
+on the small outcome state (g, c, fp, chart, copies). So for a milestone *m*:
+
+```
+P(m reached by N pulls) = Σ_n P(N_m = n) · P(T_n ≤ N)
+```
+
+`N_m` is the number of 5★s needed, from a tiny Markov chain stepped once per 5★. `T_n` is the pull
+count of the n-th 5★, the n-fold convolution of `f_b`. This is far cheaper than a pull-by-pull DP over
+(pity × state × copies): one char state is 90 × 2 × 4 × 8 values, and pull-by-pull runs over
+thousands of pulls.
+
+### 2.2 Outcome chains (once per 5★)
+
+- **Character objective** `copiesNeeded = target − current` (C-levels mapped to copies: not owned = 0,
+  C0 = 1 … C6 = 7). State (g, c, k). Absorbs when k = copiesNeeded. Records `P_m(n | s)`, the
+  probability that milestone *m* (the k-th copy) is first reached at 5★ number n. Also records the
+  joint `P_end(n, c' | s)` for chaining.
+- **Weapon objective** with primary A (targets R1–R5 from the current refinement) and optional
+  secondary B. State (a, b, fp, chart, g) under the chosen policy (§2.4). Milestones are "A
+  +k-th copy" and "B +k-th copy", plus "objective complete" when B is present. Within a two-weapon
+  objective, milestones can finish in any order.
+  - **One exception to "timing is independent of outcomes":** under a switch-timing strategy
+    (§2.4), the first 5★'s outcome depends on whether it arrives before or after the switch pity.
+  - That first interval is therefore split into two parts, "arrives before pity k" and "arrives at
+    pity k or later". Each part has its own outcome distribution, and every later interval is
+    ordinary.
+- With Starglitter on, the character chain **branches on ownership** of standard 5★ characters.
+  - State: a **copy-count histogram**, i.e. how many of the 8 standard characters are at 0, 1, …, 7,
+    or 8+ copies.
+  - A loss lands on a character uniformly at random, so it is new with probability (#at 0)/8 and
+    pays v₀ = 0. It is a C1–C6 duplicate with probability (#at 1–7)/8, paying v₀ = 10, and beyond C6
+    otherwise, paying v₀ = 25.
+  - Each branch pays `(1 − t)·v₀ + 25t` **exactly**. No expected value is credited.
+  - The histogram is carried between objectives (§2.5). Plans have few losses (under ~20), so it
+    takes few values.
+- The 5★ Starglitter so far is then a function of the state (target copies, histogram, weapons
+  pulled), so it needs no separate dimension.
+
+### 2.3 Per-objective pull distributions (Horner evaluation)
+
+For start state *s* (pity *p* plus outcome state), the pull pmf of milestone *m* is
+`L_m|s = f^(p) ∗ Σ_n P_m(n|s) · f^{∗(n−1)}`. It is computed with Horner's rule, so no convolution
+powers are stored:
+
+```
+acc ← P_m(n_max|s) · A
+for n = n_max−1 … 1:  acc ← f ∗ acc + P_m(n|s) · A        (A = incoming offset ∗ f^(p))
+```
+
+Each step convolves with a 77- or 90-tap kernel. **No truncation**: arrays are sized to the exact
+maximum support, so tails are never dropped.
+
+_Implemented_ (`plan/compose.ts`) in the equivalent forward form: `B_1 = A ∗ first`,
+`B_n = B_{n−1} ∗ f`, and every milestone and end state accumulates `Σ_n P(n)·B_n` from the same
+sequence. It is the same sums of non-negative products with no stored powers, but one pass serves all
+milestones of an objective instead of one Horner pass each.
+
+### 2.4 Optimal Fate Point strategy
+
+A single-weapon objective is trivial: always chart the target. With **both weapons wanted** the
+prototypes (`research/` scripts) found:
+
+1. **Giving up a Fate Point can be correct.** Example: need A ×1 and B ×1, holding a Fate Point
+   toward A. Keeping it needs 2.625 5★s on average; giving it up needs 2.5625. A "never abandon a
+   Fate Point" policy is up to **4.7 percentage points** worse.
+2. **The best move depends on the pulls left, and on timing.** The game lets you change the course,
+   or cancel and re-chart it, **before any pull**, not only right after a 5★. The reference is
+   therefore the true per-budget optimum: a DP over (state × pity × remaining pulls) with a decision
+   before every pull (`research/fate_point_switch_timing.py`).
+   - Why it trades off: keeping the Fate Point makes the next 5★ a sure copy of A, but nothing more.
+     Giving it up adds upside. The other featured weapon (37.5%) is also wanted, and it creates a
+     fresh Fate Point toward the other one. This raises P(done within two 5★s) from 37.5% to 51.6%.
+     The cost is a 7.8% chance (with min-E afterwards) of needing a fourth 5★, where keeping
+     guarantees completion within three.
+   - A tight budget only "sees" the quick-finish chance; an ample one only "sees" the tail.
+   - Why timing matters: the remaining budget shrinks with every pull that isn't a 5★. So the
+     optimal rule is **"keep the Fate Point while enough pulls remain, then give it up"**. In the
+     A×1 + B×1 example the threshold is about **131 pulls remaining**, i.e. switch if there is no 5★
+     by pity (budget − 131).
+   - With one target weapon, the other featured weapon is worthless, so abandoning a Fate Point can
+     only hurt.
+3. **A single switch point captures this.** The candidate family: hold the current chart; if there
+   is no 5★ by pity k, switch (give up the Fate Point and re-chart, or chart the other weapon when
+   there is no Fate Point); use min-E after the first 5★. Choosing k for the budget:
+
+| Strategy | Largest gap to the per-pull optimum (tested grid: a ≤ 2, b ≤ 3, every fp/chart/g start, pity 0) |
+|---|---|
+| Best switch point k for the budget, then min-E | **≤ 0.52 pp**; exact in the A×1 + B×1 Fate Point case |
+| First move only (switch now or never), then min-E | ≤ 1.29 pp |
+
+Example: A×1 + B×1, Fate Point toward A, weapon pity 0. Every "best" value below equals the
+per-pull optimum.
+
+| Budget | Best strategy | P(both) | Keeping throughout |
+|---|---|---|---|
+| 137 | give up the Fate Point if no 5★ by pity 6 | 60.71% | 51.92% |
+| 160 | … by pity 29 | 72.93% | 67.65% |
+| 193 | … by pity 62 | 84.82% | 83.24% (giving up now: 83.53%) |
+| 206 | keep (switch point past 76) | 99.55% | 99.55% |
+
+**v1: the player chooses the switch timing when it matters.**
+- Solve min-E by value iteration (≤ 288 states, a few ms).
+- **Candidates** for the objective's start state:
+  - hold the current chart and Fate Point
+  - give up the Fate Point and chart A or B, or chart the other weapon when there is no Fate Point,
+    at switch pity k, from the start pity ("now") to 76
+  - "never" = keep throughout
+  
+  Each candidate is a fixed kernel: the first interval is split at pity k (§2.2), then min-E. The
+  weapon to chart after switching is picked automatically (the better one at the player's budget)
+  and shown.
+- **Recommendation:** for every candidate, compute P(objective complete at the player's budget)
+  from the composed result, earlier objectives included. There is no median-pulls proxy. It is
+  cheap: build the offset-convolved CDF of each post-first-5★ branch once; then every switch point
+  costs O(77) via prefix sums over the first interval. The best becomes the default ("recommended
+  for your budget"). Ties prefer "never", then later switch points.
+- **When to show the control:** if candidates cross, i.e. one is better at some budgets and
+  another at others, by at least 0.1 pp on each side. Otherwise the dominant one is used and the
+  card says so.
+- **The control:**
+  - Labelled "Give up the Fate Point toward A: Never · Now · If no 5★ by pity [k]". On a new banner
+    it reads "Chart B, switch to A: Never · Now · If no 5★ by pity [k]".
+  - The recommended k is preselected and its effect shown. For example: "84.82% at your 193 pulls
+    (keeping: 83.24%; giving up now: 83.53%)".
+  - It also shows the rule of thumb, e.g. "keep it while at least ~131 pulls remain".
+- **Default and stickiness:** the recommendation follows the committed budget (typing, or
+  releasing the budget line, not during a drag) until the player picks explicitly. A "use
+  recommendation" link restores it.
+- **Consistency:** curves, Impossible/Guaranteed flags and the budget panel always reflect the
+  selected strategy (one fixed k). The budget panel shows the completion chance at the player's
+  budget for Never, Now and the recommended timing.
+- **After the first 5★:** min-E, stated in words ("chart the weapon you need more copies of…").
+  Its remaining gap to the true optimum is within the 0.52 pp bound above.
+
+**v1.x (optional):** the full per-pull optimal policy for later decisions too. It depends on the
+budget, so it needs backward evaluation over (state × pity × remaining budget). It gains at most
+0.52 pp on the tested grid and needs a cost-grid DP in Starglitter mode.
+
+### 2.5 Sequential composition across objectives
+
+Objectives run in plan order from one shared budget. Pulling on an objective stops the moment it
+completes, and the next objective starts on the very next pull. That is the single-pull assumption:
+no 10-pull overshoot. Keep an **offset distribution**
+`O_i(t, κ)`: the probability that objective *i* starts after *t* pulls with carried state κ.
+- **Carried state** is the character state (pity, g, c) and the weapon state (pity, g). After the
+  first objective on a banner only *c* varies, so with Starglitter off |κ| ≤ 4.
+- **With Starglitter on,** κ also holds the standard-5★ copy histogram and the funding headroom h
+  (§2.6). Both take few values in realistic plans.
+- The benchmark plans in §2.9 include long Starglitter plans, to keep this growth honest.
+
+```
+milestone m of objective i:   R_m = Σ_κ O_i(·, κ) ∗ L_m|κ        → prefix sums = P,  suffix sums = Q
+next offset:                  O_{i+1}(·, κ') = Σ_κ O_i(·, κ) ∗ L_end,κ'|κ
+```
+
+The Horner pass in §2.3 takes `O_i ∗ f^(p)` directly as its `A`, so each milestone costs about
+`n_max × len × 90` multiply-adds. A typical plan is a few million operations, well under 100 ms.
+
+**Cache** kernels per (objective spec, start state), so editing objective 3 does not recompute
+objectives 1–2.
+
+**Two-weapon objectives with switch timing.** Each candidate strategy (switch pity k, §2.4) is a
+fixed kernel, so the composer simply uses the selected one; nothing depends on the remaining budget.
+The Never / Now / recommended figures at the player's budget come from the cheap single-budget
+evaluation in §2.4, not from extra full compositions.
+
+**Interface boundary for 4★ later:** the composer only needs, per objective, a function
+`(carried state) → { milestone pmfs, joint end-state pmf }` over pulls. A future 4★ objective can
+implement it with a pull-by-pull DP over joint (5★ pity, 4★ pity, 4★ guarantee). Two things must be
+in the contract from day one:
+- **Non-zero 5★ pity in κ.** A 4★ objective doesn't end on a 5★.
+- **Infinite support.** A *specific* featured 4★ can be dodged forever, because the 4★ guarantee
+  only promises *one of* the three. So its completion has no finite maximum and is never
+  guaranteed. Kernels therefore return pmfs up to an evaluation horizon plus an exactly tracked
+  **residual tail mass** (folded into q), and a `guaranteedFrom` that may be ∞.
+
+v1's 5★ kernels have finite support and zero residual, so they are the trivial case of this
+contract. "No truncation" (§2.3) then means: no *silent* truncation.
+
+### 2.6 Starglitter mode (cost domain)
+
+Work in Starglitter units, as integer micro-Starglitter (1e-4 SG), so thresholds are exact:
+- **Pull cost:** the first L pulls of an objective cost `5L − E_t(L)`. Here
+  `E_t(L) = (1 − t)·E₀(L) + t·E₁(L)` is the expected cumulative 4★ refund table (§1.5,
+  pigeonhole-aware), a deterministic table.
+- **5★ refunds** are known exactly per chain branch (§2.2). **A 5★'s own Starglitter never pays for
+  that 5★.** It arrives after the pull, so it can only fund later pulls: later milestones and later
+  objectives.
+- **Budget:** `W = 5·(fates from enabled sources) + leftover starting Starglitter`.
+
+**Funding requirement, not final net cost.** Starglitter can only be spent after it arrives. So a
+milestone is affordable iff the budget covers what is needed at *every* pull, not just the net cost
+at the end.
+- **Checkpoints:** between 5★s the requirement only rises (each pull costs 5 and refunds less than 5
+  in expectation), so only the 5★ pulls need checking.
+- **Requirement at each 5★:** `D_i = 5·j_i − E(j_i − 1) − G_{i−1}` is the Starglitter needed to make
+  the i-th 5★ pull, where `G_{i−1}` is the 5★ refunds received before it. Milestone n needs
+  `R_n = max_{i ≤ n} D_i`.
+- **Headroom recursion:** let h be refund Starglitter received but not yet absorbed by later pulls.
+  Then `R_n = D_n + max(h_{n−1} − Δf_n, 0)` and `h_i = max(h_{i−1} − Δf_i, 0) + s_i`. Here Δf_i is the
+  cost of the pulls between consecutive 5★s, and s_i is the i-th 5★'s refund. The correction is
+  non-zero only when a 5★ comes within a few pulls of a refund (h is at most ~50 SG, so within about
+  12 pulls).
+- **Implementation:**
+  - The chain carries h in whole Starglitter, which takes a handful of values.
+  - Each interval pmf is split into **short** (≤ X_s pulls, enumerated exactly, where h can
+    survive) and **long** (h fully absorbed and reset to the next refund). The long part uses the
+    ordinary convolution.
+  - h is rounded **up** and Δf rounded **down** (using the plan's highest per-pull 4★ refund), so the
+    requirement is never understated.
+- **Pinned test (the review's example):** character pity 73, guaranteed, C0 → C1, t = 0, 1 fate,
+  no leftover Starglitter. The copy's 10 Starglitter arrives only after the pull, so exactly one
+  pull is affordable and P = **6.6%**. Counting the finishing reward would wrongly give 33.6%.
+
+Within an objective, the cost pmf is binned exactly against the budget thresholds. Offsets carried
+across objectives are distributions over the requirement R, with h in κ. They are re-binned to whole
+fates at each objective boundary (error ≤ ½ fate per boundary).
+
+**Documented approximations** (Starglitter mode only):
+- 4★ Starglitter is a deterministic expected value (pigeonhole-aware), credited pull by pull. Real
+  4★ refunds arrive in lumps of 2–5 at random times, which can shift affordability by about one
+  pull.
+- Off-banner 4★ ownership is carried between objectives as an expectation.
+- Offsets are rounded to whole fates at objective boundaries.
+
+The Monte Carlo reference simulator (§6) models funding exactly: real 4★ drops, real refunds, and
+fates spent only once available. It measures the total error. Target: < 0.2 pp everywhere.
+
+### 2.7 Exact support analysis (Impossible / Guaranteed)
+
+Computed separately with exact integer arithmetic, over the **whole plan** (because the Radiance
+counter carries over):
+
+- **Impossible below** `Nmin(m)`: the minimum over positive-probability outcome paths, with every
+  interval at 1 pull.
+- **Guaranteed from** `Nmax(m)`: the maximum over positive-probability paths, with every interval at
+  its maximum.
+  - **First interval:** the largest x with `f^(p)(x) > 0`, taken from the same normalized kernel the
+    probabilities use. This is 90 − p on the character banner and 77 − p on the weapon banner,
+    except that weapon pity ≥ 76 gives exactly 1, so input pity 77–79 can't produce a zero or
+    negative length.
+  - **Later intervals:** 90 or 77.
+
+Pulls rise monotonically with each interval, so these extremes are exact. The min/max DP runs over
+the outcome chain plus objective index. "Unknown" counters take the min and max over all c with
+positive prior.
+
+Weapon objectives use the modeled strategy: the selected switch timing (§2.4), then min-E.
+- With a switch pity k, the first interval has two segments with different outcome sets: arrival
+  before k under the held chart, and arrival at k or later after the switch.
+- Pulls are monotone within each segment, so the extremes are checked at each segment's ends.
+- Each candidate kernel gets its own exact thresholds, so the flags always match the strategy the
+  curves show. They also feed the "guaranteed by" figure in the control's labels.
+
+In Starglitter mode the same DP runs in cost units and tracks the funding headroom (§2.6):
+- **Impossible** = impossible even if every pull is a 5★ with the best outcomes. This is **exact**.
+  Pulls that are not 5★ never lower the cost, since each refunds at most 5 Starglitter.
+- **Guaranteed** = guaranteed under the **worst-case Starglitter** the mechanics allow. This is a
+  **conservative bound**: never early, possibly a little late. It takes:
+  - every 5★ interval at its maximum
+  - the worst 5★ outcome path, with that path's exact 5★ Starglitter (pigeonhole: at t = 0 the
+    first 8 standard 5★ losses can all be new)
+  - the fewest, cheapest 4★s from the whole-plan adversarial DP (§1.5), with 4★ pity, 4★ guarantee
+    and ownership carried across objectives
+  - Starglitter arriving as late as that path makes it arrive
+
+  Each piece is monotone in the right direction: a longer interval adds 5 Starglitter of cost per
+  pull and at most one 4★ refund per 9–10 pulls. The 4★ choices are a separate min-cost problem on
+  the forced 4★ schedule.
+  
+  The bound is conservative only because the worst case ignores the 4★ stabilization rule (§1.5).
+  Adding that rule would make it exact.
+- In both cases, item Starglitter values come from the slider, taken as given. Only luck (which items
+  drop, when, and how many 4★s) is pushed to its extremes.
+
+The curve can therefore read ">99.99%" at budgets where it is "guaranteed with average Starglitter".
+The tooltip says so and gives both budgets.
+
+### 2.8 Numerical precision
+
+- Every operation is a sum of non-negative products. There are no subtractions, no FFT (FFT error is
+  absolute, about 1e-16 of the peak, which would wipe out 1e-18 tails) and no truncation. Each pmf
+  entry keeps relative error ~n·ε.
+- For each milestone, the worker returns `cdf[N]` (prefix sums) **and** `sf[N]` (suffix sums). P is
+  read from `cdf` and 1 − P from `sf`. Each is accurate when small: P(C6 within 7 pulls) ≈ 2e-18,
+  and the chance that one 5★ takes the full 90 pulls is 7.2e-8.
+- `Prob = { p, q, exact: 'zero' | 'one' | null }`, where exact comes from §2.7 and overrides
+  floating point.
+- Underflow: plans long enough to drop below 1e-308 still have the support flag, so the UI shows
+  "< 10⁻³⁰⁰" instead of 0. Optionally, rescale pmfs per objective with a stored log₂ exponent later.
+- Derived statistics:
+  - quantiles: the smallest N with `cdf ≥ x` for x ≤ ½, otherwise the smallest N with
+    `sf ≤ 1 − x`
+  - mean: Σ N·pmf
+  - "ends exactly at milestone k" = `P_k − P_{k+1}`, computed as `q_{k+1} − q_k` when both are near
+    1, clamped at 0, with exact zeros from the support flags
+
+### 2.9 Worker and performance
+
+- `engine.worker.ts` takes a normalized `PlanInput` and returns a `PlanResult`, with typed arrays
+  transferred rather than copied.
+- The client wrapper debounces input by ~120 ms, tags each request with a generation number, and
+  keeps only the latest response.
+- Curves cover the whole budget range, so **dragging the budget never recomputes** the curves.
+  Committing a new budget may re-pick the recommended switch timing (§2.4); that costs one
+  composition.
+- Targets: typical plan (≤ 4 objectives, ≤ 20 milestones) < 50 ms; extreme plan (C6 + R5 + C6 + R5,
+  two-weapon R5/R5, Starglitter on) < 500 ms.
+- **Starglitter mode is the risk.** The standard-5★ ownership histogram and the funding headroom
+  multiply the chain's states (§2.2, §2.6). Benchmark it at the start of phase 5, before building on
+  it. If it misses the target, fall back to merging histogram states that pay identically for the
+  rest of the plan. Under ~20 losses, nothing reaches copies beyond C6, so those levels can be
+  collapsed.
+
+---
+
+## 3. Probability display rules (`format.ts`)
+
+| Case | Display | Tooltip / detail |
+|---|---|---|
+| exact = zero | **0%** + "Impossible" badge | "Possible from N pulls" |
+| exact = one | **100%** + "Guaranteed" badge | "Guaranteed from N pulls" |
+| p would round to 0 at the chosen precision | **< 0.01%** | "≈ 3.2 × 10⁻¹⁸ % (about 1 in 3.1 × 10¹⁹)" |
+| q would round to 0 | **> 99.99%** | "Fails about 1 in 2.4 × 10⁹" (from q) |
+| p ≥ ½ otherwise | 100 − q, rounded | computed from q, never from p |
+| underflow (p = 0 but possible) | **> 0%** | "below 10⁻³⁰⁰" |
+
+- Display precision is a setting: 0, 1 or 2 decimals, or "full" with significant figures. In full
+  mode near 1 it shows "99.999 999 82%" built from q.
+- Unit tests check that "0%" and "100%" appear **only** for exact results, including at rounding
+  boundaries (p = 0.99995, p = 0.004999…).
+
+---
+
+## 4. UI / UX
+
+### 4.1 Layout
+
+- Desktop: two columns.
+  - Left (inputs): **Starting state**, **Objectives**, **Budget**.
+  - Right (results): budget summary, then charts.
+- Phone width: stacked, with a sticky budget bar (pulls, slider, Starglitter on/off) so results stay
+  one tap away. 16 px side gutters, no horizontal scroll (charts resize to their container).
+- Dark and light themes from Tailwind v4 `@theme` tokens. A restrained palette with a gold accent.
+  **No official game art or logos.**
+
+### 4.2 Inputs
+
+- **Starting state.**
+  - Character Event: pity (number + stepper), guaranteed (toggle), Radiance counter (0–3 / Unknown)
+    with the "Find my counter" helper.
+  - Weapon Event: pity, guaranteed.
+- **Objectives**: an ordered list of cards. Reorder by drag handle, with ↑/↓ buttons for keyboard and
+  touch.
+  - *Character card*: name (free text), current (Not owned, C0…C6), target (C0…C6, must be above
+    current).
+  - *Weapon card*: primary weapon (name as free text, current None/R1–R5, target R1–R5). "+ Also want the other
+    featured weapon" adds secondary fields. On the first weapon card: "This is the current banner"
+    with Fate Points 0/1 and which weapon is charted.
+  - Each card lists its milestones as chips in the objective's color, and shows the modeled strategy
+    for two-weapon objectives.
+  - When a two-weapon objective has a switch-timing tradeoff (§2.4), the card shows the **"Give up
+    the Fate Point toward A"** control: Never · Now · If no 5★ by pity [k]. A new banner shows
+    "Chart B, switch to A" instead. The control includes:
+    - the recommended k preselected with a "recommended for your budget" badge
+    - the completion chance at the budget for Never, Now and the recommendation
+    - the rule of thumb ("keep it while at least ~131 pulls remain")
+    - a "use recommendation" link
+  - Each weapon card is one banner run, so Fate Points reset between weapon cards. If two consecutive
+    weapon cards share weapons, show a hint: "Both from the same banner? Add the second weapon to
+    this card."
+- **Budget.** Tabs "Total pulls" | "From currency".
+  - Currency: Intertwined Fates, Primogems, Genesis Crystals, Starglitter, each with an include
+    toggle and a live breakdown.
+  - "Count Starglitter from these pulls": a toggle plus the *t* slider (labeled ends, live refund %
+    per banner, an "i" explaining the model).
+- A display-precision setting (0/1/2 decimals or full).
+- **Advanced → "50/50 win chance at Radiance counter 2"** (§1.2): default 54.49%, with a live
+  long-run rate, reference marks and a reset link. The rest of the Radiance model is fixed; the
+  Methodology page explains it.
+
+### 4.3 Visualizations
+
+1. **Milestone curves** (main chart):
+   - one cumulative curve per milestone, x = pulls (or budget in fates in Starglitter mode),
+     y = P(reached)
+   - hover or touch crosshair with a tooltip listing every milestone at that N, using the display
+     rules
+   - **draggable budget line** that updates everything below
+   - **linear axes only**; no logit or other distorted scale. Tooltips and labels use the §3
+     display rules, so a point at "> 99.99%" never reads as 100%.
+   - a marker where each curve becomes *Guaranteed* (and *Impossible* for its start)
+   - **Cumulative | Per-pull** toggle (the pmf view shows the soft-pity spikes)
+   - x-axis brush or zoom; the default range runs to about the 99.9th percentile of the last
+     milestone or 1.25× the budget, and you can expand to the full guarantee range
+2. **At your budget** panel:
+   - big-number probability per milestone, with Guaranteed / Impossible badges
+   - for objectives with switch timing: the chance at your budget for Never, Now and the
+     recommended timing
+   - **"Where you'll end up"**: a stacked bar of the distribution over the furthest milestone
+     reached. Two-weapon objectives show their completion step, and their A/B copy odds appear in a
+     small sub-table.
+3. **Pulls needed** chart: per milestone, a horizontal range from "possible" to "guaranteed", with a
+   25–75% box, 5–95% whiskers, a median dot, a mean tick and a confidence picker (50/80/90/95/99%)
+   that lists the pulls needed.
+4. **Results table**: the accessible version of all of the above, sortable, with copy-as-text.
+
+Colors: one hue family per objective, lightness stepping by milestone. Pass a color-blind palette
+check, and give every series a direct label, not only the legend.
+
+### 4.4 Persistence and sharing
+
+- Autosave inputs to `localStorage` (wrapped in try/catch, versioned schema, safe migration).
+- "Copy share link" encodes the plan in the URL hash (compact JSON → base64url). The app never needs
+  a server.
+- The counter-2 setting is saved like other inputs, but goes into share links only when it differs
+  from the default (§1.2).
+
+---
+
+## 5. Project structure
+
+```
+genshin-gacha-calc/
+├─ PLAN.md
+├─ research/                    # Python prototypes + paimon_calibration.py (re-run each game version)
+├─ src/
+│  ├─ lib/
+│  │  ├─ engine/                # pure TS: runs in worker, Node tests, and (optionally) main thread
+│  │  │  ├─ model/params.ts     # MODEL_VERSION, pity curves, CR params + calibration, SG table, 4★ rates
+│  │  │  ├─ model/pity.ts       # rate curves → f_b, S_b, first-interval pmfs
+│  │  │  ├─ model/character.ts  # character outcome chain
+│  │  │  ├─ model/weapon.ts     # weapon chain + value-iteration policy solver + policy explainer
+│  │  │  ├─ model/starglitter.ts
+│  │  │  ├─ dist/pmf.ts         # Float64Array ops: convolve (direct), horner, prefix/suffix sums, quantiles
+│  │  │  ├─ dist/prob.ts        # Prob type and helpers
+│  │  │  ├─ plan/types.ts       # PlanInput, Objective (discriminated union), Milestone, PlanResult
+│  │  │  ├─ plan/normalize.ts   # validation → canonical input (+ user-facing issues)
+│  │  │  ├─ plan/kernels.ts     # ObjectiveKernel interface + 5★ implementations (+ cache)
+│  │  │  ├─ plan/compose.ts     # offsets, carried state, milestone curves
+│  │  │  ├─ plan/support.ts     # exact Nmin/Nmax (pulls and Starglitter-cost variants)
+│  │  │  ├─ plan/compute.ts     # computePlan(input) → PlanResult
+│  │  │  ├─ testing/            # test oracles: pull-by-pull brute force, BigInt rational chain, path enumeration
+│  │  │  ├─ index.ts            # public engine API
+│  │  │  ├─ currency.ts
+│  │  │  └─ format.ts
+│  │  ├─ sim/reference.ts       # pull-by-pull Monte Carlo of the real mechanics (tests only)
+│  │  ├─ worker/engine.worker.ts, worker/client.ts
+│  │  ├─ state/plan.svelte.ts   # $state store, persistence, URL encode/decode
+│  │  └─ components/
+│  │     ├─ inputs/  StartState, ObjectiveList, CharacterCard, WeaponCard, BudgetPanel, StarglitterControl, CounterHelper
+│  │     ├─ charts/  MilestoneCurves, PullsNeeded, OutcomeBar, axes/
+│  │     └─ results/ BudgetSummary, ResultsTable, ProbText
+│  └─ routes/ layout.css (@import "tailwindcss"; theme tokens), +layout.svelte, +layout.ts (prerender), +page.svelte, methodology/+page.svelte
+└─ (Playwright specs live next to routes as *.e2e.ts; Vitest specs next to sources as *.test.ts)
+```
+
+Setup:
+- `npx sv create` (minimal, TypeScript), then `npx sv add tailwindcss vitest playwright eslint
+  prettier` and `adapter-static`. Pin the versions the CLI resolves.
+- Worker: `new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' })`.
+- Charts: `d3-scale`, `d3-shape`, `d3-array` only.
+
+---
+
+## 6. Testing and validation
+
+1. **Model sanity** (Vitest):
+   - each `f_b` sums to 1
+   - consolidated 5★ rates 1.6052% / 1.8779%
+   - weapon rate reaches 100% at pull 77
+   - the Radiance chain's long-run rate is 55.000% with the default (w₂ = 54.49%), 54.551% with
+     `r_2 = 0` (r₀ = r₁ = 0.018% retained) and 60.006% with `r_2 = 1`
+   - counter-2 setting:
+     - the displayed long-run rate matches the formula across [50%, 100%]
+     - the "Unknown" prior updates with it
+     - C0 from pity 0, not guaranteed, counter 2 is guaranteed at 180 by default and at **90 when
+       the setting is 100%**, since losing at counter 2 becomes impossible
+     - values outside [50%, 100%] are rejected
+     - share links omit the setting when it is the default
+2. **Independent brute-force DP**: a pull-by-pull Markov chain with no decomposition, for small
+   plans. It must match the engine to 1e-12 relative on both P and 1 − P, which checks the
+   convolution, Horner and composition code.
+3. **High-precision reference**: for tiny plans, exact rational arithmetic (BigInt fractions) checks
+   10⁻¹⁸-scale tails and near-1 values.
+4. **Support analysis** against hand-derived values:
+   - C0 from pity 0, not guaranteed, c = 1: guaranteed at 180
+   - same at c = 3: 90
+   - R1 with no Fate Point: 154 (77 + 77)
+   - weapon pity 76–79: the first interval is exactly 1 pull, with no zero or negative lengths
+   - worst-case Radiance cycles for C6
+   - plus brute-force path enumeration
+   - Starglitter mode, Guaranteed: the worst-case path against a brute-force search over 4★
+     schedules and types for short **multi-objective** plans, including:
+     - the 4★/5★ priority collision across an objective boundary
+     - the pigeonhole limits (copy counts per character, 48-character and 8-character pools)
+     - carried 4★ pity and guarantee
+   - Starglitter mode, funding: the §2.6 example (pity 73, guaranteed, C0 → C1, t = 0, 1 fate)
+     gives exactly 6.6%, and a brute-force pull-level funding DP matches the headroom recursion on
+     small plans
+   - `E₀(L)` tables against the Monte Carlo in `research/pigeonhole_starglitter.py`
+   - standard-5★ ownership branching: Starglitter per loss is exactly 0, 10 or 25 (interpolated by
+     t) per branch, including copies beyond C6, against brute-force enumeration
+5. **Weapon policy**:
+   - value-iteration min-E equals brute-force minimum expected 5★s
+   - a TypeScript port of the **per-pull** optimum DP (test-only; decisions before every pull,
+     including cancel-and-re-chart) checks the timing family:
+     - it stays within 0.52 pp on the Appendix A grid
+     - it is exact for A×1 + B×1 with a Fate Point toward A, e.g. 84.8189% at 193 pulls with switch
+       pity 62, versus 83.5265% for switching now or never
+   - the recommended k is computed from the composed result, with earlier objectives included. The
+     review's case is a guaranteed C0 first, then A×1 + B×1 with a Fate Point toward A, at 269
+     total pulls: keeping (88.40%) must beat switching now (87.84%), where a median-pulls proxy
+     picked wrong.
+   - the recommendation follows the committed budget, and an explicit choice survives budget changes
+6. **Monte Carlo reference simulator** (`sim/reference.ts`): pull-by-pull, joint 4★/5★ pity,
+   per-item Starglitter with real ownership, and a running fate balance with conversion (Starglitter
+   spent only once it has arrived). ≥10⁷ runs per scenario in a separate
+   `npm run validate` script. It checks the engine within 5σ when Starglitter is off, and measures
+   the Starglitter-mode approximation error (budget < 0.2 pp).
+7. **Formatting**: "0%" and "100%" only for exact results; boundary-rounding cases.
+8. **E2E** (Playwright): build a plan, see the curves; currency toggles change the budget; drag the
+   budget line; share link round-trip; phone viewport has no horizontal scroll.
+
+---
+
+## 7. Delivery phases
+
+| Phase | Scope | Done when |
+|---|---|---|
+| 0. Scaffold ✅ | sv project, Tailwind v4, Vitest, Playwright, adapter-static, CI (lint, check, test, build) | empty app deploys |
+| 1. Engine core ✅ | pity, character chain, Horner and composition, support analysis, Prob and format, brute-force and rational test oracles | tests 1–4 and 7 pass; `computePlan` works headless |
+| 2. Weapon objectives | weapon chain, both-weapon objectives, min-E solver, switch-timing kernels and recommendation, explainer | tests 5 pass |
+| 3. Inputs and state | starting state, objective cards with reorder, counter helper, counter-2 setting, currency panel, persistence | plans are editable, saved and validated |
+| 4. Visualizations | milestone curves (cumulative and per-pull, budget drag), budget panel, outcome bar, pulls-needed chart, table | e2e passes |
+| 5. Starglitter | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation | error budget met |
+| 6. Polish | methodology page from `params.ts`, accessibility pass, performance tuning, share links, empty and error states | release |
+| Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface), full per-pull Fate Point policy for later decisions, Chronicled Wish, primogem income planner, i18n | — |
+
+**Phase 1 notes (2026-10-21).**
+- Some items in tests 1 and 4 depend on later phases, so they move there:
+  - "R1 with no Fate Point: 154" moves to phase 2. Weapon pity 76–79 is already tested at the
+    first-interval kernel.
+  - The Starglitter support tests move to phase 5.
+  - The check that share links omit the default counter-2 setting moves to phase 3.
+- Until phase 2, `computePlan` rejects weapon objectives with a `weapon-unsupported` issue.
+- Measured:
+  - Brute-force agreement is ≤ 6.3 × 10⁻¹⁴ relative across 7,629 (milestone, N) points, with q as
+    small as 6 × 10⁻⁴⁵.
+  - P(C6 within 7 pulls) = 2.1898 × 10⁻¹⁸ matches exact rational arithmetic.
+  - C6 + C6 + C6 with an Unknown counter computes in ~15 ms.
+- "Long-run featured rate" (§1.2) means the **50/50 win rate**: the featured share of 5★s that were
+  not guaranteed, the quantity behind the official 55%.
+
+---
+
+## 8. Decisions and open questions
+
+**Decided (2026-10-20 – 21):**
+- Starglitter "Guaranteed" uses worst-case Starglitter, not zero (§1.5, §2.7).
+- The slider linearly interpolates non-target character Starglitter (standard 5★: 0 → 25,
+  4★: 0 → 5), for now. Its ends are account states at plan start, with pigeonhole (copies pulled
+  during the plan count) applied to both the average model and the worst case.
+- Names are free text only.
+- Charts use linear axes only; near-0/near-100% precision lives in numeric labels.
+- Radiance: the counter-2 default is anchored to the **official 55% long run** (r₂ = 0.0897,
+  w₂ = 54.49%). The earlier Paimon.moe-based 57.22% calibration was withdrawn (2026-10-21): post-5.5
+  Paimon.moe data drops every upload containing a Mizuki loss.
+- Radiance: the only UI-configurable part is the **50/50 win chance at counter 2** (advanced
+  setting, default 54.49%). The rest of the model is fixed.
+- Fate Point strategy: for two-weapon objectives the player picks **when to give up the Fate Point
+  or switch charts** (never / now / if no 5★ by pity k), with the k best for their budget
+  recommended (§2.4). After the first 5★, the min-E policy is used.
+- Starglitter mode: Impossible is exact. Guaranteed is a conservative bound (it ignores the 4★
+  stabilization rule). The standard 5★ pool is 8. A milestone's own 5★ Starglitter never funds it.
+- Applied the 2026-10-21 Codex review (GPT-6.1 Sol xhigh; `research/reviews/`). Verified findings
+  were fixed. The Starglitter-funding finding was partly a wording ambiguity, now resolved in §2.6.
+
+**Waiting:**
+- Per-counter Radiance data (§1.2): an existing paimon-moe-api issue asks for it, still unanswered.
+  Revisit the default when data appears. OneBST/feixiaoqiu remains a fallback source.
+
+---
+
+## Appendix A: Prototype numbers (Python, `research/`)
+
+| Quantity | Value |
+|---|---|
+| P(character 5★ interval reaches pull 90) | 7.23 × 10⁻⁸ |
+| P(weapon 5★ exactly at pull 77) | 8.93 × 10⁻⁸ |
+| Long-run featured rate, counter model (r₀ = r₁ = 0.018%), r₂ = 0 / r₂ = 1 | 54.551% / 60.006% |
+| r₂ for the official 55% (**default**) | **0.0897 → featured at c = 2: 54.49%** |
+| Paimon.moe 50/50 rate: pre-5.0 / 5.2–5.4 / 5.5–7.1 | 51.66% / 55.09% / 58.71%. Post-5.5 is biased by the Mizuki upload filter |
+| Paimon.moe guaranteed wins ÷ losses: pre-5.0 / 5.2–5.4 / 5.5–7.1 | 0.970 / 0.997 / 1.050, the filter's signature |
+| E[5★] for A×1 + B×1 (fresh): min-expected vs never-abandon-Fate-Point | 2.5625 vs 2.6406 |
+| E[5★] for A×5 + B×5 (fresh): min-expected vs never-abandon-Fate-Point | 11.991 vs 12.141 |
+| Worst-case 5★ from fresh A×a + B×b, min-expected policy | equals minimax: 4, 6, 8, 8, 10, 12, 20 for (1,1), (1,2), (2,2), (1,3), (2,3), (1,5), (5,5) |
+| Earlier gaps against a reference that only decided at 5★ events (superseded) | min-E 3.2 × 10⁻³ fresh / 4.5 × 10⁻² with a Fate Point; minimax-first up to 2.1 × 10⁻¹; never-abandon up to 4.7 × 10⁻² |
+| Gap to the **per-pull** optimum, first move only (switch now or never) then min-E | up to 1.29 × 10⁻² (A×1 + B×1, Fate Point, 193 pulls) |
+| Gap to the per-pull optimum, **best switch pity k** then min-E | **≤ 5.2 × 10⁻³** over the tested grid; 0 for A×1 + B×1 with a Fate Point |
+| Best switch pity, A×1 + B×1, Fate Point toward A | k ≈ budget − 131 (137 → 6, 160 → 29, 193 → 62); keep from about 206 |
+| P(needs a 4th 5★) after giving up the Fate Point now, A×1 + B×1, then min-E | 7.8% (P(done within 3) = 92.2%) |
+
+Sources:
+- u/OneBST, "Understanding Genshin Impact's Capturing Radiance: In-Depth Analysis of 4 Million
+  Pulls" (r/Genshin_Impact, 2024-12-13)
+- HoYoverse, "'Capturing Radiance' Mechanic: You Ask, I Answer!" (updated 2025-02-10: base 0.018%,
+  consolidated 55%, guaranteed after three consecutive)
+- genshin-wishes, "Statistical model for Genshin Impact's droprates" (HoYoLAB #497840)
+- Paimon.moe public wish-tally API (`api.paimon.moe/wish?banner=<id>`, data as of 2026-10-19) and
+  its open-source banner list
+- 一棵平衡树 (NGA/Zhihu), 原神抽卡机制 model including the 4★ stabilization (平稳) rule
+- Genshin Impact Fandom wiki: Wish, Masterless Starglitter, Paimon's Bargains

@@ -1,0 +1,29 @@
+// A probability carried as both p and q = 1 − p, each computed from its own side so whichever is
+// small keeps full relative precision. `exact` comes from the exact support analysis and overrides
+// floating point: only it may say 0% or 100% (PLAN.md §2.7–§2.8, §3).
+
+export type Exact = 'zero' | 'one' | null;
+
+export interface Prob {
+	readonly p: number;
+	readonly q: number;
+	readonly exact: Exact;
+}
+
+export const IMPOSSIBLE: Prob = { p: 0, q: 1, exact: 'zero' };
+export const GUARANTEED: Prob = { p: 1, q: 0, exact: 'one' };
+
+/** Cumulative curve of one milestone: cdf/sf indexed by pulls N = 0 … guaranteedFrom. */
+export interface Curve {
+	readonly possibleFrom: number;
+	readonly guaranteedFrom: number;
+	readonly cdf: Float64Array;
+	readonly sf: Float64Array;
+}
+
+/** P(milestone reached within N pulls). */
+export function probAt(c: Curve, N: number): Prob {
+	if (N < c.possibleFrom) return IMPOSSIBLE;
+	if (N >= c.guaranteedFrom) return GUARANTEED;
+	return { p: c.cdf[N], q: c.sf[N], exact: null };
+}
