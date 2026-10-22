@@ -63,7 +63,7 @@ export function decodeShare(payload: string, keep: UiPlan): UiPlan | null {
 		return null;
 	const plan = sanitizePlan(raw);
 	plan.settings.precision = keep.settings.precision;
-	plan.history = [...keep.history];
+	plan.history = structuredClone(keep.history);
 	if (plan.budget.mode === 'pulls') plan.budget.currency = structuredClone(keep.budget.currency);
 	return plan;
 }

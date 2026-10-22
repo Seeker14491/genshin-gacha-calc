@@ -21,6 +21,13 @@
 		{ mode: 'currency', label: 'From currency' }
 	] as const);
 	const fmt = (n: number) => n.toLocaleString('en-US');
+
+	let grid: HTMLDivElement | undefined = $state();
+	// Empty fields count as 0. Focus goes to the first one, ready for new amounts.
+	function clearAmounts() {
+		for (const s of CURRENCY_SOURCES) b.currency.amounts[s] = null;
+		grid?.querySelector('input')?.focus();
+	}
 </script>
 
 <section class="space-y-4 card" aria-labelledby="budget-title">
@@ -70,7 +77,7 @@
 				{/snippet}
 			</NumberField>
 		{:else}
-			<div class="grid gap-3 sm:grid-cols-2">
+			<div class="grid gap-3 sm:grid-cols-2" bind:this={grid}>
 				{#each CURRENCY_SOURCES as s (s)}
 					<div class="space-y-1">
 						<NumberField
@@ -79,6 +86,7 @@
 							min={0}
 							stepper={false}
 							inputClass="w-full"
+							placeholder="0"
 							issues={store.issuesAt(`budget.currency.amounts.${s}`)}
 						/>
 						<label class="flex items-center gap-1.5 text-xs text-muted">
@@ -92,6 +100,12 @@
 					</div>
 				{/each}
 			</div>
+			<button
+				type="button"
+				class="btn px-2 py-1 text-xs"
+				disabled={CURRENCY_SOURCES.every((s) => b.currency.amounts[s] === null)}
+				onclick={clearAmounts}>Clear all amounts</button
+			>
 			{#if view.breakdown}
 				{@const d = view.breakdown}
 				<div class="rounded-md bg-sunken px-3 py-2 text-sm" aria-live="polite">

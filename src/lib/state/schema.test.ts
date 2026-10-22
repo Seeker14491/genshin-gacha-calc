@@ -165,7 +165,7 @@ describe('sanitizing saved and shared JSON', () => {
 			secondary: { name: 'B', current: 0, target: 1 },
 			fatePoint: { switchAt: 'now', hold: 'secondary' }
 		});
-		p.history = ['won', 'lost', 'guaranteed'];
+		p.history = { results: ['featured', 'lost', 'featured'], sinceV5: true, lostBeforeV5: true };
 		p.settings = { counter2Win: 0.7, precision: 'full' };
 		expect(sanitizePlan(JSON.parse(JSON.stringify(p)))).toEqual(p);
 	});
@@ -180,7 +180,7 @@ describe('sanitizing saved and shared JSON', () => {
 			],
 			budget: { mode: 'currency', currency: { amounts: { fates: 'many' } } },
 			settings: { precision: 3 },
-			history: ['won', 'teleported']
+			history: { results: ['featured', 'teleported'], sinceV5: true, lostBeforeV5: 'yes' }
 		});
 		expect(s.start.character).toEqual({ pity: 120, guaranteed: false, counter: 'unknown' });
 		expect(s.start.weapon).toEqual({ pity: 0, guaranteed: false });
@@ -191,7 +191,7 @@ describe('sanitizing saved and shared JSON', () => {
 		expect(s.budget.mode).toBe('currency');
 		expect(s.budget.currency.amounts.fates).toBe(0);
 		expect(s.settings.precision).toBe(2);
-		expect(s.history).toEqual(['won']);
+		expect(s.history).toEqual({ results: ['featured'], sinceV5: true, lostBeforeV5: null });
 	});
 
 	it('garbage gives the default plan; an explicit empty list stays empty', () => {
@@ -201,6 +201,20 @@ describe('sanitizing saved and shared JSON', () => {
 			expect(s.budget.pulls).toBe(100);
 		}
 		expect(sanitizePlan({ objectives: [] }).objectives).toEqual([]);
+	});
+
+	it('keeps only valid 5★ results, in the helper and behind a counter', () => {
+		const s = sanitizePlan({
+			start: { character: { counter: { recent: ['lost', 'x', 'featured'] } } },
+			history: { results: ['radiance', 'x'], sinceV5: 'yes', lostBeforeV5: false }
+		});
+		expect(s.start.character.counter).toEqual({ recent: ['lost', 'featured'] });
+		expect(s.history).toEqual({ results: ['radiance'], sinceV5: false, lostBeforeV5: false });
+		expect(sanitizePlan({ history: ['featured'] }).history).toEqual({
+			results: [],
+			sinceV5: false,
+			lostBeforeV5: null
+		});
 	});
 
 	it('caps the number of objectives', () => {

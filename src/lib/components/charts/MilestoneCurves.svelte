@@ -335,17 +335,6 @@
 							stroke-linecap="round"
 						/>
 						{#if mode === 'cdf'}
-							<!-- Impossible below this many pulls: a tick under the baseline. -->
-							{#if s.m.possibleFrom <= xmax}
-								<line
-									x1={x(s.m.possibleFrom)}
-									x2={x(s.m.possibleFrom)}
-									y1={ih + 2}
-									y2={ih + 7}
-									style:stroke="var(--s)"
-									stroke-width="2"
-								/>
-							{/if}
 							<!-- Guaranteed from here: a ringed dot on the 100% line. -->
 							{#if s.m.guaranteedFrom <= xmax}
 								<circle
@@ -523,7 +512,7 @@
 	</div>
 	<p class="text-xs text-muted">
 		{#if mode === 'cdf'}
-			Ticks under the axis: possible from there. Dots on the 100% line: guaranteed from there.
+			Dots on the 100% line: guaranteed from there.
 		{:else if result.unit === 'fates'}
 			The spikes are soft pity, moved to fewer fates by the Starglitter that pays for some pulls.
 		{:else}

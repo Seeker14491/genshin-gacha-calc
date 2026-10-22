@@ -1,6 +1,6 @@
 <script lang="ts">
-	// Results table (PLAN.md §4.3, item 4): the accessible twin of the charts. Sortable, with
-	// copy-as-text (tab-separated, so it pastes into a spreadsheet).
+	// Results table (PLAN.md §4.3, item 4): the accessible twin of the charts, in milestone order,
+	// with copy-as-text (tab-separated, so it pastes into a spreadsheet).
 	import { formatProb, type Precision } from '#lib/engine/index.js';
 	import {
 		tableRows,
@@ -9,6 +9,7 @@
 		type TableRow,
 		type Unit
 	} from '#lib/state/results.js';
+	import ScrollTable from '../ScrollTable.svelte';
 
 	let {
 		series,
@@ -27,36 +28,20 @@
 		highlight?: string | null;
 	} = $props();
 
-	type Key = 'order' | 'budget' | 'possible' | 'median' | 'mean' | 'conf' | 'guaranteed';
-	let sortKey = $state<Key>('order');
-	let asc = $state(true);
+	type Key = 'milestone' | 'budget' | 'possible' | 'median' | 'mean' | 'conf' | 'guaranteed';
 	let copied = $state<'yes' | 'no' | null>(null);
 
 	const colorOf = $derived(new Map(series.map((s) => [s.m.id, s.color])));
 	const confLabel = $derived(`${Math.round(confidence * 100)}%`);
-	const value = (r: TableRow, i: number, k: Key): number =>
-		({
-			order: i,
-			budget: r.atBudget ? r.atBudget.p : 0,
-			possible: r.needed.possibleFrom,
-			median: r.needed.median,
-			mean: r.needed.mean,
-			conf: r.atConfidence,
-			guaranteed: r.needed.guaranteedFrom
-		})[k];
-	const rows = $derived.by(() => {
-		const base = tableRows(
+	const rows = $derived(
+		tableRows(
 			series.map((s) => s.m),
 			at,
 			confidence
-		).map((r, i) => ({ r, i }));
-		return base.sort((a, b) => {
-			const d = value(a.r, a.i, sortKey) - value(b.r, b.i, sortKey);
-			return (asc ? d : -d) || a.i - b.i;
-		});
-	});
+		)
+	);
 	const columns: { key: Key; label: () => string; numeric: boolean }[] = [
-		{ key: 'order', label: () => 'Milestone', numeric: false },
+		{ key: 'milestone', label: () => 'Milestone', numeric: false },
 		{ key: 'budget', label: () => `At ${at ?? '—'} ${unitWords(unit).many}`, numeric: true },
 		{ key: 'possible', label: () => 'Possible from', numeric: true },
 		{ key: 'median', label: () => 'Median', numeric: true },
@@ -66,28 +51,20 @@
 	];
 	const fmt = (n: number) => n.toLocaleString('en-US');
 	const cell = (r: TableRow, k: Key): string =>
-		k === 'order'
-			? r.m.label
-			: k === 'budget'
-				? r.atBudget
-					? formatProb(r.atBudget, precision).text
-					: '—'
-				: k === 'mean'
-					? r.needed.mean.toFixed(1)
-					: fmt(value(r, 0, k));
-
-	function sortBy(k: Key) {
-		if (sortKey === k) asc = !asc;
-		else {
-			sortKey = k;
-			asc = k === 'order';
-		}
-	}
+		({
+			milestone: () => r.m.label,
+			budget: () => (r.atBudget ? formatProb(r.atBudget, precision).text : '—'),
+			possible: () => fmt(r.needed.possibleFrom),
+			median: () => fmt(r.needed.median),
+			mean: () => r.needed.mean.toFixed(1),
+			conf: () => fmt(r.atConfidence),
+			guaranteed: () => fmt(r.needed.guaranteedFrom)
+		})[k]();
 
 	async function copy() {
 		const text = [
 			columns.map((c) => c.label()).join('\t'),
-			...rows.map(({ r }) => columns.map((c) => cell(r, c.key)).join('\t'))
+			...rows.map((r) => columns.map((c) => cell(r, c.key)).join('\t'))
 		].join('\n');
 		try {
 			await navigator.clipboard.writeText(text);
@@ -109,7 +86,7 @@
 			<button type="button" class="btn px-2 py-1 text-xs" onclick={copy}>Copy as text</button>
 		</div>
 	</div>
-	<div class="overflow-x-auto rounded-lg border border-line">
+	<ScrollTable label="Milestone table" class="overflow-x-auto rounded-lg border border-line">
 		<table class="w-full min-w-[34rem] text-sm">
 			<thead class="bg-sunken text-xs text-muted">
 				<tr>
@@ -117,24 +94,14 @@
 						<th
 							scope="col"
 							class="px-2 py-1.5 font-medium {c.numeric ? 'text-right' : 'text-left'}"
-							aria-sort={sortKey === c.key ? (asc ? 'ascending' : 'descending') : 'none'}
 						>
-							<button
-								type="button"
-								class="inline-flex items-center gap-0.5 hover:text-ink"
-								onclick={() => sortBy(c.key)}
-							>
-								{c.label()}
-								<span aria-hidden="true" class="w-2"
-									>{sortKey === c.key ? (asc ? '↑' : '↓') : ''}</span
-								>
-							</button>
+							{c.label()}
 						</th>
 					{/each}
 				</tr>
 			</thead>
 			<tbody>
-				{#each rows as { r } (r.m.id)}
+				{#each rows as r (r.m.id)}
 					{@const color = colorOf.get(r.m.id)!}
 					<tr
 						class="border-t border-line"
@@ -143,7 +110,7 @@
 						onpointerleave={() => (highlight = null)}
 					>
 						{#each columns as c (c.key)}
-							{#if c.key === 'order'}
+							{#if c.key === 'milestone'}
 								<th
 									scope="row"
 									class="series px-2 py-1.5 text-left font-medium"
@@ -164,5 +131,5 @@
 				{/each}
 			</tbody>
 		</table>
-	</div>
+	</ScrollTable>
 </section>

@@ -23,6 +23,7 @@
 
 	const pity = { character: pityFacts('character'), weapon: pityFacts('weapon') };
 	const radiance = radianceFacts();
+	const RESULT = { featured: 'featured', lost: 'lost', radiance: 'Radiance' };
 	const four = { character: fourStarFacts('character'), weapon: fourStarFacts('weapon') };
 	const weaponRules = explainMinE(5, 5, { A: 'A', B: 'B' });
 	/** Charted (A), other featured (B) and standard (S) chances, from the weapon chain. */
@@ -306,8 +307,7 @@
 			<h3>"Unknown" counter</h3>
 			<p>
 				If you don't know your counter, the calculator averages over the counter values in the
-				chain's long run. The counter helper can work it out instead from your 5★ results since
-				version 5.0.
+				chain's long run:
 			</p>
 			<ScrollTable label="Counter when unknown">
 				<table>
@@ -329,6 +329,43 @@
 					</tbody>
 				</table>
 			</ScrollTable>
+			<h3>Counter from your latest 5★s</h3>
+			<p>
+				The counter helper works it out from your Character Event 5★ results, from the latest back,
+				each one featured, lost or Capturing Radiance. A featured 5★ right after a lost 50/50 was
+				guaranteed and leaves the counter alone; any other won its 50/50. Before the oldest one you
+				enter, it starts from the long-run mix above, guaranteed or not, so the oldest featured 5★
+				could be either. Each result then weighs every counter by how likely it made that result
+				(Bayes' rule). A few 5★s often leave a single counter: Capturing Radiance always leaves 1,
+				two 50/50 wins in a row 0 and three losses in a row 3. Once one is left, earlier 5★s can't
+				change it, so the history since version 5.0 is never needed. When the counter is still open,
+				the calculator uses the odds of each counter that is left:
+			</p>
+			<ScrollTable label="Counter from the latest 5★s">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">5★s, oldest first</th>
+							{#each [0, 1, 2, 3] as c (c)}<th scope="col">c = {c}</th>{/each}
+						</tr>
+					</thead>
+					<tbody>
+						{#each radiance.fromRecent as ex, i (i)}
+							<tr>
+								<th scope="row">{ex.results.map((r) => RESULT[r]).join(', ')}</th>
+								{#each ex.odds as p, c (c)}<td>{share(p, 2)}</td>{/each}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</ScrollTable>
+			<p>
+				A run of alternating wins and losses never settles it: from counter 0 or 1, a loss leaves 1
+				or 2 and a win 0 or 1 again. Telling them apart takes something more, such as two wins or
+				three losses in a row, a Capturing Radiance, or the 5★s back to version 5.0, when every
+				counter started at {RADIANCE.counterAtV5}. A guarantee from a 50/50 lost before 5.0 carried
+				over, so the helper then asks whether your last 5★ before it was one.
+			</p>
 		</section>
 
 		<section id="weapon" aria-labelledby="weapon-title">

@@ -6,7 +6,7 @@
 // The engine's own pieces it reuses are the per-pull rates, the 4★ stationary start (the player
 // does not enter 4★ pity, so both share that prior) and the weapon policy (the resolved strategy,
 // then min-E). Everything that composes them is independent.
-import { counterPrior, radianceRates, type Counter } from '../engine/model/character';
+import { radianceRates, type Counter } from '../engine/model/character';
 import { COPIES_TO_C6, FOUR_STAR, POOLS, STARGLITTER, type Banner } from '../engine/model/params';
 import { rate } from '../engine/model/pity';
 import { maxedCount, rate4, stationary4 } from '../engine/model/starglitter';
@@ -77,7 +77,7 @@ export function simulate(
 	counts.reduce((acc, n) => (offsets.push(acc), acc + n), 0);
 
 	const r2 = radianceRates(plan.counter2Win);
-	const prior = counterPrior(plan.counter2Win, plan.start.character.guaranteed);
+	const start = plan.start.character.counter;
 	const st4 = { character: stationary4('character'), weapon: stationary4('weapon') };
 	const M8 = maxedCount(POOLS.standard5, t);
 	const M3 = maxedCount(POOLS.featured4, t);
@@ -93,10 +93,7 @@ export function simulate(
 		pool.fill(MAXED, 0, M45);
 		let charPity = plan.start.character.pity;
 		let charG = plan.start.character.guaranteed;
-		let counter: Counter =
-			plan.start.character.counter === 'unknown'
-				? (draw(R(), prior) as Counter)
-				: plan.start.character.counter;
+		let counter = (typeof start === 'number' ? start : draw(R(), start)) as Counter;
 		let weaponPity = plan.start.weapon.pity;
 		let weaponG = plan.start.weapon.guaranteed;
 		const four = (['character', 'weapon'] as const).map((b) => {

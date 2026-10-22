@@ -1,7 +1,6 @@
 // Test oracle for the support analysis: enumerates every positive-probability 5★ outcome path of a
 // character-only plan and takes the extremes directly (PLAN.md §6.4). Independent of the kernel and
 // composition code: it walks the outcome table itself and never merges states.
-import { counterPrior } from '../model/character';
 import { PITY } from '../model/params';
 import type { NormCharacterObjective, NormalizedPlan } from '../plan/normalize';
 
@@ -21,9 +20,7 @@ export function enumerateSupport(
 		guaranteedFrom: -Infinity
 	}));
 	const starts =
-		counter === 'unknown'
-			? counterPrior(plan.counter2Win, guaranteed).flatMap((w, c) => (w > 0 ? [c] : []))
-			: [counter];
+		typeof counter === 'number' ? [counter] : counter.flatMap((w, c) => (w > 0 ? [c] : []));
 
 	// j = 5★s so far in the plan; m = milestones reached so far (flat index of the next one).
 	const walk = (j: number, m: number, g: boolean, c: number) => {

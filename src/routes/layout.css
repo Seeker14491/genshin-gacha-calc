@@ -17,6 +17,7 @@
 	--color-warn: oklch(0.55 0.13 65);
 	--color-warn-soft: oklch(0.96 0.04 85);
 	--color-ok: oklch(0.52 0.12 155);
+	--color-ok-soft: oklch(0.96 0.04 155);
 	/* Chart chrome: hairline grid one step off the surface, a slightly stronger baseline. */
 	--color-grid: oklch(0.93 0.004 85);
 	--color-axis: oklch(0.8 0.008 85);
@@ -42,6 +43,7 @@
 			--color-warn: oklch(0.8 0.12 80);
 			--color-warn-soft: oklch(0.29 0.05 80);
 			--color-ok: oklch(0.75 0.12 155);
+			--color-ok-soft: oklch(0.27 0.045 155);
 			--color-grid: oklch(0.27 0.006 85);
 			--color-axis: oklch(0.38 0.01 85);
 		}

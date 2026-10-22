@@ -1,8 +1,11 @@
 // The planner's reactive state: the editable plan, its validation, autosave, share links and the
 // engine results (PLAN.md §2.9, §4.4). One instance for the app.
 import {
+	COUNTER2_WIN_RANGE,
+	DEFAULT_COUNTER2_WIN,
 	validatePlan,
-	type FiveStarResult,
+	type Counter,
+	type CounterEvidence,
 	type Issue,
 	type WeaponStrategyResult
 } from '#lib/engine/index.js';
@@ -16,6 +19,7 @@ import {
 	newWeapon,
 	toPlanInput,
 	uiIssues,
+	type CounterHistory,
 	type UiPlan
 } from './schema';
 import { decodeShare, samePlan, shareFromHash, shareUrl } from './share';
@@ -41,6 +45,11 @@ export class PlanStore {
 	issues: Issue[] = $derived([...uiIssues(this.plan), ...validatePlan(this.input)]);
 	hasErrors = $derived(this.issues.some((i) => i.severity === 'error'));
 	budget = $derived(budgetView(this.plan));
+	/** The counter-2 setting for the counter odds shown, or the default while it is out of range. */
+	counter2Win = $derived.by(() => {
+		const w = this.plan.settings.counter2Win ?? DEFAULT_COUNTER2_WIN;
+		return w >= COUNTER2_WIN_RANGE[0] && w <= COUNTER2_WIN_RANGE[1] ? w : DEFAULT_COUNTER2_WIN;
+	});
 	/**
 	 * A pull count picked on the chart or the phone slider to read the results at, apart from the
 	 * budget; null follows the budget. Views recompute from the existing result, and the engine
@@ -202,7 +211,12 @@ export class PlanStore {
 		this.plan.settings.counter2Win = counter2Setting(value);
 	}
 
-	applyHistory(history: FiveStarResult[], counter: 0 | 1 | 2 | 3, guaranteed: boolean): void {
+	/** The helper's result: a counter, or the 5★s that give its odds. */
+	applyHistory(
+		history: CounterHistory,
+		counter: Counter | CounterEvidence,
+		guaranteed: boolean
+	): void {
 		this.plan.history = history;
 		this.plan.start.character.counter = counter;
 		this.plan.start.character.guaranteed = guaranteed;

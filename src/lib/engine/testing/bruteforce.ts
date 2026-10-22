@@ -1,9 +1,8 @@
 // Test oracle: a pull-by-pull Markov chain over the full state (objective, progress, both banners'
 // pity and guarantee, Radiance counter, Fate Points and chart) with no timing/outcome decomposition
 // (PLAN.md §6.2). It re-implements the rates, the outcome tables and the switch rule from the raw
-// constants. It shares only `params.ts`, the counter prior and the min-E policy table with the
-// engine; the policy table is checked separately against a brute-force minimization.
-import { counterPrior } from '../model/character';
+// constants. It shares only `params.ts`, the starting counter odds and the min-E policy table with
+// the engine; the policy table is checked separately against a brute-force minimization.
 import { PITY, RADIANCE, type Banner } from '../model/params';
 import { minEDecision, type Decision, type Slot } from '../model/weapon';
 import type { NormalizedPlan } from '../plan/normalize';
@@ -82,10 +81,7 @@ export function bruteForcePlan(
 
 	let states = new Map<string, { s: S; m: number }>();
 	const { pity, guaranteed, counter } = plan.start.character;
-	const prior =
-		counter === 'unknown'
-			? counterPrior(plan.counter2Win, guaranteed)
-			: [0, 1, 2, 3].map((c) => +(c === counter));
+	const prior = typeof counter === 'number' ? [0, 1, 2, 3].map((c) => +(c === counter)) : counter;
 	prior.forEach((w, c) => {
 		if (w <= 0) return;
 		const s = enter(

@@ -1,11 +1,10 @@
 // Small plans shared by the engine tests.
-import type { Counter } from '../model/character';
-import type { ConsLevel, PlanInput } from '../plan/types';
+import type { CharacterStart, ConsLevel, PlanInput } from '../plan/types';
 
 export interface CharPlanSpec {
 	pity?: number;
 	guaranteed?: boolean;
-	counter?: Counter | 'unknown';
+	counter?: CharacterStart['counter'];
 	counter2Win?: number;
 	/** [current, target] per character objective. */
 	objectives: [ConsLevel, number][];
@@ -28,7 +27,10 @@ export function charPlan(s: CharPlanSpec): PlanInput {
 	};
 }
 
-/** A spread of small plans: starting states, Unknown counters, setting extremes, multiple objectives. */
+/**
+ * A spread of small plans: starting states, Unknown counters, counters from the latest 5★s, setting
+ * extremes, multiple objectives.
+ */
 export const SMALL_PLANS: CharPlanSpec[] = [
 	{ objectives: [[-1, 0]] },
 	{ objectives: [[-1, 1]], counter: 0 },
@@ -70,5 +72,14 @@ export const SMALL_PLANS: CharPlanSpec[] = [
 		],
 		counter: 'unknown',
 		counter2Win: 1
+	},
+	// Featured, then lost: counter 1, 2 or 3, guaranteed.
+	{ objectives: [[-1, 1]], counter: { recent: ['lost', 'featured'] }, guaranteed: true, pity: 30 },
+	{
+		objectives: [
+			[-1, 0],
+			[0, 1]
+		],
+		counter: { recent: ['featured', 'featured'] }
 	}
 ];

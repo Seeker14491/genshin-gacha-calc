@@ -172,6 +172,60 @@ test('objectives reorder with the buttons and by dragging', async ({ page }) => 
 	await expect.poll(titles).toEqual(['First Character Event', 'Second Character Event']);
 });
 
+test('a dragged card follows the pointer and lets go on release, both ways', async ({ page }) => {
+	await open(page);
+	await page.getByRole('textbox', { name: 'Character', exact: true }).fill('First');
+	await page.getByRole('button', { name: '+ Character' }).click();
+	await page.getByRole('textbox', { name: 'Character', exact: true }).nth(1).fill('Second');
+	const cards = page.locator('[data-objective]');
+	const names = () => cards.evaluateAll((els) => els.map((e) => e.querySelector('input')?.value));
+	const held = () =>
+		cards.evaluateAll((els) =>
+			els.map((e) => e.className.includes('ring-2') || e.style.transform !== '')
+		);
+	await page.waitForFunction(() => document.getAnimations().length === 0);
+	const [a, b] = [(await cards.nth(0).boundingBox())!, (await cards.nth(1).boundingBox())!];
+
+	// Down: a card moves past its neighbor once its leading edge crosses the neighbor's middle,
+	// the same distance as going up.
+	const pass = b.y + b.height / 2 - (a.y + a.height);
+	const h = (await page.getByRole('button', { name: 'Drag to reorder First' }).boundingBox())!;
+	const [x, y] = [h.x + h.width / 2, h.y + h.height / 2];
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x, y + pass - 10, { steps: 5 });
+	expect((await cards.nth(0).boundingBox())!.y).toBeCloseTo(a.y + pass - 10, 0);
+	await expect(cards.nth(1)).not.toHaveAttribute('style', /transform/);
+	await page.mouse.move(x, y + pass + 10, { steps: 2 });
+	await expect(cards.nth(1)).toHaveAttribute('style', /transform/);
+	await page.mouse.up();
+	await expect.poll(names).toEqual(['Second', 'First']);
+	await expect.poll(held).toEqual([false, false]);
+
+	// Up again, mirrored.
+	await page.waitForFunction(() => document.getAnimations().length === 0);
+	const h2 = (await page.getByRole('button', { name: 'Drag to reorder First' }).boundingBox())!;
+	const [a2, b2] = [(await cards.nth(0).boundingBox())!, (await cards.nth(1).boundingBox())!];
+	const up = b2.y - (a2.y + a2.height / 2);
+	await page.mouse.move(h2.x + h2.width / 2, h2.y + h2.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(h2.x + h2.width / 2, h2.y + h2.height / 2 - up - 10, { steps: 5 });
+	await page.mouse.up();
+	await expect.poll(names).toEqual(['First', 'Second']);
+	await expect.poll(held).toEqual([false, false]);
+
+	// Escape puts the card back.
+	await page.waitForFunction(() => document.getAnimations().length === 0);
+	const h3 = (await page.getByRole('button', { name: 'Drag to reorder First' }).boundingBox())!;
+	await page.mouse.move(h3.x + h3.width / 2, h3.y + h3.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(h3.x + h3.width / 2, h3.y + 400, { steps: 5 });
+	await page.keyboard.press('Escape');
+	await page.mouse.up();
+	await expect.poll(names).toEqual(['First', 'Second']);
+	await expect.poll(held).toEqual([false, false]);
+});
+
 test('budget from currency', async ({ page }) => {
 	await open(page);
 	await page.getByRole('tab', { name: 'From currency' }).click();
@@ -183,16 +237,69 @@ test('budget from currency', async ({ page }) => {
 	await expect(results(page).getByRole('heading')).toHaveText('At 36 pulls, your budget');
 	await page.getByRole('checkbox', { name: 'Include' }).first().uncheck();
 	await expect(results(page).getByRole('heading')).toHaveText('At 24 pulls, your budget');
+
+	await page.getByRole('button', { name: 'Clear all amounts' }).click();
+	for (const name of [
+		'Intertwined Fates',
+		'Primogems',
+		'Genesis Crystals',
+		'Masterless Starglitter'
+	]) {
+		await expect(page.getByRole('spinbutton', { name })).toHaveValue('');
+	}
+	await expect(page.getByRole('spinbutton', { name: 'Intertwined Fates' })).toBeFocused();
+	await expect(page.getByRole('button', { name: 'Clear all amounts' })).toBeDisabled();
+	await expect(results(page).getByRole('heading')).toHaveText('At 0 pulls, your budget');
 });
 
-test('the counter helper replays 5★ history into the starting state', async ({ page }) => {
+test('the counter helper works the counter out from the latest 5★s', async ({ page }) => {
 	await open(page);
 	await page.getByRole('button', { name: 'Find my counter' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Find my Radiance counter' });
-	for (const r of ['Lost 50/50', 'Guaranteed', 'Lost 50/50']) {
-		await dialog.getByRole('button', { name: `+ ${r}` }).click();
-	}
-	await expect(dialog).toContainText('Counter 3, next 5★ guaranteed featured');
+	// An empty row at the top of the list takes the next, earlier 5★.
+	const adder = dialog.getByRole('group', { name: /^Add (your latest 5★|the 5★ before these)$/ });
+	const add = (r: string) => adder.getByRole('button', { name: r, exact: true }).click();
+	await expect(adder).toHaveAccessibleName('Add your latest 5★');
+	await expect(dialog.getByRole('button', { name: 'Use counter', exact: true })).toBeDisabled();
+	const entries = dialog
+		.getByRole('list', { name: 'Your 5★s, oldest at the top' })
+		.getByRole('listitem');
+	const remove = dialog.getByRole('button', { name: 'Remove this 5★' });
+	// Entered from the latest back, each one above the last: the list reads oldest first. Before
+	// the oldest the counter follows the long run. A featured 5★ right after a loss was
+	// guaranteed; the oldest could have been either.
+	await add('Lost 50/50');
+	await expect(entries.first()).toContainText('Latest');
+	await expect(adder).toHaveAccessibleName('Add the 5★ before these');
+	// The 5★ after a lost 50/50 is guaranteed featured, so no loss can come right before a loss.
+	const lost = adder.getByRole('button', { name: 'Lost 50/50', exact: true });
+	await expect(lost).toBeDisabled();
+	await expect(lost).toHaveAccessibleDescription(
+		"Can't be a lost 50/50: the 5★ after it would have been guaranteed featured."
+	);
+	await add('Featured');
+	await expect(lost).toBeEnabled();
+	for (const r of ['Lost 50/50', 'Featured']) await add(r);
+	await expect(entries.last()).toHaveText(/^\s*Lost 50\/50\s+Latest/);
+	await expect(entries.nth(2)).toContainText('Featured · guaranteed');
+	await expect(entries.first()).toHaveText(/^\s*Featured\s*→/);
+	await expect(remove).toHaveCount(1);
+	await expect(dialog).toContainText(/Counter 2 \([\d.]+%\) or 3 \([\d.]+%\)/);
+	await expect(dialog.getByRole('button', { name: 'Use these odds' })).toBeEnabled();
+	// A loss before it makes three losses in a row: settled. Earlier 5★s can't change it, so the
+	// add row goes and focus moves on to using the result.
+	await add('Lost 50/50');
+	await expect(entries.first()).toHaveText(/^\s*Lost 50\/50\s*→/);
+	await expect(entries.nth(1)).toContainText('Featured · guaranteed');
+	await expect(dialog.getByText('Settled: counter 3', { exact: true })).toBeVisible();
+	await expect(dialog).toContainText("Next 5★ guaranteed featured. Earlier 5★s can't change it.");
+	await expect(adder).toHaveCount(0);
+	await expect(dialog.getByRole('button', { name: 'Use counter 3' })).toBeFocused();
+	// Removing the oldest brings it back.
+	await remove.click();
+	await expect(adder).toBeVisible();
+	await expect(remove).toBeFocused();
+	await add('Lost 50/50');
 	await dialog.getByRole('button', { name: 'Use counter 3' }).click();
 	await expect(dialog).toBeHidden();
 	const counter = page.getByRole('group', { name: 'Capturing Radiance counter' });
@@ -200,9 +307,82 @@ test('the counter helper replays 5★ history into the starting state', async ({
 	await expect(
 		page.getByRole('switch', { name: 'Next 5★ guaranteed featured' }).first()
 	).toBeChecked();
-	// The history is kept for next time.
+
+	// The entries are kept for next time.
 	await page.getByRole('button', { name: 'Find my counter' }).click();
-	await expect(dialog.getByRole('listitem')).toHaveCount(3);
+	await expect(entries).toHaveCount(5);
+	// Back to 5.0, the replay starts from counter 1, and there is nothing earlier to add.
+	await dialog.getByRole('button', { name: 'Clear' }).click();
+	await add('Lost 50/50');
+	await expect(dialog).toContainText(/Counter 1 \([\d.]+%\), 2 \([\d.]+%\) or 3/);
+	const v5 = () => adder.getByRole('button', { name: 'none since 5.0' }).click();
+	await v5();
+	await expect(dialog.getByText('Start of 5.0 (2024-08-28)')).toBeVisible();
+	await expect(dialog.getByText('Settled: counter 2', { exact: true })).toBeVisible();
+	await expect(dialog).toContainText(
+		'Next 5★ guaranteed featured. Replayed from counter 1 at 5.0.'
+	);
+	await expect(adder).toHaveCount(0);
+	// Its row can be taken back off.
+	await dialog.getByRole('button', { name: 'Remove the start of 5.0' }).click();
+	await expect(adder.getByRole('button', { name: 'Featured', exact: true })).toBeFocused();
+	await v5();
+	// A lost first 5★ since 5.0 had no guarantee from before it, so nothing more is asked.
+	const before = dialog.getByRole('group', { name: 'Was your last 5★ before 5.0 a lost 50/50?' });
+	await expect(before).toHaveCount(0);
+	await dialog.getByRole('button', { name: 'Use counter 2' }).click();
+	await expect(counter.getByRole('radio', { name: '2' })).toBeChecked();
+
+	// A featured first 5★ since 5.0 was guaranteed if a 50/50 lost before 5.0 carried over.
+	await page.getByRole('button', { name: 'Find my counter' }).click();
+	await dialog.getByRole('button', { name: 'Clear' }).click();
+	await add('Featured');
+	await v5();
+	await expect(before.getByRole('radio', { name: 'Yes' })).toBeFocused();
+	await expect(dialog).toContainText('Answer whether your last 5★ before 5.0 was a lost 50/50.');
+	await expect(entries.first()).toContainText('→ counter 0 or 1');
+	await expect(dialog.getByRole('button', { name: 'Use these odds' })).toBeDisabled();
+	await before.getByText('Yes', { exact: true }).click();
+	await expect(dialog.getByText('Settled: counter 1', { exact: true })).toBeVisible();
+	await expect(dialog).toContainText('Replayed from counter 1 at 5.0, with the guarantee from');
+	await expect(entries.first()).toContainText('Featured · guaranteed');
+	await before.getByText('No, or none').click();
+	await expect(dialog.getByText('Settled: counter 0', { exact: true })).toBeVisible();
+	await expect(entries.first()).toContainText('Featured · won 50/50');
+	// With no 5★s since, the guarantee is still to come.
+	await remove.click();
+	await before.getByText('Yes', { exact: true }).click();
+	await expect(dialog.getByText('Settled: counter 1', { exact: true })).toBeVisible();
+	await dialog.getByRole('button', { name: 'Use counter 1' }).click();
+	await expect(counter.getByRole('radio', { name: '1', exact: true })).toBeChecked();
+	await expect(
+		page.getByRole('switch', { name: 'Next 5★ guaranteed featured' }).first()
+	).toBeChecked();
+});
+
+test('5★s that leave the counter open give the planner its odds', async ({ page }) => {
+	await open(page);
+	const before = await results(page).innerText();
+	await page.getByRole('button', { name: 'Find my counter' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Find my Radiance counter' });
+	// Featured twice, then lost: the second won its 50/50, leaving 0 or 1 before the loss.
+	for (const r of ['Lost 50/50', 'Featured', 'Featured']) {
+		await dialog.getByRole('button', { name: r, exact: true }).click();
+	}
+	await expect(dialog).toContainText('Counter 1 (77.8%) or 2 (22.2%), next 5★ guaranteed featured');
+	await dialog.getByRole('button', { name: 'Use these odds' }).click();
+	const counter = page.getByRole('group', { name: 'Capturing Radiance counter' });
+	await expect(counter.getByRole('radio', { name: '1 or 2' })).toBeChecked();
+	await expect(page.getByText('Odds given your latest 5★s: 1: 77.8% · 2: 22.2%.')).toBeVisible();
+	const guaranteed = page.getByRole('switch', { name: 'Next 5★ guaranteed featured' }).first();
+	await expect(guaranteed).toBeChecked();
+	await expect(results(page)).not.toHaveText(before);
+
+	// The latest 5★ decides the guarantee: changing it leaves the odds for Unknown.
+	await guaranteed.click({ force: true });
+	await expect(counter.getByRole('radio', { name: 'Unknown' })).toBeChecked();
+	await expect(counter.getByRole('radio', { name: '1 or 2' })).toHaveCount(0);
+	await expect(page.getByText('Counter set to Unknown')).toBeVisible();
 });
 
 test('the counter-2 setting shows when custom and resets', async ({ page }) => {
@@ -479,7 +659,10 @@ test('the curves switch view, span every guarantee, hide series, and read out by
 	await expect(plot).toHaveAttribute('aria-valuetext', /^101 pulls: Character 1 C0 [\d.]+%/);
 });
 
-test('pulls needed and the table agree; the table sorts and copies', async ({ page, context }) => {
+test('pulls needed and the table agree; the table copies in milestone order', async ({
+	page,
+	context
+}) => {
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	await twoCopies(page, 100);
 	await page.getByRole('group', { name: 'Confidence' }).getByText('50%').click();
@@ -492,13 +675,8 @@ test('pulls needed and the table agree; the table sorts and copies', async ({ pa
 	await expect(c0.nth(4)).toHaveText(neededC0);
 	await expect(c0.nth(2)).toHaveText(neededC0); // 50% = median
 
-	// Numeric columns sort high to low first.
-	const guaranteed = table.getByRole('columnheader', { name: 'Guaranteed from' });
-	await guaranteed.getByRole('button').click();
-	await expect(guaranteed).toHaveAttribute('aria-sort', 'descending');
-	await expect(table.getByRole('rowheader').first()).toHaveText('Character 1 C1');
-
-	// Copy follows the sort.
+	// The headers are plain: milestones keep the plan's order.
+	await expect(table.getByRole('columnheader').getByRole('button')).toHaveCount(0);
 	await table.getByRole('button', { name: 'Copy as text' }).click();
 	await expect(table.getByText('Copied')).toBeVisible();
 	const text = await page.evaluate(() => navigator.clipboard.readText());
@@ -508,13 +686,9 @@ test('pulls needed and the table agree; the table sorts and copies', async ({ pa
 	);
 	expect(lines.map((l) => l.split('\t')[0])).toEqual([
 		'Milestone',
-		'Character 1 C1',
-		'Character 1 C0'
+		'Character 1 C0',
+		'Character 1 C1'
 	]);
-
-	await guaranteed.getByRole('button').click();
-	await expect(guaranteed).toHaveAttribute('aria-sort', 'ascending');
-	await expect(table.getByRole('rowheader').first()).toHaveText('Character 1 C0');
 });
 
 test('where you’ll end up adds up to 100%', async ({ page }) => {

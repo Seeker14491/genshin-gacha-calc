@@ -61,9 +61,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await page.goto('/');
 			await page.getByRole('button', { name: 'Find my counter' }).click();
 			const dialog = page.getByRole('dialog', { name: 'Find my Radiance counter' });
-			for (const r of ['Lost 50/50', 'Guaranteed', 'Lost 50/50'])
-				await dialog.getByRole('button', { name: `+ ${r}` }).click();
+			for (const r of ['Lost 50/50', 'Featured', 'Lost 50/50', 'Featured'])
+				await dialog.getByRole('button', { name: r, exact: true }).click();
 			await settled(page);
+			expect(await axe(page)).toEqual([]);
+			// Once the counter is settled, and with the question about 5.0.
+			await dialog.getByRole('button', { name: 'Lost 50/50', exact: true }).click();
+			await expect(dialog.getByText('Settled: counter 3', { exact: true })).toBeVisible();
+			expect(await axe(page)).toEqual([]);
+			await dialog.getByRole('button', { name: 'Clear' }).click();
+			await dialog.getByRole('button', { name: 'none since 5.0' }).click();
+			await expect(dialog.getByRole('group', { name: /before 5\.0/ })).toBeVisible();
 			expect(await axe(page)).toEqual([]);
 		});
 

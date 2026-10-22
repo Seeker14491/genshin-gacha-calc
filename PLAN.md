@@ -152,15 +152,55 @@ Analysis rules for any of these:
 - Drop each history's last 5★ / last 100 pulls (OneBST's practice) to avoid stopping-rule bias.
 - Report counts, not just rates, so the band can be re-derived.
 
-**Counter input.** Offer 0, 1, 2, 3 or **Unknown**. Unknown uses the chain's stationary distribution
-as a prior, computed from the current counter-2 setting. With the default:
+**Counter input.** Offer 0, 1, 2, 3 or **Unknown**, or the helper's odds (below). Unknown uses the
+chain's stationary distribution as a prior, computed from the current counter-2 setting. With the
+default:
 - not guaranteed: c = 0/1/2/3 with 36.66% / 36.66% / 18.33% / 8.34%
 - guaranteed (just lost): c = 1/2/3 with 40.73% / 40.73% / 18.54%
 
-A **counter helper** dialog lets the player enter their post-5.0 (from 2024-08-28) sequence of
-character-banner 5★ results (won / lost / guaranteed / Radiance) and derives the counter, starting at
-1. It warns about impossible sequences, such as a loss at counter 3. The UI blocks "guaranteed" with
-c = 0.
+A **counter helper** dialog lets the player enter their latest character-banner 5★ results, newest
+first, as **featured**, **lost 50/50** or **Capturing Radiance**, and derives the counter
+(`model/history.ts`). A featured 5★ is guaranteed right after a loss and a won 50/50 otherwise, so
+the player doesn't label that: the 5★ before it tells, and the list shows which ("Featured ·
+guaranteed"). Before the oldest entry it could be either. The list reads in time order, oldest at
+the top and the latest tagged at the bottom. Its first row is an empty one, outlined and sized like
+an entry, where the next, earlier 5★ goes: the three results as small buttons, or "none since 5.0".
+A pick slides in as a new row just below it; the top entry has a remove button. The helper doesn't
+need the whole history since 5.0 (2024-08-28), which the in-game record (6 months) can't show
+anyway.
+- Before the oldest result entered, the state (c, g) follows the chain's long run at a 5★: the
+  Unknown prior at a 50/50, plus the guaranteed 5★ after each of its losses. Each result then
+  weighs every state by the chance it gave that result (½, ½·r_c, ½·(1 − r_c) or 1), so the helper
+  holds the **posterior odds of each counter now** (Bayes' rule, a forward pass over 8 states).
+- Its possible counters are those with odds above 0. A Radiance always leaves 1, two 50/50 wins in
+  a row 0 and three losses in a row 3. The oldest featured 5★ counts as a win only once the one
+  before it is entered, so three featured 5★s in a row settle 0. A settled counter stays settled,
+  and earlier results that fit can't unsettle it, so once one is left the helper takes no more
+  results: the empty row goes, a green "Settled: counter X" box appears below the list, and focus
+  moves on to "Use counter X".
+- With "none since 5.0" the empty row becomes a "Start of 5.0" row (removable), and the list goes
+  back to 5.0, where the counter started at 1 and a guarantee from a 50/50 lost before 5.0 carried
+  over. When that matters (the first 5★ since 5.0 is featured, or there is none), the helper asks
+  "Was your last 5★ before 5.0 a lost 50/50?" and settles once it is answered; until then both
+  starts count and the counter can't be used. A lost or Radiance first 5★ shows there was no
+  guarantee, so it doesn't ask.
+- Alternating wins and losses never settle it. The player can go further back, pick "none since
+  5.0" (the replay then starts at counter 1, as above), or **use the odds**: the plan's counter
+  becomes `{ recent: [...] }`, the results themselves. The engine turns them into odds with the
+  plan's counter-2 setting, so changing the setting updates them, and mixes the starting states
+  like Unknown does. It rejects impossible results, and a guarantee that doesn't match the latest
+  result. Changing the guarantee in the UI sets the counter to Unknown, with a note.
+- Example (default r₂): featured twice, then lost gives c = 1 / 2 at 77.78% / 22.22%. The second
+  featured 5★ won its 50/50. After the first, counters 0 and 1 hold 70.6% and both drop to 0 with a
+  win; counter 2 (20.2%) leaves 1, and counter 3 can't win.
+- The add row offers only results that keep every step possible. For an open list that rules out
+  just one: a loss right before a loss or a Radiance, since the 5★ after a loss is guaranteed
+  featured. That button is disabled, with the reason under it. Tests check every open list of up to
+  six results at w₂ = default, 50%, 75% and 100%, and that going back to 5.0 never breaks one.
+- A list can still turn impossible afterwards: through a changed counter-2 setting, or by removing
+  the 5★ right after the start of 5.0. The helper then warns at the step, such as a loss at counter
+  3 (or at counter 2 with w₂ = 100%), and replays the nearest possible result. Using the counter
+  needs a sequence without them. The UI blocks "guaranteed" with c = 0.
 
 ### 1.3 Weapon Event banner: 75/25 and the Epitomized Path
 
@@ -715,8 +755,8 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
 ### 4.2 Inputs
 
 - **Starting state.**
-  - Character Event: pity (number + stepper), guaranteed (toggle), Radiance counter (0–3 / Unknown)
-    with the "Find my counter" helper.
+  - Character Event: pity (number + stepper), guaranteed (toggle), Radiance counter (0–3 / Unknown,
+    or the odds from the "Find my counter" helper, shown as e.g. "1 or 2").
   - Weapon Event: pity, guaranteed.
 - **Objectives**: an ordered list of cards. Reorder by drag handle, with ↑/↓ buttons for keyboard and
   touch.
@@ -781,7 +821,8 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
    25–75% box, 5–95% whiskers, a median dot, a mean tick and a confidence picker (50/80/90/95/99%)
    that lists the pulls needed. Each milestone's name and pulls sit on a line above its row, so
    the plot keeps the curves' margins.
-4. **Results table**: the accessible version of all of the above, sortable, with copy-as-text.
+4. **Results table**: the accessible version of all of the above, in the plan's milestone order,
+   with copy-as-text.
 
 Pointing at a milestone anywhere (panel rows, the outcome bar and its list, the legend, pulls-needed
 rows, table rows, the objective cards' chips) marks it in every view: lists highlight it, charts fade
@@ -798,6 +839,8 @@ at most four, and the results table for everything.
   a server.
 - The counter-2 setting is saved like other inputs, but goes into share links only when it differs
   from the default (§1.2).
+- A counter from the helper's odds goes into share links as its 5★ results. The helper's own list
+  stays local.
 
 ---
 
@@ -826,7 +869,7 @@ genshin-gacha-calc/
 │  │  │  ├─ plan/cost.ts        # Starglitter-mode composition (deficit distributions)
 │  │  │  ├─ plan/support-sg.ts  # Starglitter-mode support walks
 │  │  │  ├─ plan/compute.ts     # computePlan(input) → PlanResult
-│  │  │  ├─ model/history.ts    # "Find my counter": replay 5★ results since 5.0
+│  │  │  ├─ model/history.ts    # "Find my counter": replay the latest 5★ results
 │  │  │  ├─ plan/strategy.ts    # Fate Point switch-timing candidates and recommendation
 │  │  │  ├─ testing/            # test oracles: pull-by-pull brute force, BigInt rational chain, path enumeration, per-pull Fate Point optimum, Starglitter support search
 │  │  │  ├─ methodology.ts      # the methodology page's figures, computed from params.ts
@@ -1328,6 +1371,71 @@ fails without its fix.
     rerun.
   - Measured: 163 unit tests (new: `charts/frame.test.ts`) and 46 Playwright tests (new: the phone
     bar holding still and reaching any count shown).
+- Third round:
+  - Dragging an objective down left it held and needed a much longer drag than going up. The list
+    reordered during the drag, and moving the held card's DOM node dropped the handle's pointer
+    capture, so the release never arrived. The swap test also used the pointer, which sits at the
+    card's top, against the neighbor's middle: going down, the pointer had to cross the whole held
+    card first. Now the card follows the pointer, the cards it passes slide out of its way, and the
+    list reorders only on release (`flip` lands the card from under the pointer). A card passes a
+    neighbor once its leading edge crosses the neighbor's middle, the same distance both ways. The
+    page scrolls near the window's edges, and Escape puts the card back.
+  - "Clear all amounts" in the currency budget empties every field (an empty field counts as 0).
+  - The milestones table no longer sorts: its rows keep the plan's order. With the header buttons
+    gone it needed `ScrollTable` to stay keyboard-scrollable at phone width (axe).
+  - The curves lost the "possible from" ticks under the x axis: 2 px marks that sat bunched near 0.
+    Pulls needed and the table still show "possible from".
+  - The counter helper works from the latest 5★s instead of every one since 5.0 (§1.2). Its saved
+    list became `{ results, sinceV5 }`, newest first. When they leave the counter open, the plan can
+    take the **odds of each counter** they leave (§1.2): a third kind of starting counter,
+    `{ recent }`, which the engine turns into odds and expands like Unknown. `NormalizedPlan` now
+    carries either a counter or the odds, so Unknown is expanded there too; the brute-force oracle,
+    the path enumerator and the simulator read the same odds.
+  - Tests: the possible counters against every reachable start state for every sequence of up to
+    six results; the odds against Bayes' rule by path enumeration from a power-iterated long run,
+    for every sequence of up to five results at w₂ = default, 50%, 75% and 100%; a plan with odds
+    against the odds-weighted mix of fixed-counter plans; two odds plans in the brute-force set.
+  - The methodology page shows the odds for four short sequences, computed by the engine.
+  - Once the counter is settled, or the list goes back to 5.0, earlier 5★s can't change it: the
+    helper's add buttons give way to a green "Settled: counter X" box (a new `ok-soft` token), and
+    focus moves from the button just pressed, now gone, to "Use counter X". Undo brings the
+    buttons back. axe also scans the settled dialog in both schemes.
+  - The helper takes three results instead of four: **featured**, lost 50/50 and Capturing
+    Radiance. Whether a featured 5★ won its 50/50 or was guaranteed follows from the 5★ before it,
+    so labelling it again only invited contradictions; the list now shows which it was. Only the
+    oldest entry lost anything. "Guaranteed" there said the 5★ before it was a loss, exactly the
+    odds of entering that loss too (the long run's guaranteed states are its losses' after-states),
+    and "won" said it wasn't, less than entering it. Either now takes that one extra entry.
+  - Fixed: back to 5.0 the replay started without a guarantee, but one from a 50/50 lost before 5.0
+    carried over. A first 5★ since 5.0 entered as guaranteed was flagged impossible and counted as
+    a win (counter 0, not 1), and "no 5★s since 5.0" switched the planner's guarantee off. The
+    helper now asks whether the last 5★ before 5.0 was a lost 50/50 when it matters (§1.2), and the
+    saved helper list keeps the answer (`lostBeforeV5`).
+  - Tests: the replay against every reachable start for every sequence of up to seven results,
+    now also whether each featured 5★ is shown as won, guaranteed or either; Bayes' rule for
+    every sequence of up to six; the 5.0 start with and without the carried guarantee, and
+    unanswered. The browser tests answer the 5.0 question both ways, and axe scans it.
+  - The methodology page's odds examples are five sequences of the new results.
+  - The helper's list reads in time order. It was numbered 1, 2, 3 down from the latest, the
+    reverse of the events, with no hint of where a new entry would land. Now the oldest is at the
+    top and the latest is tagged at the bottom, so the counter after each 5★ reads down to the
+    current one. "Undo last" became a remove button on the top entry, and the settled box moved
+    below the list, next to "Use counter X".
+  - The add buttons first moved into a shaded slot above the list, which still read as a toolbar.
+    Now the list's first row is an insertion row: outlined with dashes, the height of an entry,
+    a + where the entries have their dot, and the results as small buttons. A pick slides in just
+    below it (`slide`, off with reduced motion), and the list scrolls to it. "No earlier ones since
+    5.0" became "or none since 5.0" in that row; it turns the row into a "Start of 5.0 (2024-08-28)
+    → counter 1" row with the question about 5.0 under it and a remove button. Focus follows
+    whichever control replaced the one pressed: "Use counter X" on settling, the question on
+    "none since 5.0", the next remove button after removing.
+  - The helper no longer takes an impossible entry and then warns about it: the add row disables
+    a result that would make a step impossible, with the reason under it. For an open list only a
+    loss right before a loss or a Radiance can be one (tested exhaustively, §1.2). Warnings stay
+    for lists that turn impossible later.
+  - Measured: 181 unit tests and 48 Playwright tests (new: dragging down and back up with the
+    held state cleared, Escape, clearing the currency, the helper settling from recent 5★s, using
+    its odds, and the question about 5.0).
 
 ---
 

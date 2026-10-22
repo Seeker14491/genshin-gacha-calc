@@ -1,7 +1,8 @@
 <script lang="ts">
 	import {
+		counterOdds,
 		counterPrior,
-		DEFAULT_COUNTER2_WIN,
+		formatCounters,
 		MAX_PITY_INPUT,
 		type Counter
 	} from '#lib/engine/index.js';
@@ -15,28 +16,55 @@
 
 	const ch = $derived(store.plan.start.character);
 	const wp = $derived(store.plan.start.weapon);
-	const w2 = $derived(store.plan.settings.counter2Win ?? DEFAULT_COUNTER2_WIN);
-	const prior = $derived(counterPrior(w2, ch.guaranteed));
+	const w2 = $derived(store.counter2Win);
+	/** The odds of each counter: the Unknown prior, or given the helper's 5★s (null if invalid). */
+	const odds = $derived(
+		typeof ch.counter === 'object'
+			? counterOdds(ch.counter.recent, w2, ch.guaranteed)
+			: counterPrior(w2, ch.guaranteed)
+	);
 	let helperOpen = $state(false);
-	let bumped = $state(false);
+	let adjusted = $state<string | null>(null);
 
-	// A guarantee comes from a lost 50/50, which leaves the counter at 1 or more.
+	// A guarantee comes from a lost 50/50, which leaves the counter at 1 or more. With odds from the
+	// helper's 5★s, the latest of them decides the guarantee, so changing it leaves them behind.
 	function setGuaranteed(g: boolean) {
 		ch.guaranteed = g;
-		bumped = g && ch.counter === 0;
-		if (bumped) ch.counter = 1;
+		adjusted = null;
+		if (g && ch.counter === 0) {
+			ch.counter = 1;
+			adjusted = 'Counter set to 1: a lost 50/50 raises it to at least 1.';
+		} else if (typeof ch.counter === 'object') {
+			ch.counter = 'unknown';
+			adjusted = `Counter set to Unknown: your latest 5★ said the next one ${g ? "wasn't" : 'was'} guaranteed.`;
+		}
 	}
 
+	type Choice = Counter | 'unknown' | 'odds';
+	const choice = $derived<Choice>(typeof ch.counter === 'object' ? 'odds' : ch.counter);
+	function choose(c: Choice) {
+		if (c !== 'odds') ch.counter = c;
+	}
+	const possible = $derived([0, 1, 2, 3].filter((c) => (odds?.[c] ?? 0) > 0));
 	const counterOptions = $derived(
-		([0, 1, 2, 3, 'unknown'] as (Counter | 'unknown')[]).map((c) => ({
-			value: c,
-			label: c === 'unknown' ? 'Unknown' : String(c),
-			disabled: c === 0 && ch.guaranteed,
-			title: c === 0 && ch.guaranteed ? 'A guarantee needs counter 1 or more' : undefined
-		}))
+		([0, 1, 2, 3, 'odds', 'unknown'] as Choice[])
+			.filter((c) => c !== 'odds' || choice === 'odds')
+			.map((c) => ({
+				value: c,
+				label:
+					c === 'unknown'
+						? 'Unknown'
+						: c === 'odds'
+							? odds
+								? formatCounters(possible)
+								: 'From 5★s'
+							: String(c),
+				disabled: c === 0 && ch.guaranteed,
+				title: c === 0 && ch.guaranteed ? 'A guarantee needs counter 1 or more' : undefined
+			}))
 	);
-	const priorText = $derived(
-		prior
+	const oddsText = $derived(
+		(odds ?? [])
 			.map((w, c) => (w > 0 ? `${c}: ${(w * 100).toFixed(1)}%` : null))
 			.filter(Boolean)
 			.join(' · ')
@@ -67,18 +95,18 @@
 		<div>
 			<Segmented
 				legend="Capturing Radiance counter"
-				bind:value={ch.counter}
+				bind:value={() => choice, choose}
 				options={counterOptions}
 			/>
 			<FieldIssues issues={store.issuesAt('start.character.counter')} />
-			{#if bumped}
-				<p class="mt-1 text-xs text-muted">
-					Counter set to 1: a lost 50/50 raises it to at least 1.
-				</p>
+			{#if adjusted}
+				<p class="mt-1 text-xs text-muted">{adjusted}</p>
 			{/if}
 			<p class="mt-1 text-xs text-muted">
 				{#if ch.counter === 'unknown'}
-					Unknown uses the long-run mix of counters: {priorText}.
+					Unknown uses the long-run mix of counters: {oddsText}.
+				{:else if typeof ch.counter === 'object'}
+					{#if odds}Odds given your latest 5★s: {oddsText}.{/if}
 				{:else}
 					0 after a recent win, higher after losses; Radiance is certain at 3.
 				{/if}

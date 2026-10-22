@@ -5,9 +5,12 @@ import {
 	CURRENCY_SOURCES,
 	currencyToPulls,
 	DEFAULT_COUNTER2_WIN,
+	FIVE_STAR_RESULTS,
+	MAX_HISTORY,
 	MAX_WEAPON_COPIES,
 	type ConsLevel,
 	type Counter,
+	type CounterEvidence,
 	type CurrencyBreakdown,
 	type CurrencySource,
 	type FatePointChoice,
@@ -23,7 +26,6 @@ export const SCHEMA_VERSION = 1;
 /** One categorical chart hue per objective, never cycled (components/charts/palette.ts). */
 export const MAX_OBJECTIVES = 8;
 export const MAX_NAME_LENGTH = 60;
-export const MAX_HISTORY = 200;
 export const DEFAULT_MAXED_SHARE = 0.5;
 
 export interface UiCharacter {
@@ -67,7 +69,11 @@ export interface UiBudget {
 export interface UiPlan {
 	v: typeof SCHEMA_VERSION;
 	start: {
-		character: { pity: number | null; guaranteed: boolean; counter: Counter | 'unknown' };
+		character: {
+			pity: number | null;
+			guaranteed: boolean;
+			counter: Counter | 'unknown' | CounterEvidence;
+		};
 		weapon: { pity: number | null; guaranteed: boolean };
 	};
 	objectives: UiObjective[];
@@ -77,8 +83,17 @@ export interface UiPlan {
 		counter2Win: number | null;
 		precision: Precision;
 	};
-	/** The counter helper's 5★ results since 5.0, kept so new 5★s can be appended later. */
-	history: FiveStarResult[];
+	/** The counter helper's entries, kept locally so it reopens where it was left. */
+	history: CounterHistory;
+}
+
+export interface CounterHistory {
+	/** Character Event 5★ results, newest first. */
+	results: FiveStarResult[];
+	/** The results go back to 5.0: there were no earlier ones. */
+	sinceV5: boolean;
+	/** The last 5★ before 5.0 was a lost 50/50, so a guarantee carried over; null until answered. */
+	lostBeforeV5: boolean | null;
 }
 
 export function newId(taken: Iterable<string> = []): string {
@@ -122,7 +137,7 @@ export function defaultPlan(): UiPlan {
 			starglitter: { on: false, maxedShare: DEFAULT_MAXED_SHARE }
 		},
 		settings: { counter2Win: null, precision: 2 },
-		history: []
+		history: { results: [], sinceV5: false, lostBeforeV5: null }
 	};
 }
 
@@ -398,7 +413,9 @@ export function sanitizePlan(raw: unknown): UiPlan {
 			character: {
 				pity: numOrNull(ch.pity, 0),
 				guaranteed: bool(ch.guaranteed, false),
-				counter: oneOf(ch.counter, [0, 1, 2, 3, 'unknown'] as const, 'unknown')
+				counter: isObj(ch.counter)
+					? { recent: results(ch.counter.recent) }
+					: oneOf(ch.counter, [0, 1, 2, 3, 'unknown'] as const, 'unknown')
 			},
 			weapon: { pity: numOrNull(wp.pity, 0), guaranteed: bool(wp.guaranteed, false) }
 		},
@@ -423,10 +440,22 @@ export function sanitizePlan(raw: unknown): UiPlan {
 			counter2Win: counter2 === null ? null : counter2Setting(counter2),
 			precision: oneOf(settings.precision, [0, 1, 2, 'full'] as const, 2)
 		},
-		history: (Array.isArray(raw.history) ? raw.history : [])
-			.filter((r): r is FiveStarResult =>
-				['won', 'lost', 'guaranteed', 'radiance'].includes(r as string)
-			)
-			.slice(0, MAX_HISTORY)
+		history: sanitizeHistory(raw.history)
+	};
+}
+
+/** 5★ results, keeping only valid ones. */
+function results(list: unknown): FiveStarResult[] {
+	return (Array.isArray(list) ? list : [])
+		.filter((r): r is FiveStarResult => (FIVE_STAR_RESULTS as readonly unknown[]).includes(r))
+		.slice(0, MAX_HISTORY);
+}
+
+function sanitizeHistory(raw: unknown): CounterHistory {
+	const h = isObj(raw) ? raw : {};
+	return {
+		results: results(h.results),
+		sinceV5: bool(h.sinceV5, false),
+		lostBeforeV5: typeof h.lostBeforeV5 === 'boolean' ? h.lostBeforeV5 : null
 	};
 }

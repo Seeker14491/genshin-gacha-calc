@@ -14,6 +14,7 @@
 		stepper = true,
 		labelHidden = false,
 		inputClass = 'w-20',
+		placeholder,
 		after
 	}: {
 		label: string;
@@ -26,6 +27,7 @@
 		stepper?: boolean;
 		labelHidden?: boolean;
 		inputClass?: string;
+		placeholder?: string;
 		/** Extra controls after the field, on its line. */
 		after?: Snippet;
 	} = $props();
@@ -60,6 +62,7 @@
 			{min}
 			{max}
 			{step}
+			{placeholder}
 			aria-invalid={invalid || undefined}
 			aria-describedby={issues.length || hint ? `d-${uid}` : undefined}
 		/>

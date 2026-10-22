@@ -9,7 +9,7 @@
 // first interval. A switch-timing weapon strategy splits the first interval at the switch pity k:
 // a 5★ arriving before k comes under the held chart, one arriving at k or later under the new one.
 import type { Dist } from '../dist/pmf';
-import { counterPrior, radianceRates, runCharacterChain, type Counter } from '../model/character';
+import { radianceRates, runCharacterChain, type Counter } from '../model/character';
 import { firstIntervalPmf, intervalMax, intervalPmf } from '../model/pity';
 import {
 	runWeaponChain,
@@ -217,8 +217,8 @@ function weaponKernel(
 }
 
 /**
- * The plan's starting carried states with their probabilities. An Unknown counter expands into
- * the counter prior; only counters with positive prior are returned.
+ * The plan's starting carried states with their probabilities. Counter odds (Unknown, or from the
+ * latest 5★s) expand into one state per counter with positive odds.
  */
 export function initialCarries(plan: NormalizedPlan): { carry: Carry; weight: number }[] {
 	const { character: ch, weapon } = plan.start;
@@ -226,9 +226,8 @@ export function initialCarries(plan: NormalizedPlan): { carry: Carry; weight: nu
 		char: { pity: ch.pity, guaranteed: ch.guaranteed, counter },
 		weapon: { pity: weapon.pity, guaranteed: weapon.guaranteed }
 	});
-	if (ch.counter !== 'unknown') return [{ carry: make(ch.counter), weight: 1 }];
-	const prior = counterPrior(plan.counter2Win, ch.guaranteed);
-	return prior
+	if (typeof ch.counter === 'number') return [{ carry: make(ch.counter), weight: 1 }];
+	return ch.counter
 		.map((weight, c) => ({ carry: make(c as Counter), weight }))
 		.filter((x) => x.weight > 0);
 }

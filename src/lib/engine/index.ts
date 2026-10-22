@@ -6,7 +6,16 @@ export { probAt, type Prob, type Exact, type Curve } from './dist/prob';
 export { mean, quantile, type Dist } from './dist/pmf';
 export { formatProb, sci, type Precision, type FormattedProb, type SupportInfo } from './format';
 export { longRunFeaturedRate, counterPrior, type Counter } from './model/character';
-export { replayHistory, type FiveStarResult, type HistoryReplay } from './model/history';
+export {
+	counterOdds,
+	formatCounters,
+	FIVE_STAR_RESULTS,
+	MAX_HISTORY,
+	replayHistory,
+	type CounterOdds,
+	type FiveStarResult,
+	type HistoryReplay
+} from './model/history';
 export { fourStarRefundShare } from './model/starglitter';
 export * from './currency';
 export {

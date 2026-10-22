@@ -3,6 +3,7 @@
 import type { Dist } from '../dist/pmf';
 import type { Curve, Prob } from '../dist/prob';
 import type { Counter } from '../model/character';
+import type { FiveStarResult } from '../model/history';
 
 /** Constellation: −1 = not owned, 0 = C0 … 6 = C6. */
 export type ConsLevel = -1 | 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -13,7 +14,15 @@ export interface CharacterStart {
 	/** Pulls since the last 5★ on the Character Event banner, 0–89. */
 	pity: number;
 	guaranteed: boolean;
-	counter: Counter | 'unknown';
+	counter: Counter | 'unknown' | CounterEvidence;
+}
+
+/**
+ * A counter known only through the latest Character Event 5★ results, newest first, which don't
+ * settle it: its odds given them, from the long run before the oldest (PLAN.md §1.2).
+ */
+export interface CounterEvidence {
+	recent: FiveStarResult[];
 }
 
 export interface WeaponStart {

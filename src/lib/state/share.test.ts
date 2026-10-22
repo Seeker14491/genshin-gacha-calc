@@ -19,16 +19,26 @@ describe('share links (PLAN.md §4.4)', () => {
 	it('round-trip the plan, keeping the reader’s local preferences', () => {
 		const p = plan();
 		p.settings.precision = 'full';
-		p.history = ['lost'];
+		p.history = { results: ['lost'], sinceV5: false, lostBeforeV5: null };
 		const mine = defaultPlan();
 		mine.settings.precision = 0;
-		mine.history = ['won', 'won'];
+		mine.history = { results: ['featured'], sinceV5: true, lostBeforeV5: true };
 		const got = decodeShare(encodeShare(p), mine)!;
 		expect(samePlan(got, p)).toBe(true);
 		expect(got.objectives).toEqual(p.objectives);
 		expect(got.start).toEqual(p.start);
 		expect(got.settings.precision).toBe(0);
-		expect(got.history).toEqual(['won', 'won']);
+		expect(got.history).toEqual({ results: ['featured'], sinceV5: true, lostBeforeV5: true });
+	});
+
+	it('carry a counter from the latest 5★s, but not the helper’s own list', () => {
+		const p = plan();
+		p.start.character.counter = { recent: ['featured', 'lost', 'featured'] };
+		p.start.character.guaranteed = false;
+		p.history = { results: ['featured', 'lost', 'featured'], sinceV5: false, lostBeforeV5: null };
+		const got = decodeShare(encodeShare(p), defaultPlan())!;
+		expect(got.start.character.counter).toEqual({ recent: ['featured', 'lost', 'featured'] });
+		expect(got.history).toEqual(defaultPlan().history);
 	});
 
 	it('include the Starglitter setting only when it is on', () => {

@@ -5,7 +5,10 @@ import { charPlan, SMALL_PLANS } from '../testing/plans';
 import { PlanCache } from './compose';
 import { computePlan } from './compute';
 import { normalizePlan } from './normalize';
-import type { PlanInput } from './types';
+import type { Counter } from '../model/character';
+import { counterOdds, type FiveStarResult } from '../model/history';
+import { DEFAULT_COUNTER2_WIN } from '../model/params';
+import type { ConsLevel, PlanInput } from './types';
 
 /** |a − b| ≤ tol·max(|a|, |b|), with exact agreement required at 0. */
 function expectRelClose(a: number, b: number, tol: number, what: string) {
@@ -180,7 +183,38 @@ describe('computePlan', () => {
 			)
 		).toEqual(['target-not-above-current']);
 		expect(codes(bad((p) => (p.budget = -1)))).toEqual(['budget-range']);
+		const recent =
+			(r: unknown[], guaranteed = false) =>
+			(p: PlanInput) => {
+				p.start.character.counter = { recent: r as FiveStarResult[] };
+				p.start.character.guaranteed = guaranteed;
+			};
+		expect(codes(bad(recent(['featured', 'teleported'])))).toEqual(['counter-results']);
+		expect(codes(bad(recent(['featured', 'lost', 'lost'])))).toEqual([
+			'counter-results-impossible'
+		]);
+		expect(codes(bad(recent(['lost', 'featured'])))).toEqual(['counter-results-guarantee']);
+		expect(codes(bad(recent(['featured'], true)))).toEqual(['counter-results-guarantee']);
+		expect(bad(recent(['lost', 'featured'], true)).ok).toBe(true);
 		expect(bad(() => {}).ok).toBe(true);
+	});
+
+	it('a counter from the latest 5★s mixes the plans of each counter by its odds', () => {
+		const spec = { objectives: [[-1, 1]] as [ConsLevel, number][], guaranteed: true, pity: 10 };
+		const odds = counterOdds(['lost', 'featured'], DEFAULT_COUNTER2_WIN, true)!;
+		const mixed = computePlan(charPlan({ ...spec, counter: { recent: ['lost', 'featured'] } }));
+		const by = odds.map((w, c) =>
+			w > 0 ? computePlan(charPlan({ ...spec, counter: c as Counter })) : null
+		);
+		mixed.milestones.forEach((m, i) => {
+			for (const N of [1, 60, 90, 150, 250]) {
+				const want = by.reduce(
+					(s, r, c) => s + (r ? odds[c] * probAt(r.milestones[i], N).p : 0),
+					0
+				);
+				expect(probAt(m, N).p).toBeCloseTo(want, 12);
+			}
+		});
 	});
 
 	it('accepts the counter-2 setting at both ends and warns on certain weapon pity', () => {

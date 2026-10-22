@@ -3,6 +3,7 @@
 // the engine never uses them.
 import type { Dist } from './dist/pmf';
 import { counterPrior, longRunFeaturedRate, radianceRates } from './model/character';
+import { counterOdds, type CounterOdds, type FiveStarResult } from './model/history';
 import { DEFAULT_COUNTER2_WIN, FOUR_STAR, PITY, RADIANCE, type Banner } from './model/params';
 import { intervalMax, intervalPmf, meanInterval, rate } from './model/pity';
 import { fiveStarPullLoss, fourStarRates, fourStarRefundShare } from './model/starglitter';
@@ -77,7 +78,17 @@ export interface RadianceFacts {
 	/** "Unknown" counter prior, not guaranteed and guaranteed. */
 	prior: [number, number, number, number];
 	priorGuaranteed: [number, number, number, number];
+	/** Counter odds after a few 5★s that leave it open, oldest first. */
+	fromRecent: { results: FiveStarResult[]; odds: CounterOdds }[];
 }
+
+const RECENT_EXAMPLES: FiveStarResult[][] = [
+	['featured'],
+	['featured', 'featured'],
+	['featured', 'featured', 'lost'],
+	['lost', 'featured', 'featured'],
+	['lost', 'featured', 'lost']
+];
 
 export function radianceFacts(counter2Win = DEFAULT_COUNTER2_WIN): RadianceFacts {
 	const r = radianceRates(counter2Win);
@@ -89,7 +100,11 @@ export function radianceFacts(counter2Win = DEFAULT_COUNTER2_WIN): RadianceFacts
 		longRun: longRunFeaturedRate(counter2Win),
 		longRunRange: [longRunFeaturedRate(0.5), longRunFeaturedRate(1)],
 		prior: counterPrior(counter2Win, false),
-		priorGuaranteed: counterPrior(counter2Win, true)
+		priorGuaranteed: counterPrior(counter2Win, true),
+		fromRecent: RECENT_EXAMPLES.map((results) => ({
+			results,
+			odds: counterOdds([...results].reverse(), counter2Win, results.at(-1) === 'lost')!
+		}))
 	};
 }
 

@@ -1,5 +1,12 @@
 // Validation → canonical plan, plus user-facing issues.
-import type { Counter } from '../model/character';
+import { counterPrior, type Counter } from '../model/character';
+import {
+	counterOdds,
+	FIVE_STAR_RESULTS,
+	MAX_HISTORY,
+	replayHistory,
+	type CounterOdds
+} from '../model/history';
 import { COUNTER2_WIN_RANGE, DEFAULT_COUNTER2_WIN, MAX_PITY_INPUT } from '../model/params';
 import { MAX_WEAPON_COPIES, type Decision, type Slot } from '../model/weapon';
 import { NOT_OWNED, type Issue, type PlanInput, type WeaponSlot, type WeaponTarget } from './types';
@@ -54,7 +61,8 @@ export interface NormalizedPlan {
 	/** Starglitter mode: the slider t and the Starglitter in hand. */
 	starglitter: { t: number; leftover: number } | null;
 	start: {
-		character: { pity: number; guaranteed: boolean; counter: Counter | 'unknown' };
+		/** A known counter, or the odds of each: the Unknown prior, or given the latest 5★s. */
+		character: { pity: number; guaranteed: boolean; counter: Counter | CounterOdds };
 		weapon: { pity: number; guaranteed: boolean };
 	};
 	objectives: NormObjective[];
@@ -71,7 +79,8 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 
 	const counter2Win = input.model?.radianceCounter2Win ?? DEFAULT_COUNTER2_WIN;
 	const [w2Min, w2Max] = COUNTER2_WIN_RANGE;
-	if (typeof counter2Win !== 'number' || !(counter2Win >= w2Min && counter2Win <= w2Max)) {
+	const w2Valid = typeof counter2Win === 'number' && counter2Win >= w2Min && counter2Win <= w2Max;
+	if (!w2Valid) {
 		error(
 			'model.radianceCounter2Win',
 			'counter2-range',
@@ -87,7 +96,43 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 			`Character pity must be a whole number from 0 to ${MAX_PITY_INPUT.character}.`
 		);
 	}
-	if (ch.counter !== 'unknown' && !(isInt(ch.counter) && ch.counter >= 0 && ch.counter <= 3)) {
+	let counter: Counter | CounterOdds | null = null;
+	const c = ch.counter;
+	if (typeof c === 'object' && c !== null) {
+		const { recent } = c;
+		if (
+			!Array.isArray(recent) ||
+			recent.length > MAX_HISTORY ||
+			!recent.every((r) => FIVE_STAR_RESULTS.includes(r))
+		) {
+			error(
+				'start.character.counter',
+				'counter-results',
+				`The 5★ results behind the counter must each be featured, lost or Radiance, at most ${MAX_HISTORY}.`
+			);
+		} else if (w2Valid) {
+			const replay = replayHistory(recent, { counter2Win });
+			if (replay.warnings) {
+				error(
+					'start.character.counter',
+					'counter-results-impossible',
+					'Your 5★ results for the counter include an impossible step. Fix it in Find my counter.'
+				);
+			} else if (replay.guaranteed !== null && replay.guaranteed !== ch.guaranteed) {
+				error(
+					'start.character.counter',
+					'counter-results-guarantee',
+					replay.guaranteed
+						? 'Your latest 5★ was a lost 50/50, so the next one is guaranteed featured.'
+						: 'Your latest 5★ was not a lost 50/50, so the next one is not guaranteed.'
+				);
+			} else counter = counterOdds(recent, counter2Win, ch.guaranteed);
+		}
+	} else if (c === 'unknown') {
+		if (w2Valid) counter = counterPrior(counter2Win, ch.guaranteed);
+	} else if (isInt(c) && c >= 0 && c <= 3) {
+		counter = c;
+	} else {
 		error(
 			'start.character.counter',
 			'counter-range',
@@ -258,7 +303,7 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 			budget,
 			starglitter,
 			start: {
-				character: { pity: ch.pity, guaranteed: ch.guaranteed, counter: ch.counter },
+				character: { pity: ch.pity, guaranteed: ch.guaranteed, counter: counter! },
 				weapon: { pity: wp.pity, guaranteed: wp.guaranteed }
 			},
 			objectives
