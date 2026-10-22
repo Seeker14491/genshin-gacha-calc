@@ -7,7 +7,9 @@ import {
 	FourStarRefunds,
 	maxedCount,
 	StandardLosses,
-	stationary4
+	stationary4,
+	TAIL,
+	type FourStarSpec
 } from './starglitter';
 import { fourStarOracle, fourStarOracleMaxed } from '../testing/fourstar';
 
@@ -15,18 +17,29 @@ const at = (d: Dist, x: number) =>
 	x >= d.start && x < d.start + d.p.length ? d.p[x - d.start] : 0;
 const meanOf = (d: Dist) => d.p.reduce((s, p, i) => s + (d.start + i) * p, 0);
 
+/** Q_L for a stream from the stationary start. */
+function refundsAfter(spec: Omit<FourStarSpec, 'poolDropsBefore'>, L: number): Dist {
+	const q = new FourStarRefunds({ ...spec, poolDropsBefore: 0 });
+	for (let i = 0; i < L; i++) q.next();
+	return q.next();
+}
+
+const dense = (d: Dist) => Float64Array.from({ length: d.start + d.p.length }, (_, x) => at(d, x));
+
 /**
- * The tail cuts (§2.8) move no entry by more than 10⁻²⁴ of the largest; entries well above that
- * agree to rounding. Checked over the oracle's whole range, so entries cut or added count too.
+ * After L pulls the tail cuts (§2.8) leave no entry low by more than 2L · TAIL, and none high;
+ * entries well above that agree to rounding. Checked over the whole range, so entries cut count too.
  */
-function expectMatches(d: Dist, oracle: Float64Array, what: string) {
-	const top = Math.max(...oracle);
-	oracle.forEach((x, i) => {
-		const diff = Math.abs(at(d, i) - x);
-		expect(diff, `${what}, ${i} Starglitter`).toBeLessThanOrEqual(1e-24 * top + 1e-12 * x);
-		if (x >= 1e-12 * top) expect(diff / x, `${what}, ${i} Starglitter`).toBeLessThan(1e-9);
+function expectMatches(d: Dist, exact: Float64Array, L: number, what: string) {
+	const top = Math.max(...exact);
+	exact.forEach((x, i) => {
+		const diff = at(d, i) - x;
+		expect(-diff, `${what}, ${i} Starglitter`).toBeLessThanOrEqual(2 * L * TAIL + 1e-12 * x);
+		expect(diff, `${what}, ${i} Starglitter`).toBeLessThanOrEqual(1e-12 * x);
+		if (x >= 1e-12 * top)
+			expect(Math.abs(diff) / x, `${what}, ${i} Starglitter`).toBeLessThan(1e-9);
 	});
-	expect(d.start + d.p.length).toBeLessThanOrEqual(oracle.length);
+	expect(d.start + d.p.length).toBeLessThanOrEqual(exact.length);
 	expect(total(d)).toBeCloseTo(1, 12);
 }
 
@@ -109,19 +122,28 @@ describe('4★ refunds', () => {
 				['character', 0.5, 110],
 				['weapon', 0, 100]
 			] as const) {
-				const q = new FourStarRefunds({ banner, t, poolDropsBefore: 0 });
-				for (let i = 0; i < L; i++) q.next();
-				expectMatches(q.next(), fourStarOracle(banner, t, L), `${banner}, t = ${t}`);
+				const d = refundsAfter({ banner, t }, L);
+				expectMatches(d, fourStarOracle(banner, t, L), L, `${banner}, t = ${t}`);
 			}
 		}
 	);
 
-	it('stays within the tail cuts over long runs (t = 1, exact by type)', () => {
+	it('stays within the tail cuts over long runs', { timeout: 60_000 }, () => {
 		// As long as the longest objective needs (~1,500 pulls for R5/R5), where the cuts add up most.
+		// At t = 1 every 4★ pays by its type, so a walk over pity and the guarantee is exact. Elsewhere
+		// the reference is the stream uncut (only zeros dropped), which the oracle above checks.
+		const L = 1500;
 		for (const banner of ['character', 'weapon'] as const) {
-			const q = new FourStarRefunds({ banner, t: 1, poolDropsBefore: 0 });
-			for (let i = 0; i < 1500; i++) q.next();
-			expectMatches(q.next(), fourStarOracleMaxed(banner, 1500), `${banner}, t = 1`);
+			const d = refundsAfter({ banner, t: 1 }, L);
+			expectMatches(d, fourStarOracleMaxed(banner, L), L, `${banner}, t = 1`);
+		}
+		for (const [banner, t] of [
+			['weapon', 0],
+			['character', 0],
+			['character', 0.5]
+		] as const) {
+			const uncut = dense(refundsAfter({ banner, t, tail: 0 }, L));
+			expectMatches(refundsAfter({ banner, t }, L), uncut, L, `${banner}, t = ${t}`);
 		}
 	});
 

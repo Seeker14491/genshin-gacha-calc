@@ -622,10 +622,11 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
     in full precision, with a tooltip. Exact 0% and 100% still come from §2.7. A difference of two
     curves (an outcome step) carries the sum of their floors, rounded up to a power of ten for
     the nines.
-  - Refund distributions are cut at their tails: each pull or 4★ moves no entry by more than
-    10⁻²⁴ of the largest, and over 1,500 pulls the cuts add up to less than that (checked
-    against exact walks). Entries within a few times 10⁻²⁴ of the largest lose relative
-    precision; they are twelve orders below the floor above.
+  - The 4★ refund stream cuts its tails: each pull cuts at most 10⁻³⁰ of probability from the
+    drop counts, and each 4★ at most 10⁻³⁰ from the refund states. Every later step keeps or
+    loses mass, so after L pulls no refund probability is low by more than 2L × 10⁻³⁰
+    (3 × 10⁻²⁷ at 1,500 pulls) and none is high. Tests check this against exact walks and
+    against the stream uncut.
 - For each milestone, the worker returns `cdf[N]` (prefix sums) **and** `sf[N]` (suffix sums). P is
   read from `cdf` and 1 − P from `sf`. Each is accurate when small: P(C6 within 7 pulls) ≈ 2e-18,
   and the chance that one 5★ takes the full 90 pulls is 7.2e-8.
@@ -656,18 +657,23 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
   distribution of losses and headroom is one step back (§2.6), so neither multiplies the states.
   The cost is in the 4★ tables, one per objective and t, built up to the longest pull count the
   objective can need (~1,100 pulls for C6, ~1,500 for R5/R5), in the FFT convolutions and in the
-  support walks. Measured in Node, Unknown counter (phase 6): cold is a fresh process; warm is
-  after one earlier computation of the same plan at another slider position, as when the slider
-  moves.
-  - C6 + R5/R5 + C6 + R5/R5 (two-weapon cards): 411–528 ms cold across the slider, **at or
-    over the 500 ms target for t ≤ 0.25** (499–528 ms); 345–463 ms warm. C6 + R5 + C6 + R5 with
-    one-weapon cards: 220–320 ms cold
-  - C6 + R5: 108–155 ms; R5/R5 alone: 75–88 ms
+  support walks. Measured in Node, Unknown counter (review fixes, 2026-10-21; the pre-review
+  engine in parentheses, measured the same day, which ran 1–8% slower than in phase 6): cold is a
+  fresh process; warm is after one earlier computation of the same plan at another slider
+  position, as when the slider moves.
+  - C6 + R5/R5 + C6 + R5/R5 (two-weapon cards): 508–602 ms cold across the slider (436–568),
+    **over the 500 ms target at every t**; 426–514 ms warm (360–482). C6 + R5 + C6 + R5 with
+    one-weapon cards: 256–314 ms cold (229–323)
+  - C6 + R5: 129–150 ms (114–159); R5/R5 alone: 113–140 ms (78–93)
   - The slider commits on release, and the previous result stays visible (dimmed) meanwhile.
-  - The 4★ tables take over a third of the extreme plan. Every 4★ state reads its whole refund
-    distribution on every pull, so going further there needs coarser tails or approximate C6 odds,
-    which §2.8 rules out. Cold runs also spend part of their time in code V8 has not fully
-    optimized yet.
+  - The 4★ stream splits when 4★s drop from what they pay (§2.6): the drop types run once per 4★
+    count, over 120 trio states at t = 0, and each pull mixes them by the chance of each count.
+    On character banners that beats walking every 4★ state with approximate C6 odds, as before
+    the review (63 vs 83 ms for 1,100 pulls at t = 0). Weapon banners have no trio, and there the
+    per-pull mixture makes the stream twice as slow as the walk it replaced (48 vs 25 ms for
+    1,500 pulls at t = 0), which is where the slowdown above comes from. A walk needs the off-banner
+    ownership by pulls instead of by 4★s: a second approximation, not taken. Cold runs also spend
+    part of their time in code V8 has not fully optimized yet.
 
 ---
 
@@ -1215,6 +1221,36 @@ fails without its fix.
     1 − P < 10⁻¹². The floor is now rounded up to a power of ten.
   - Reconciling hidden series cleared the set before reading what to keep, which is derived from
     it. Removing a hidden milestone showed the others.
+- A third review found the 4★ cut still not bounded over long runs away from t = 1. On the weapon
+  banner at t = 0, after 1,500 pulls, an entry was 2.1 × 10⁻²⁴ of the largest below the uncut
+  stream. Cuts sized against the current largest entry have no cumulative bound, since that
+  entry shrinks as the distribution spreads. Both cuts are now absolute budgets: 10⁻³⁰ of
+  probability per pull from the drop counts, and 10⁻³⁰ per 4★ from the refund states. After L
+  pulls no entry is low by more than 2L × 10⁻³⁰, and none is high (§2.8). Over 1,500 pulls the
+  worst entry is 1.6 × 10⁻³⁰ below the uncut stream (t = 0 and 0.5, both banners) and 4 × 10⁻³¹
+  below the exact walk (t = 1). The stream is as fast as before, within 5%.
+- Validation (`VALIDATE_SCALE=10`, 27 tests, all passing, 55 minutes) ran on the first round of
+  fixes. The later changes to the cuts move values by under 10⁻²³. Starglitter off: unchanged,
+  max z 3.38. Starglitter on, max |Δ| against the simulator, where it changed by more than
+  0.001 pp (now on the methodology page):
+
+  | Scenario | Phase 6 (pp) | Now (pp) |
+  |---|---|---|
+  | C2, t = 0 | 0.123 | 0.090 |
+  | C6, t = 0 / 0.5 | 0.092 / 0.037 | 0.049 / 0.023 |
+  | C6 + R5, t = 0 | 0.115 | 0.084 |
+  | R1, t = 0 | 0.029 | 0.025 |
+
+  The largest error beyond 2σ is now 0.058 pp (C2, t = 0), down from 0.095. The 4★ tables now
+  match the simulator in spread as well as in mean. For characters at t = 0, at 400 pulls, the sd
+  is 12.65 vs 12.63 and the worst CDF gap is 0.10 pp; before, those were 10.78 and 4.21 pp. What
+  remains for characters at t = 0 is at C0 near 86 fates (0.071 pp, z 6.4), unchanged by the fix.
+  On the weapon banner at t = 0 the tables stay a little wide over long runs (sd 6.88 vs 6.54 at
+  400 pulls, CDF gap 1.4 pp). Their only approximation left is expected pool ownership.
+- Performance (§2.9): the extreme plan is 4–17% slower cold than before the review (566 vs
+  504 ms at t = 0.5), and R5/R5 alone 45–51%. The character-banner stream got faster and the
+  weapon-banner stream slower. Plans with one-weapon cards are within 3% except at t = 1 (+12%).
+- Measured: 159 unit tests (new file: `worker/client.test.ts`) and 37 Playwright tests.
 
 ---
 

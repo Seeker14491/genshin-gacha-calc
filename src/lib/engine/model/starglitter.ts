@@ -254,17 +254,19 @@ function poissonTail(lambda: number, k: number): number {
 }
 
 /**
- * Tail cuts of the refund distributions (§2.8 exception): each 4★ or pull cuts at most this share of
- * the largest entry from any entry of the whole, shared out over the states and drop counts. Over
- * 1,500 pulls the cuts still move no entry by more than that (checked against exact walks).
+ * Tail cuts of the refund distributions (§2.8 exception): each pull cuts at most this much
+ * probability from the drop counts, and each 4★ at most this much from the refund states. Every
+ * later step keeps or loses mass, so after L pulls no entry of Q_L is low by more than 2L · TAIL.
  */
-const TAIL = 1e-24;
+export const TAIL = 1e-30;
 
 export interface FourStarSpec {
 	banner: Banner;
 	t: number;
 	/** Expected off-banner 4★ character drops earlier in the plan. */
 	poolDropsBefore: number;
+	/** The tail cut, TAIL unless a test turns it off. */
+	tail?: number;
 }
 
 /** Where a featured drop goes from a trio state: its probability, refund and the state after it. */
@@ -399,12 +401,9 @@ export class FourStarRefunds {
 				if (i < S)
 					for (let j = 0; j < 3; j++) addScaled(next[S + s], d, (1 - pf) * other[j], VALUE_SG[j]);
 			});
-			const total = mix(next);
-			let top = 0;
-			for (let i = 0; i < total.p.length; i++) top = Math.max(top, total.p[i]);
-			const cut = (TAIL * top) / (2 * S);
-			this.states = next.map((d) => trimTails(d, cut) ?? sum(1, 0));
-			this.byDrops.push(total);
+			this.byDrops.push(mix(next));
+			const budget = (this.spec.tail ?? TAIL) / (4 * S); // two ends of 2S states
+			this.states = next.map((d) => trimMass(d, budget) ?? sum(1, 0));
 		}
 		return this.byDrops[n];
 	}
@@ -417,8 +416,6 @@ export class FourStarRefunds {
 		const Ds: Dist[] = [];
 		for (let i = 0; i < n.p.length; i++) Ds.push(this.drops(n.start + i));
 		const out = mix(Ds, n.p);
-		let top = 0;
-		for (let i = 0; i < out.p.length; i++) top = Math.max(top, out.p[i]);
 		// One more pull: a 4★ resets pity and adds a drop.
 		const lo = Math.min(...this.counts.map((d) => (d.p.length ? d.start : Infinity)));
 		const hi = Math.max(...this.counts.map((d) => d.start + d.p.length - 1));
@@ -430,9 +427,7 @@ export class FourStarRefunds {
 			if (r < 1) next[k + 1] = { start: d.start, p: d.p.map((x) => x * (1 - r)) };
 			addScaled(next[0], d, r, 1);
 		}
-		// Every count feeds every refund entry, so what is cut here is a total: at most TAIL of the
-		// refund's largest entry, over all pities and both ends.
-		const budget = (TAIL * top) / (2 * hard);
+		const budget = (this.spec.tail ?? TAIL) / (2 * hard); // two ends of each pity
 		this.counts = next.map((d) => trimMass(d, budget) ?? sum(1, 0));
 		this.L++;
 		return out;
@@ -497,25 +492,13 @@ function addScaled(dst: Dist, s: Dist, w: number, by: number): void {
 	for (let i = 0; i < p.length; i++) q[o + i] += w * p[i];
 }
 
-/** Drops at most `budget` of mass (and any zeros) from each end of a distribution; null when none is left. */
+/** Cuts at most `budget` of mass (and any zeros) from each end of a distribution; null if none is left. */
 function trimMass(d: Dist, budget: number): Dist | null {
 	let lo = 0;
 	let hi = d.p.length - 1;
 	for (let cut = 0; lo <= hi && cut + d.p[lo] <= budget; lo++) cut += d.p[lo];
+	for (let cut = 0; hi >= lo && cut + d.p[hi] <= budget; hi--) cut += d.p[hi];
 	if (lo > hi) return null;
-	for (let cut = 0; cut + d.p[hi] <= budget; hi--) cut += d.p[hi];
-	if (lo === 0 && hi === d.p.length - 1) return d;
-	return { start: d.start + lo, p: d.p.slice(lo, hi + 1) };
-}
-
-/** Drops the entries below `cut` (or zero) at either end of a distribution; null when none is left. */
-function trimTails(d: Dist, cut: number): Dist | null {
-	const keep = (x: number) => x > 0 && x >= cut;
-	let lo = 0;
-	let hi = d.p.length - 1;
-	while (lo <= hi && !keep(d.p[lo])) lo++;
-	if (lo > hi) return null;
-	while (!keep(d.p[hi])) hi--;
 	if (lo === 0 && hi === d.p.length - 1) return d;
 	return { start: d.start + lo, p: d.p.slice(lo, hi + 1) };
 }
