@@ -9,9 +9,9 @@
 //   objective's losses depends only on how many there were.
 // - 4★s: refunds are random, from the 4★ pity chain (`FourStarRefunds`). The 4★ process runs
 //   independently of the 5★ one (a 5★ only pushes a due 4★ back one pull), so an objective's 4★
-//   refund given its pull count has its own distribution. The featured trio's ownership is tracked
-//   exactly; the off-banner pool's is its expectation at that pull, an approximation measured by
-//   the simulator.
+//   refund given its pull count has its own distribution. The featured trio's copies are tracked
+//   exactly; the off-banner pool's ownership is its expectation after the 4★s so far, an
+//   approximation measured by the simulator.
 import type { Dist } from '../dist/pmf';
 import { COPIES_TO_C6, FOUR_STAR, POOLS, STARGLITTER, type Banner } from './params';
 
@@ -253,34 +253,10 @@ function poissonTail(lambda: number, k: number): number {
 	return Math.max(0, 1 - below);
 }
 
-/** P(Binomial(n, 1/3) ≥ k). */
-function binomialThirdTail(n: number, k: number): number {
-	if (n < k) return 0;
-	let term = (2 / 3) ** n;
-	let below = 0;
-	for (let i = 0; i < k; i++) {
-		below += term;
-		term *= ((n - i) / (i + 1)) * 0.5;
-	}
-	return Math.max(0, 1 - below);
-}
-
 /**
- * Featured drops beyond this count are merged into it: a trio member then has copies with
- * probability 1 − 10⁻²⁸ and is at C6 with probability 1 − 10⁻²⁰, so its values no longer change.
+ * Entries below this share of the largest are dropped from refund distributions (§2.8 exception).
+ * The cut is shared out over the states, so no entry of the whole loses more than that.
  */
-const FEATURED_CAP = 160;
-
-/** For a trio member after F featured drops: P(no copies) and P(C6 or beyond), by F. */
-const trioOdds = { none: [] as number[], maxed: [] as number[] };
-function trioAt(F: number): void {
-	for (let f = trioOdds.none.length; f <= F; f++) {
-		trioOdds.none.push((2 / 3) ** f);
-		trioOdds.maxed.push(binomialThirdTail(f, COPIES_TO_C6));
-	}
-}
-
-/** Entries below this share of the largest are dropped from refund distributions (§2.8 exception). */
 const TAIL = 1e-24;
 
 export interface FourStarSpec {
@@ -290,49 +266,100 @@ export interface FourStarSpec {
 	poolDropsBefore: number;
 }
 
+/** Where a featured drop goes from a trio state: its probability, refund and the state after it. */
+interface TrioMove {
+	p: number;
+	refund: number;
+	next: number;
+}
+
+/**
+ * Featured drops by trio state: the copies pulled of each unmaxed featured character, sorted and
+ * capped at COPIES_TO_C6 (one at C6 pays like a maxed one). State 0 owns none of them. On the weapon
+ * banner the featured 4★s are weapons, so there is one state.
+ */
+function trioMoves(banner: Banner, unmaxed: number): TrioMove[][] {
+	if (banner === 'weapon') return [[{ p: 1, refund: STARGLITTER.weapon4, next: 0 }]];
+	const states: number[][] = [];
+	const build = (s: number[]) => {
+		if (s.length === unmaxed) states.push(s);
+		else for (let c = s.at(-1) ?? 0; c <= COPIES_TO_C6; c++) build([...s, c]);
+	};
+	build([]);
+	const index = new Map(states.map((s, i) => [s.join(), i]));
+	const share = 1 / POOLS.featured4;
+	const maxed = POOLS.featured4 - unmaxed;
+	return states.map((s, i) => {
+		const moves: TrioMove[] = [];
+		if (maxed) moves.push({ p: maxed * share, refund: STARGLITTER.char4[2], next: i });
+		s.forEach((c, j) => {
+			if (j > 0 && s[j - 1] === c) {
+				moves[moves.length - 1].p += share;
+				return;
+			}
+			const next = [...s];
+			next[j] = Math.min(c + 1, COPIES_TO_C6);
+			next.sort((a, b) => a - b);
+			const refund = STARGLITTER.char4[copyTier(c)];
+			moves.push({ p: share, refund, next: index.get(next.join())! });
+		});
+		return moves;
+	});
+}
+
 /**
  * Streams Q_L, the distribution of an objective's 4★ refund over its first L pulls, for
  * L = 0, 1, 2, … The 4★ chain starts from its stationary state.
  *
- * Featured characters (a fresh trio per character objective) are tracked by how many of the
- * unmaxed ones are owned, so each pays 0 exactly once; a duplicate's step from 2 to 5 at C6 uses the
- * copy odds given the featured drops in its 4★ state. Off-banner characters pay by their expected
- * ownership, which is close to exact for a pool of 45.
+ * When 4★s drop depends only on 4★ pity, and what drops (featured or not, and which character) only
+ * on the drops before, so the two run separately: Q_L = Σ_n P(n 4★s in L pulls) · D_n, with D_n the
+ * refund of the first n 4★s. (At the stationary start, pity and the 4★ guarantee are independent.)
+ *
+ * The featured trio (a fresh one per character objective) is tracked exactly: each state of D_n
+ * carries the copies pulled of every unmaxed featured character, so a drop pays 0, 2 or 5 by the
+ * copies its character really has. Off-banner characters pay by their expected ownership after the
+ * 4★s so far, which is close to exact for a pool of 45.
  */
 export class FourStarRefunds {
 	/** Pulls made so far (Q_L is the distribution after L pulls). */
 	L = 0;
-	/** Refund so far by state ((k·2 + g)·(u + 1) + d), as w·p; waiting states share arrays. */
-	private states: Scaled[];
-	/** Featured drops so far by 4★ state (k·2 + g): only the character banner needs it. */
-	private featCount: Scaled[] | null;
-	private readonly rates: ReturnType<typeof fourStarRates>;
-	/** Unmaxed featured characters (u), and the number of owned ones takes u + 1 values. */
-	private readonly unmaxed: number;
-	private readonly width: number;
+	private readonly moves: TrioMove[][];
+	/** Expected off-banner characters per 4★. */
+	private readonly offShare: number;
+	/** 4★s so far after L pulls, by 4★ pity. */
+	private counts: Dist[];
+	/** D_n for n = 0, 1, …, extended on demand. */
+	private readonly byDrops: Dist[] = [];
+	/** Refund after the last D_n's drops, by state g·S + trio state (g = 1: next 4★ featured). */
+	private states: Dist[];
 
 	constructor(private readonly spec: FourStarSpec) {
-		const pi = stationary4(spec.banner);
-		const character = spec.banner === 'character';
-		this.unmaxed = character ? POOLS.featured4 - maxedCount(POOLS.featured4, spec.t) : 0;
-		this.width = this.unmaxed + 1;
-		this.states = [];
-		for (const m of pi) {
-			for (let d = 0; d < this.width; d++) {
-				this.states.push(d === 0 ? { start: 0, p: Float64Array.of(1), w: m } : NONE);
-			}
+		const { banner } = spec;
+		const { hard } = FOUR_STAR[banner];
+		const unmaxed =
+			banner === 'character' ? POOLS.featured4 - maxedCount(POOLS.featured4, spec.t) : 0;
+		this.moves = trioMoves(banner, unmaxed);
+		const rates = fourStarRates(banner);
+		this.offShare = rates.offCharacter / rates.all;
+		const pi = stationary4(banner);
+		const one = (w: number): Dist => ({ start: 0, p: Float64Array.of(w) });
+		this.counts = Array.from({ length: hard }, (_, k) => one(pi[k * 2] + pi[k * 2 + 1]));
+		const S = this.moves.length;
+		this.states = Array.from({ length: 2 * S }, () => sum(1, 0));
+		for (let g = 0; g < 2; g++) {
+			let w = 0;
+			for (let k = 0; k < hard; k++) w += pi[k * 2 + g];
+			this.states[g * S] = one(w);
 		}
-		this.rates = fourStarRates(spec.banner);
-		this.featCount = character
-			? Array.from(pi, (m) => ({ start: 0, p: Float64Array.of(1), w: m }))
-			: null;
+		this.byDrops.push(one(1));
 	}
 
-	private otherValues(): Values {
+	/** Values of an off-banner 4★ after n 4★s. */
+	private otherValues(n: number): Values {
 		const { banner, t, poolDropsBefore } = this.spec;
 		const { offCharacter } = FOUR_STAR[banner];
 		const poolMaxed = maxedCount(POOLS.offBanner4, t) / POOLS.offBanner4;
-		const lambda = (poolDropsBefore + this.rates.offCharacter * this.L) / POOLS.offBanner4;
+		const lambda = (poolDropsBefore + this.offShare * n) / POOLS.offBanner4;
 		const pool = charValues(poolMaxed, Math.exp(-lambda), poissonTail(lambda, COPIES_TO_C6));
 		return [
 			offCharacter * pool[0],
@@ -341,109 +368,70 @@ export class FourStarRefunds {
 		];
 	}
 
-	/**
-	 * Per 4★ state, P(an owned featured character is at C6 or beyond): its copies are
-	 * Binomial(F, 1/3) given at least one, for the state's featured drops F.
-	 */
-	private beyondC6(): number[] {
-		const counts = this.featCount!;
-		trioAt(Math.max(...counts.map((s) => s.start + s.p.length)));
-		return counts.map(({ start, p }) => {
-			let owned = 0;
-			let maxed = 0;
-			for (let i = 0; i < p.length; i++) {
-				owned += p[i] * (1 - trioOdds.none[start + i]);
-				maxed += p[i] * trioOdds.maxed[start + i];
-			}
-			return owned > 0 ? maxed / owned : 0;
-		});
+	/** D_n, the refund of the first n 4★s. */
+	private drops(n: number): Dist {
+		const { featured: pFeat } = FOUR_STAR[this.spec.banner];
+		const S = this.moves.length;
+		while (this.byDrops.length <= n) {
+			const other = this.otherValues(this.byDrops.length - 1);
+			const into = (ranges: [number, number][]) => ranges.map(([lo, hi]) => sum(lo, hi));
+			const lo = new Array<number>(2 * S).fill(Infinity);
+			const hi = new Array<number>(2 * S).fill(-Infinity);
+			const reach = (i: number, d: Dist, by: number) => {
+				lo[i] = Math.min(lo[i], d.start + by);
+				hi[i] = Math.max(hi[i], d.start + d.p.length - 1 + by);
+			};
+			this.states.forEach((d, i) => {
+				if (!d.p.length) return;
+				const s = i % S;
+				for (const m of this.moves[s]) reach(m.next, d, m.refund);
+				if (i < S) reach(S + s, d, VALUE_SG[2]);
+				if (i < S) reach(S + s, d, 0);
+			});
+			const next = into(lo.map((l, i) => [l, hi[i]]));
+			// A featured 4★ (always after an off-banner one), or an off-banner one with its value.
+			this.states.forEach((d, i) => {
+				if (!d.p.length) return;
+				const s = i % S;
+				const pf = i < S ? pFeat : 1;
+				for (const m of this.moves[s]) addScaled(next[m.next], d, pf * m.p, m.refund);
+				if (i < S)
+					for (let j = 0; j < 3; j++) addScaled(next[S + s], d, (1 - pf) * other[j], VALUE_SG[j]);
+			});
+			const total = mix(next);
+			let top = 0;
+			for (let i = 0; i < total.p.length; i++) top = Math.max(top, total.p[i]);
+			const cut = (TAIL * top) / (2 * S);
+			this.states = next.map((d) => trimTails(d, cut) ?? sum(1, 0));
+			this.byDrops.push(total);
+		}
+		return this.byDrops[n];
 	}
 
 	/** Q_L for the current L, then advances to L + 1. */
 	next(): Dist {
 		const { banner } = this.spec;
-		const { hard, featured: pFeat } = FOUR_STAR[banner];
-		const W = this.width;
-		const u = this.unmaxed;
-		const maxedShare = (POOLS.featured4 - u) / POOLS.featured4;
-		const other = this.otherValues();
-		const c6 = this.featCount ? this.beyondC6() : null;
-		// Ranges first, so each sum is allocated once: by the owned count d, and over all states.
-		const lo = new Array<number>(W).fill(Infinity);
-		const hi = new Array<number>(W).fill(-Infinity);
-		this.states.forEach((s, i) => {
-			if (!s.w) return;
-			lo[i % W] = Math.min(lo[i % W], s.start);
-			hi[i % W] = Math.max(hi[i % W], s.start + s.p.length - 1);
-		});
-		const total = sum(Math.min(...lo), Math.max(...hi));
-		// A 4★ on this pull, by the owned count after it: featured drops with their value added, and
-		// the others before it.
-		const others = lo.map((l, d) => sum(l, hi[d]));
-		const featured = lo.map((l, d) =>
-			sum(
-				Math.min(l, d > 0 ? lo[d - 1] : Infinity),
-				Math.max(hi[d] + VALUE_SG[2], d > 0 ? hi[d - 1] : -Infinity)
-			)
-		);
-		const next: Scaled[] = Array.from({ length: hard * 2 * W }, () => NONE);
+		const hard = this.counts.length;
+		const n = mix(this.counts);
+		let top = 0;
+		for (let i = 0; i < n.p.length; i++) top = Math.max(top, n.p[i]);
+		const Ds: Dist[] = [];
+		for (let i = 0; i < n.p.length; i++) Ds.push(this.drops(n.start + i));
+		const out = mix(Ds, n.p);
+		// One more pull: a 4★ resets pity and adds a drop.
+		const lo = Math.min(...this.counts.map((d) => (d.p.length ? d.start : Infinity)));
+		const hi = Math.max(...this.counts.map((d) => d.start + d.p.length - 1));
+		const next = this.counts.map((d, k) => (k === 0 ? sum(lo + 1, hi + 1) : sum(1, 0)));
 		for (let k = 0; k < hard; k++) {
+			const d = this.counts[k];
+			if (!d.p.length) continue;
 			const r = rate4(banner, k + 1);
-			for (let g = 0; g < 2; g++) {
-				const pf = g ? 1 : pFeat;
-				const q = c6 ? c6[k * 2 + g] : 0;
-				for (let d = 0; d < W; d++) {
-					const s = this.states[(k * 2 + g) * W + d];
-					if (!s.w) continue;
-					if (r < 1) next[((k + 1) * 2 + g) * W + d] = { start: s.start, p: s.p, w: s.w * (1 - r) };
-					// A maxed character or an owned one beyond C6 (5), an owned one (2), or a new one (0).
-					const wf = s.w * r * pf;
-					const owned = d / POOLS.featured4;
-					const w5 = c6 ? wf * (maxedShare + owned * q) : 0;
-					const w2 = c6 ? wf * owned * (1 - q) : wf;
-					addScaled2(total, 0, s.w, others[d], 0, s.w * r * (1 - pf), s);
-					addScaled2(featured[d], VALUE_SG[1], w2, featured[d], VALUE_SG[2], w5, s);
-					if (d < u) addScaled(featured[d + 1], s, (wf * (u - d)) / POOLS.featured4, 0);
-				}
-			}
+			if (r < 1) next[k + 1] = { start: d.start, p: d.p.map((x) => x * (1 - r)) };
+			addScaled(next[0], d, r, 1);
 		}
-		for (let d = 0; d < W; d++) {
-			next[d] = scaled(featured[d]);
-			next[W + d] = valued(others[d], other);
-		}
-		this.states = next;
-		if (this.featCount) this.featCount = this.nextFeatCount();
+		const cut = (TAIL * top) / hard;
+		this.counts = next.map((d) => trimTails(d, cut) ?? sum(1, 0));
 		this.L++;
-		return total;
-	}
-
-	/** Featured drops by 4★ state after one more pull; waiting states share arrays. */
-	private nextFeatCount(): Scaled[] {
-		const { banner } = this.spec;
-		const { hard, featured: pFeat } = FOUR_STAR[banner];
-		const src = this.featCount!;
-		const out: Scaled[] = src.map(() => NONE);
-		let hi = -1;
-		for (const s of src) if (s.w) hi = Math.max(hi, s.start + s.p.length - 1);
-		// A 4★: a featured one adds a drop (state 0), any other does not (state 1).
-		const feat = sum(
-			Math.min(...src.map((s) => (s.w ? s.start + 1 : Infinity))),
-			Math.min(hi + 1, FEATURED_CAP)
-		);
-		const rest = sum(Math.min(...src.map((s) => (s.w ? s.start : Infinity))), hi);
-		for (let k = 0; k < hard; k++) {
-			const r = rate4(banner, k + 1);
-			for (let g = 0; g < 2; g++) {
-				const s = src[k * 2 + g];
-				if (!s.w) continue;
-				if (r < 1) out[(k + 1) * 2 + g] = { start: s.start, p: s.p, w: s.w * (1 - r) };
-				const pf = g ? 1 : pFeat;
-				addScaled(rest, s, s.w * r * (1 - pf), 0);
-				addScaled(feat, s, s.w * r * pf, 1);
-			}
-		}
-		out[0] = scaled(feat);
-		out[1] = scaled(rest);
 		return out;
 	}
 }
@@ -461,15 +449,6 @@ export function fourStarRefundShare(banner: Banner, t: number, pulls = 90): numb
 	return m / (STARGLITTER.perFate * pulls);
 }
 
-interface Scaled {
-	start: number;
-	p: Float64Array;
-	w: number;
-}
-
-const NONE: Scaled = { start: 0, p: new Float64Array(0), w: 0 };
-
-/** Σ_j shift(acc_j, VALUE_SG[j]). */
 /** A zeroed sum over [lo, hi], or an empty one. */
 function sum(lo: number, hi: number): Dist {
 	return lo > hi
@@ -477,73 +456,52 @@ function sum(lo: number, hi: number): Dist {
 		: { start: lo, p: new Float64Array(hi - lo + 1) };
 }
 
-/** Adds w·p to a sum, shifted by `by`. Anything past the sum's end lands on its last entry, which
- * only happens for featured drops beyond FEATURED_CAP. */
-function addScaled(dst: Dist, s: Scaled, w: number, by: number): void {
+/** The range [lo, hi] the non-empty distributions cover. */
+function rangeOf(ds: Dist[]): [number, number] {
+	let lo = Infinity;
+	let hi = -Infinity;
+	for (const d of ds) {
+		if (!d.p.length) continue;
+		lo = Math.min(lo, d.start);
+		hi = Math.max(hi, d.start + d.p.length - 1);
+	}
+	return [lo, hi];
+}
+
+/**
+ * Σ_i w_i·d_i (w omitted: all 1). Both loops sit in one function, which V8 optimizes far better than
+ * the same loop inlined call by call.
+ */
+function mix(ds: Dist[], w?: ArrayLike<number>): Dist {
+	const out = sum(...rangeOf(ds));
+	const q = out.p;
+	for (let j = 0; j < ds.length; j++) {
+		const wj = w ? w[j] : 1;
+		if (!wj) continue;
+		const { p } = ds[j];
+		const o = ds[j].start - out.start;
+		for (let i = 0; i < p.length; i++) q[o + i] += wj * p[i];
+	}
+	return out;
+}
+
+/** Adds w·p to a sum, shifted by `by`. */
+function addScaled(dst: Dist, s: Dist, w: number, by: number): void {
 	if (!w) return;
 	const { p } = s;
+	const q = dst.p;
 	const o = s.start + by - dst.start;
-	const n = Math.min(p.length, dst.p.length - o);
-	for (let i = 0; i < n; i++) dst.p[o + i] += w * p[i];
-	for (let i = n; i < p.length; i++) dst.p[dst.p.length - 1] += w * p[i];
+	for (let i = 0; i < p.length; i++) q[o + i] += w * p[i];
 }
 
-/** addScaled into two sums in one pass (no featured-drop cap). */
-function addScaled2(
-	a: Dist,
-	byA: number,
-	wa: number,
-	b: Dist,
-	byB: number,
-	wb: number,
-	s: Scaled
-): void {
-	if (!wa || !wb) {
-		addScaled(a, s, wa, byA);
-		addScaled(b, s, wb, byB);
-		return;
-	}
-	const { p } = s;
-	const ap = a.p;
-	const bp = b.p;
-	const oa = s.start + byA - a.start;
-	const ob = s.start + byB - b.start;
-	for (let i = 0; i < p.length; i++) {
-		const x = p[i];
-		ap[oa + i] += wa * x;
-		bp[ob + i] += wb * x;
-	}
-}
-
-/** A finished sum as a state's refund. */
-function scaled(d: Dist): Scaled {
-	const t = trimTails(d);
-	return t ? { ...t, w: 1 } : NONE;
-}
-
-/** The refund so far plus one drop's value. */
-function valued(d: Dist, vals: Values): Scaled {
-	if (d.p.length === 0) return NONE;
-	const p = new Float64Array(d.p.length + VALUE_SG[2]);
-	for (let j = 0; j < 3; j++) {
-		const wj = vals[j];
-		if (!wj) continue;
-		const o = VALUE_SG[j];
-		for (let i = 0; i < d.p.length; i++) p[o + i] += wj * d.p[i];
-	}
-	return scaled({ start: d.start, p });
-}
-
-/** Drops the far tails of a refund distribution (entries below TAIL × its largest entry); null when it is empty. */
-function trimTails(d: Dist): Dist | null {
-	let max = 0;
-	for (let i = 0; i < d.p.length; i++) if (d.p[i] > max) max = d.p[i];
-	if (max === 0) return null;
-	const cut = max * TAIL;
+/** Drops the entries below `cut` (or zero) at either end of a distribution; null when none is left. */
+function trimTails(d: Dist, cut: number): Dist | null {
+	const keep = (x: number) => x > 0 && x >= cut;
 	let lo = 0;
 	let hi = d.p.length - 1;
-	while (lo < hi && d.p[lo] < cut) lo++;
-	while (hi > lo && d.p[hi] < cut) hi--;
+	while (lo <= hi && !keep(d.p[lo])) lo++;
+	if (lo > hi) return null;
+	while (!keep(d.p[hi])) hi--;
 	if (lo === 0 && hi === d.p.length - 1) return d;
 	return { start: d.start + lo, p: d.p.slice(lo, hi + 1) };
 }

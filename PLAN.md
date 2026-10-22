@@ -266,10 +266,14 @@ duplicates.
     character banners; 79.9% / 18.4% / 1.7% on weapon banners)
   - the 4★ pity chain (pity count and 4★ guarantee), from its stationary state
   - the objective's featured trio (a fresh trio per character objective, since future banners'
-    4★s are unknown), tracked **exactly** by how many unmaxed members are owned. A duplicate steps
-    from 2 to 5 at C6 with the probability given the featured drops so far in its 4★ state.
-  - the off-banner pool by its **expected** ownership (Poisson), which carries over between
-    objectives as an expected drop count
+    4★s are unknown), tracked **exactly**: each state carries the copies pulled of every unmaxed
+    member, so a featured drop pays 0, 2 or 5 by the copies its character really has
+  - the off-banner pool by its **expected** ownership (Poisson) after the 4★s so far, which carries
+    over between objectives as an expected drop count
+- When 4★s drop depends only on 4★ pity, and what drops (featured or not, which character) only on
+  the drops before, so the stream runs the two separately: `Q_L = Σ_n P(n 4★s in L pulls) · D_n`,
+  where `D_n` is the refund of the first n 4★s. At the stationary start, pity and the 4★ guarantee
+  are independent.
 - At t = 1 the refund is constant: 0.542 SG/pull (character banner), 0.379 (weapon banner).
 - `research/pigeonhole_starglitter.py` shows the effect at t = 0 on a character banner (cumulative
   4★ Starglitter):
@@ -550,8 +554,8 @@ at the end.
   (the fates plus their average refunds). Their option chances stay in pulls.
 
 **Documented approximations** (Starglitter mode only):
-- The off-banner 4★ pool pays by its expected ownership, carried between objectives as an expected
-  drop count. The featured trio is exact.
+- The off-banner 4★ pool pays by its expected ownership after the 4★s so far, carried between
+  objectives as an expected drop count. The featured trio is exact (every member's copies).
 - 4★ refunds are independent of 5★ timing apart from the fractional pull loss c.
 - Headroom is modeled one step back, within an objective.
 - Earlier losses enter each objective as a marginal distribution, not jointly with its offsets.
@@ -1059,7 +1063,8 @@ Setup:
 **Phase 5 notes (2026-10-21).**
 - Model, as built (§1.5, §2.6, §2.7): Starglitter-mode curves are in fates. 4★ refunds are a
   distribution per pull count (`model/starglitter.ts`), not the planned deterministic `E_t(L)`: the
-  featured trio is tracked exactly, the off-banner pool by expected ownership. 5★ refunds are exact
+  featured trio is tracked by owned count, with C6 odds per 4★ state (not exact; fixed in the review
+  fixes below), the off-banner pool by expected ownership. 5★ refunds are exact
   per branch, with earlier losses carried as a marginal distribution (`StandardLosses`). The
   composer (`plan/cost.ts`) works on deficit distributions per carried state, with the 5★ pull's
   4★ loss c and one step of headroom. Carried states the kernel can't tell apart are summed before
@@ -1090,8 +1095,8 @@ Setup:
 
   The largest error beyond 2σ is about 0.10 pp (C6 + R5), within the 0.2 pp budget. No simulated
   run falls outside the support. The 4★ tables match a direct simulation in mean; their spread is
-  narrower at t = 0 over long runs (sd 10.8 vs 12.6 at 400 pulls), from expected pool ownership,
-  which the plan-level numbers absorb.
+  narrower at t = 0 over long runs (sd 10.8 vs 12.6 at 400 pulls). This was put down to expected
+  pool ownership; the review fixes below trace it to the trio's C6 odds.
 - Performance: see §2.9. The C6 + R5/R5 + C6 + R5/R5 plan misses the 500 ms target at t ≤ 0.5
   (about 560 ms cold); one-weapon cards and every smaller plan are within it. Optimizations were
   checked to leave results unchanged: 20 plans against the earlier engine, identical supports and
@@ -1154,11 +1159,44 @@ Setup:
   The largest error beyond 2σ is 0.095 pp (C2, t = 0), within the 0.2 pp budget. No simulated run
   falls outside the support. With ten times the runs most gaps shrank toward the noise (R5 0.165 →
   0.027 pp), so much of the phase 5 figures was noise. What remains is systematic, for characters
-  at t = 0 (z up to 15 for C2 and C6): there expected pool ownership makes the 4★ tables too narrow
-  over long runs (sd 10.8 vs 12.6 at 400 pulls, as in phase 5).
+  at t = 0 (z up to 15 for C2 and C6): the 4★ tables are too narrow over long runs (sd 10.8 vs
+  12.6 at 400 pulls, as in phase 5). This was put down to expected pool ownership; it was the
+  trio's C6 odds (see the review fixes below).
 - Measured: 150 unit tests (new: `engine/methodology.test.ts`, `plan/support-sg.test.ts`) and 35
   Playwright tests (new: methodology, states, and 15 accessibility runs). The static build is
   532 KB.
+
+**Review fixes (2026-10-21).** A Codex review of the whole codebase (GPT-6.1 Sol, xhigh;
+`research/reviews/`) made nine findings. All nine checked out and are fixed, each with a test that
+fails without its fix.
+- Starglitter cache (`plan/compute.ts`): the Starglitter prefix key now carries each character
+  objective's starting constellation, since a first copy refunds nothing. C0 and C0 → C1 pull the
+  same copies and used to share offsets.
+- 4★ trio (§1.5, §2.6): the C6 odds came from the marginal count of featured drops and were
+  applied alike to every 4★ state, losing the link between a member's copies and what it had
+  paid. The stream now carries the copies of every unmaxed member (sorted, capped at 7; 120 states
+  with three unmaxed) and runs what drops apart from when (`Q_L = Σ_n P(n 4★s) · D_n`). The
+  off-banner pool's expected ownership now follows the 4★s so far rather than the pulls. A new
+  oracle (`engine/testing/fourstar.ts`) walks pity, the 4★ guarantee, every member's copies and the
+  4★ count pull by pull, and the stream matches it to 10⁻⁹ relative. This, not expected pool
+  ownership, was the narrow spread noted in phases 5 and 6.
+- Precision floor (§2.8): complements and differences of Starglitter-mode chances (`flip`,
+  `stopAt`) and the per-fate tooltip keep the 10⁻¹² floor. "No milestone yet" showed
+  5.2 × 10⁻¹² % at 172 fates as if resolved.
+- Share links: milestone chips are listed only for ranges within the game's limits. A target of
+  2³² now shows the input error instead of crashing the card, also after a reload (the plan is
+  saved before it renders).
+- Strategy (§2.4): with no Fate Point, a timed switch to the chart already held resolves to
+  "never" with that chart. It used to match no option and throw. Every well-typed choice now
+  resolves.
+- Worker (§2.9): the generation advances when input is queued, not when it is sent. A response to
+  older input that arrives during the debounce is dropped and "computing" stays on.
+- Fate Point control: an explicit choice that falls short of the dominant option keeps the control
+  and its "Use recommendation" link. Only an option within 0.1 pp of the best everywhere is called
+  the best at every budget.
+- Curves: the x-range holds while the budget line is dragged. It grew with the preview, so the line
+  chased the pointer (one drag to the edge of a 200-pull range set 1,500). Hidden series are reconciled with
+  the milestones and never all hidden, so removing the one shown no longer blanks the chart.
 
 ---
 

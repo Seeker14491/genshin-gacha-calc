@@ -69,6 +69,9 @@ export function runPlan(
 	let sgContext: SgContext | null = sg && initialSgContext(sg.t);
 	let fft = false;
 	let prefix = JSON.stringify({ model, start: plan.start });
+	// Refunds also depend on each character's starting constellation (a first copy pays nothing),
+	// which pull counts don't.
+	let sgPrefix = `sg${sg?.t}|${prefix}`;
 	const milestones: MilestoneResult[] = [];
 	const strategies: WeaponStrategyResult[] = [];
 	const resolvedAll: ResolvedObjective[] = [];
@@ -89,11 +92,11 @@ export function runPlan(
 		resolvedAll.push(resolved);
 		prefix += `/${objectiveSpecKey(resolved)}`;
 		if (sg && sgContext) {
-			const key = `sg${sg.t}|${prefix}`;
-			let s = cache?.getSg(key);
+			sgPrefix += `/${objectiveSpecKey(resolved)}${o.kind === 'character' ? `@${o.current}` : ''}`;
+			let s = cache?.getSg(sgPrefix);
 			if (!s) {
 				s = composeSgObjective(resolved, sgOffsets, model, sgContext, fft);
-				cache?.setSg(key, s);
+				cache?.setSg(sgPrefix, s);
 			}
 			requirements.push(s.milestones);
 			sgOffsets = s.next;

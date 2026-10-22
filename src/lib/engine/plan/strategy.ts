@@ -325,7 +325,9 @@ export function resolveWeaponStrategy(ctx: StrategyContext): {
 			now,
 			source,
 			comparedAt: budget,
-			showControl: dominant < 0,
+			// An explicit choice that isn't as good as the dominant option keeps the control, so it can
+			// be reset to the recommendation.
+			showControl: dominant < 0 || deficit[selected] > CROSSING_THRESHOLD,
 			keepWhileRemaining: dominant < 0 ? ruleOfThumb(o, candidates, chains, pity) : null,
 			afterFirst: explainMinE(o.a, o.b, o.names)
 		}
@@ -355,7 +357,9 @@ function explicitIndex(
 	const holdOk = (i: number) =>
 		(!choice.hold || c(i).hold.chart === choice.hold) &&
 		(!choice.to || !c(i).to || c(i).to!.chart === choice.to);
-	if (k === 'never') return pick((i) => c(i).to === null && holdOk(i));
+	// A timed switch to the chart already held never happens: it is "never" with that chart.
+	const redundant = typeof k === 'number' && !!choice.hold && choice.to === choice.hold;
+	if (k === 'never' || redundant) return pick((i) => c(i).to === null && holdOk(i));
 	if (k === 'now') {
 		// Switching before the first pull = charting the switch target from the start.
 		const target = choice.to ?? (choice.hold ? other(choice.hold) : undefined);

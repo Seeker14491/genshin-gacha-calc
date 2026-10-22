@@ -18,6 +18,25 @@ test('a share link cut short keeps the plan and says so', async ({ page }) => {
 	await expect(page.getByText("couldn't be read")).toHaveCount(0);
 });
 
+test('a share link with values outside the game shows the input error, also after a reload', async ({
+	page
+}) => {
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Copy share link' }).click();
+	const link = await page.getByRole('textbox', { name: 'Share link' }).inputValue();
+	const [base, payload] = link.split('#p=');
+	const plan = JSON.parse(Buffer.from(payload, 'base64url').toString());
+	plan.objectives[0].target = 2 ** 32;
+	await page.goto(`${base}#p=${Buffer.from(JSON.stringify(plan)).toString('base64url')}`);
+	const error = page
+		.getByRole('region', { name: 'At your budget' })
+		.getByText('Target constellation must be C0–C6.');
+	await expect(error).toBeVisible();
+	await page.waitForTimeout(400); // autosave debounce
+	await page.reload();
+	await expect(error).toBeVisible();
+});
+
 test('blocked storage is reported, and the planner still works', async ({ page }) => {
 	await page.addInitScript(() => {
 		Storage.prototype.setItem = () => {

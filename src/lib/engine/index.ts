@@ -16,4 +16,5 @@ export {
 	MAX_PITY_INPUT
 } from './model/params';
 export { FFT_FLOOR } from './dist/cost';
+export { MAX_WEAPON_COPIES } from './model/weapon';
 export type * from './plan/types';

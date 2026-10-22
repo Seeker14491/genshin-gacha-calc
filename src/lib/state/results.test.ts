@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computePlan, probAt, type PlanResult } from '#lib/engine/index.js';
+import { computePlan, formatProb, probAt, type PlanResult } from '#lib/engine/index.js';
 import { milestoneColors, objectiveColor } from '../components/charts/palette';
 import {
 	chain,
@@ -107,6 +107,18 @@ describe('where you will end up', () => {
 			const next = c[i + 1] ? probAt(c[i + 1], 200).p : 0;
 			expect(out[i + 1].prob.p).toBeCloseTo(probAt(m, 200).p - next, 14);
 		});
+	});
+
+	it('keeps the Starglitter-mode floor, so unresolved chances show as the floor', () => {
+		// Unowned → C6 at t = 0: at 172 fates P(no copy yet) is below the 10⁻¹² floor.
+		const res = singlePlan((p) => {
+			p.objectives = [{ ...newCharacter(), target: 6 }];
+			p.budget.starglitter = { on: true, maxedShare: 0 };
+		});
+		const steps = outcomesAt(res, 172);
+		expect(steps[0].prob.p).toBeLessThan(1e-12);
+		expect(formatProb(steps[0].prob, 'full').text).toBe('< 1 × 10⁻¹⁰\u202f%');
+		for (const s of steps) expect(s.prob.floor).toBeGreaterThan(0);
 	});
 
 	it('is empty without milestones', () => {

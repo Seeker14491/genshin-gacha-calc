@@ -9,6 +9,7 @@ import {
 	StandardLosses,
 	stationary4
 } from './starglitter';
+import { fourStarOracle } from '../testing/fourstar';
 
 const at = (d: Dist, x: number) =>
 	x >= d.start && x < d.start + d.p.length ? d.p[x - d.start] : 0;
@@ -81,6 +82,33 @@ describe('4★ refunds', () => {
 		for (let L = 0; L < 30; L++) q.next();
 		expect(meanOf(q.next())).toBeCloseTo(3.64, 1);
 	});
+
+	it(
+		'matches a pull-by-pull walk over every trio copy (the trio is exact)',
+		{ timeout: 30_000 },
+		() => {
+			// Long enough for trio characters to reach C6 (a few percent for the one unmaxed one at t = 0.5).
+			for (const [banner, t, L] of [
+				['character', 0, 45],
+				['character', 0.25, 60],
+				['character', 0.5, 110],
+				['weapon', 0, 100]
+			] as const) {
+				const oracle = fourStarOracle(banner, t, L);
+				const q = new FourStarRefunds({ banner, t, poolDropsBefore: 0 });
+				for (let i = 0; i < L; i++) q.next();
+				const d = q.next();
+				const top = Math.max(...oracle);
+				oracle.forEach((x, i) => {
+					if (x < 1e-12 * top) return;
+					expect(Math.abs(at(d, i) - x) / x, `${banner}, t = ${t}, ${i} Starglitter`).toBeLessThan(
+						1e-9
+					);
+				});
+				expect(total(d)).toBeCloseTo(1, 12);
+			}
+		}
+	);
 
 	it('loses about 0.3 pulls of 4★s to each 5★ pull', () => {
 		for (const b of ['character', 'weapon'] as const) {

@@ -1,0 +1,92 @@
+// Test oracle for the 4★ refund stream (`FourStarRefunds`, PLAN.md §2.6): one pull-by-pull walk over
+// 4★ pity, the 4★ guarantee, the copies pulled of every unmaxed featured character and the 4★s so
+// far, with the refund as a distribution. Unlike the stream it doesn't split when 4★s drop from what
+// drops, and it follows each trio member's copies directly. Off-banner 4★s pay by their expected
+// ownership after the 4★s so far, as in the model; only the rates and refund values come from it.
+import { COPIES_TO_C6, FOUR_STAR, POOLS, STARGLITTER, type Banner } from '../model/params';
+import { fourStarRates, maxedCount, rate4, stationary4 } from '../model/starglitter';
+
+/** P(Poisson(λ) ≥ k). */
+function poissonAtLeast(lambda: number, k: number): number {
+	let term = Math.exp(-lambda);
+	let below = 0;
+	for (let i = 0; i < k; i++) {
+		below += term;
+		term *= lambda / (i + 1);
+	}
+	return Math.max(0, 1 - below);
+}
+
+/** The refund after L pulls, indexed by Starglitter. */
+export function fourStarOracle(banner: Banner, t: number, L: number): Float64Array {
+	const { hard, featured, offCharacter } = FOUR_STAR[banner];
+	const unmaxed = banner === 'character' ? POOLS.featured4 - maxedCount(POOLS.featured4, t) : 0;
+	const rates = fourStarRates(banner);
+	const poolMaxed = maxedCount(POOLS.offBanner4, t) / POOLS.offBanner4;
+	const value = (copies: number) =>
+		STARGLITTER.char4[copies === 0 ? 0 : copies < COPIES_TO_C6 ? 1 : 2];
+	/** P(0), P(2), P(5) of an off-banner 4★ after n 4★s. */
+	const offValues = (n: number) => {
+		const lambda = ((rates.offCharacter / rates.all) * n) / POOLS.offBanner4;
+		const none = Math.exp(-lambda);
+		const c6 = poissonAtLeast(lambda, COPIES_TO_C6);
+		const u = 1 - poolMaxed;
+		return [
+			offCharacter * u * none,
+			offCharacter * u * (1 - none - c6) + (1 - offCharacter),
+			offCharacter * (poolMaxed + u * c6)
+		];
+	};
+
+	// Key: ((4★s so far · 8^u + trio copies, sorted, one base-8 digit each) · 2 + guarantee) · hard
+	// + pity. A refund is at most 5 per 4★.
+	type States = Map<number, Float64Array>;
+	const T = 8 ** unmaxed;
+	const keyOf = (k: number, g: number, trio: number[], n: number) =>
+		((n * T + trio.reduce((code, c, j) => code + c * 8 ** j, 0)) * 2 + g) * hard + k;
+	const add = (m: States, key: number, n: number, src: Float64Array, w: number, by: number) => {
+		if (!w) return;
+		let a = m.get(key);
+		if (!a) m.set(key, (a = new Float64Array(5 * n + 1)));
+		for (let i = 0; i < src.length; i++) if (src[i]) a[i + by] += w * src[i];
+	};
+	let states: States = new Map();
+	const pi = stationary4(banner);
+	const none = Array<number>(unmaxed).fill(0);
+	for (let k = 0; k < hard; k++) {
+		for (let g = 0; g < 2; g++) states.set(keyOf(k, g, none, 0), Float64Array.of(pi[k * 2 + g]));
+	}
+	const maxed = POOLS.featured4 - unmaxed;
+	for (let l = 0; l < L; l++) {
+		const next: States = new Map();
+		for (const [key, d] of states) {
+			const k = key % hard;
+			const g = Math.floor(key / hard) % 2;
+			const code = Math.floor(key / hard / 2) % T;
+			const n = Math.floor(key / hard / 2 / T);
+			const trio = Array.from({ length: unmaxed }, (_, j) => Math.floor(code / 8 ** j) % 8);
+			const r = rate4(banner, k + 1);
+			if (r < 1) add(next, keyOf(k + 1, g, trio, n), n, d, 1 - r, 0);
+			const pf = g ? 1 : featured;
+			if (banner === 'weapon')
+				add(next, keyOf(0, 0, trio, n + 1), n + 1, d, r * pf, STARGLITTER.weapon4);
+			else {
+				const share = (r * pf) / POOLS.featured4;
+				add(next, keyOf(0, 0, trio, n + 1), n + 1, d, share * maxed, value(COPIES_TO_C6));
+				trio.forEach((c, j) => {
+					const t2 = [...trio];
+					t2[j] = Math.min(c + 1, COPIES_TO_C6);
+					t2.sort((a, b) => a - b);
+					add(next, keyOf(0, 0, t2, n + 1), n + 1, d, share, value(c));
+				});
+			}
+			offValues(n).forEach((w, i) =>
+				add(next, keyOf(0, 1, trio, n + 1), n + 1, d, r * (1 - pf) * w, [0, 2, 5][i])
+			);
+		}
+		states = next;
+	}
+	const out = new Float64Array(5 * L + 1);
+	for (const d of states.values()) d.forEach((x, i) => (out[i] += x));
+	return out;
+}

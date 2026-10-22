@@ -41,10 +41,26 @@
 	let mode = $state<'cdf' | 'pmf'>('cdf');
 	let range = $state<'likely' | 'full'>('likely');
 	const hidden = new SvelteSet<string>();
+	/**
+	 * The hidden milestones still in the plan, and never all of them: removing the one shown could
+	 * otherwise leave a blank chart, with no legend left to bring the others back.
+	 */
+	const hiddenIds = $derived.by(() => {
+		const ids = series.map((s) => s.m.id).filter((id) => hidden.has(id));
+		return new Set(ids.length < series.length ? ids : []);
+	});
+	// Forget the rest, so they don't come back hidden.
+	$effect(() => {
+		if (hidden.size === hiddenIds.size) return;
+		hidden.clear();
+		for (const id of hiddenIds) hidden.add(id);
+	});
 	let emphasis = $state<string | null>(null);
 	let width = $state(560);
 	let hoverN = $state<number | null>(null);
 	let dragging = $state(false);
+	/** The x-range while the budget line is dragged: it would grow with the budget, and run away. */
+	let dragMax = $state<number | null>(null);
 	let plot: HTMLDivElement | undefined = $state();
 
 	const H = 300;
@@ -52,8 +68,8 @@
 	const iw = $derived(Math.max(120, width - M.left - M.right));
 	const ih = H - M.top - M.bottom;
 
-	const visible = $derived(series.filter((s) => !hidden.has(s.m.id)));
-	const xmax = $derived(xMax(result, budget, range === 'full'));
+	const visible = $derived(series.filter((s) => !hiddenIds.has(s.m.id)));
+	const xmax = $derived(dragMax ?? xMax(result, budget, range === 'full'));
 	const x = $derived(scaleLinear().domain([0, xmax]).range([0, iw]));
 	const pmfMax = $derived.by(() => {
 		let top = 0;
@@ -95,7 +111,7 @@
 		if (mode === 'cdf') return probAt(s.m, N);
 		const p = pmfAt(s.m, N);
 		const outside = N < s.m.possibleFrom || N > s.m.guaranteedFrom;
-		return { p, q: 1 - p, exact: outside ? 'zero' : null };
+		return { p, q: 1 - p, exact: outside ? 'zero' : null, ...(s.m.floor && { floor: s.m.floor }) };
 	}
 	const plotValue = (s: Series, N: number) => (mode === 'cdf' ? valueAt(s, N).p : pmfAt(s.m, N));
 
@@ -142,14 +158,17 @@
 		e.stopPropagation();
 		plot!.setPointerCapture(e.pointerId);
 		dragging = true;
+		dragMax = xmax;
 		hoverN = null;
 		onpreview(nAt(e.clientX));
 	}
 
 	function endDrag(e: PointerEvent) {
 		if (!dragging) return;
+		const n = nAt(e.clientX);
 		dragging = false;
-		oncommit(nAt(e.clientX));
+		dragMax = null;
+		oncommit(n);
 	}
 
 	function onPlotKey(e: KeyboardEvent) {
@@ -243,10 +262,10 @@
 					<button
 						type="button"
 						class="series inline-flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-sunken"
-						class:opacity-40={hidden.has(s.m.id)}
+						class:opacity-40={hiddenIds.has(s.m.id)}
 						style:--sl={s.color.light}
 						style:--sd={s.color.dark}
-						aria-pressed={!hidden.has(s.m.id)}
+						aria-pressed={!hiddenIds.has(s.m.id)}
 						onclick={() => toggle(s.m.id)}
 						onpointerenter={() => (emphasis = s.m.id)}
 						onpointerleave={() => (emphasis = null)}

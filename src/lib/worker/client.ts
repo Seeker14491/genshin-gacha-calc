@@ -18,7 +18,7 @@ export class EngineClient {
 	private fallback: PlanCache | null = null;
 	private gen = 0;
 	private timer: ReturnType<typeof setTimeout> | null = null;
-	private pending: PlanInput | null = null;
+	private pending: { input: PlanInput; gen: number } | null = null;
 
 	constructor(private readonly onUpdate: (u: EngineUpdate) => void) {
 		try {
@@ -30,12 +30,16 @@ export class EngineClient {
 		}
 	}
 
-	/** Queue a computation; `immediate` skips the debounce (first load). */
+	/**
+	 * Queue a computation; `immediate` skips the debounce (first load). Its generation starts now, so
+	 * a response to older input that arrives during the debounce is dropped.
+	 */
 	request(input: PlanInput, immediate = false): void {
 		if (this.timer) clearTimeout(this.timer);
 		this.timer = null;
-		if (immediate) this.send(input);
-		else this.timer = setTimeout(() => this.send(input), DEBOUNCE_MS);
+		const gen = ++this.gen;
+		if (immediate) this.send(input, gen);
+		else this.timer = setTimeout(() => this.send(input, gen), DEBOUNCE_MS);
 	}
 
 	/** Whether a newer request is queued or running. */
@@ -49,10 +53,9 @@ export class EngineClient {
 		this.worker = null;
 	}
 
-	private send(input: PlanInput): void {
+	private send(input: PlanInput, gen: number): void {
 		this.timer = null;
-		const gen = ++this.gen;
-		this.pending = input;
+		this.pending = { input, gen };
 		if (this.worker) {
 			const req: EngineRequest = { gen, input };
 			this.worker.postMessage(req);
@@ -85,6 +88,6 @@ export class EngineClient {
 		this.worker?.terminate();
 		this.worker = null;
 		// Re-run whatever was in flight.
-		if (this.pending) this.send(this.pending);
+		if (this.pending) this.send(this.pending.input, this.pending.gen);
 	}
 }

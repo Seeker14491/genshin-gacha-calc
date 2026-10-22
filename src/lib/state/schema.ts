@@ -5,6 +5,7 @@ import {
 	CURRENCY_SOURCES,
 	currencyToPulls,
 	DEFAULT_COUNTER2_WIN,
+	MAX_WEAPON_COPIES,
 	type ConsLevel,
 	type Counter,
 	type CurrencyBreakdown,
@@ -259,16 +260,21 @@ export interface Chip {
 	group: WeaponSlot | 'both' | null;
 }
 
-/** The milestones a card will produce, before any result arrives. */
+/**
+ * The milestones a card will produce, before any result arrives. None for a range outside the
+ * game's limits (the card shows the input error), so a shared or saved value never sizes this.
+ */
 export function milestoneChips(o: UiObjective): Chip[] {
-	const range = (from: number, to: number) =>
-		Array.from({ length: Math.max(0, to - from) }, (_, i) => from + 1 + i);
+	const range = (from: number, to: number, lowest: number, highest: number) =>
+		Number.isInteger(from) && Number.isInteger(to) && from >= lowest && to <= highest
+			? Array.from({ length: Math.max(0, to - from) }, (_, i) => from + 1 + i)
+			: [];
 	if (o.kind === 'character') {
-		return range(o.current, o.target).map((l) => ({ label: `C${l}`, group: null }));
+		return range(o.current, o.target, -1, 6).map((l) => ({ label: `C${l}`, group: null }));
 	}
-	const A = range(o.primary.current, o.primary.target);
+	const A = range(o.primary.current, o.primary.target, 0, MAX_WEAPON_COPIES);
 	if (!o.secondary) return A.map((l) => ({ label: `R${l}`, group: null }));
-	const B = range(o.secondary.current, o.secondary.target);
+	const B = range(o.secondary.current, o.secondary.target, 0, MAX_WEAPON_COPIES);
 	return [
 		...A.map((l) => ({ label: `R${l}`, group: 'primary' as const })),
 		...B.map((l) => ({ label: `R${l}`, group: 'secondary' as const })),

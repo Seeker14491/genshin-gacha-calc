@@ -124,6 +124,21 @@ describe('computePlan', () => {
 		);
 	});
 
+	it('keeps Starglitter prefixes apart for the same copies from another constellation', () => {
+		// C0 and C0 → C1 both pull one copy, but only the second refunds 10 Starglitter.
+		const input = (first: [-1 | 0, number]): PlanInput => ({
+			...charPlan({ objectives: [first, [-1, 0]] }),
+			starglitter: { maxedShare: 0 }
+		});
+		const cache = new PlanCache();
+		computePlan(input([-1, 0]), cache);
+		const b = computePlan(input([0, 1]), cache);
+		const fresh = computePlan(input([0, 1]));
+		b.milestones.forEach((m, i) =>
+			expect(Array.from(m.cdf)).toEqual(Array.from(fresh.milestones[i].cdf))
+		);
+	});
+
 	it('reports input errors instead of computing', () => {
 		const bad = (patch: (p: PlanInput) => void) => {
 			const input = charPlan({ objectives: [[-1, 0]] });

@@ -317,6 +317,29 @@ describe('Fate Point switch timing (PLAN.md §2.4, §6.5)', () => {
 		expect(pick({ switchAt: 'never', hold: 'secondary' }, noFp)).toEqual(['secondary', null, null]);
 		expect(pick({ switchAt: 'now', to: 'secondary' }, noFp)).toEqual(['secondary', null, null]);
 		expect(pick({ switchAt: 40, hold: 'primary' }, noFp)).toEqual(['primary', 'secondary', 40]);
+		// A switch to the chart already held never happens.
+		expect(pick({ switchAt: 40, hold: 'primary', to: 'primary' }, noFp)).toEqual([
+			'primary',
+			null,
+			null
+		]);
+	});
+
+	it('every well-typed choice resolves to an option', () => {
+		const slots = [undefined, 'primary', 'secondary'] as const;
+		for (const fp of [0, 1] as const)
+			for (const switchAt of ['never', 'now', 30] as const)
+				for (const hold of slots)
+					for (const to of slots) {
+						const fatePoint: FatePointChoice = {
+							switchAt,
+							...(hold && { hold }),
+							...(to && { to })
+						};
+						const spec: WeaponSpec = { a: [0, 1], b: [0, 1], fp, fatePoint };
+						const s = computePlan(plan([weapon('w', spec)])).strategies[0];
+						expect(s.selected, JSON.stringify(spec)).toBeGreaterThanOrEqual(0);
+					}
 	});
 
 	it('uses a dominant option without a control, and min-E without a budget', () => {
@@ -324,6 +347,23 @@ describe('Fate Point switch timing (PLAN.md §2.4, §6.5)', () => {
 		expect(r5.strategies[0].showControl).toBe(false);
 		expect(r5.strategies[0].source).toBe('dominant');
 		expect(r5.strategies[0].keepWhileRemaining).toBeNull();
+		// An explicit choice worse than the dominant option keeps the control (to reset it).
+		const spec: WeaponSpec = { a: [0, 2], b: [0, 1], fp: 1, charted: 'primary' };
+		const dom = computePlan(plan([weapon('w', spec)], { budget: 200 })).strategies[0];
+		expect([dom.source, dom.showControl]).toEqual(['dominant', false]);
+		const off = computePlan(
+			plan([weapon('w', { ...spec, fatePoint: { switchAt: 'now' } })], { budget: 200 })
+		).strategies[0];
+		expect([off.source, off.showControl]).toEqual(['explicit', true]);
+		expect(off.selected).not.toBe(off.recommended);
+		expect(off.options[off.selected].atBudget!.p).toBeLessThan(
+			off.options[off.recommended].atBudget!.p - 0.1
+		);
+		// Choosing the dominant option itself needs no control.
+		const same = computePlan(
+			plan([weapon('w', { ...spec, fatePoint: { switchAt: 'never' } })], { budget: 200 })
+		).strategies[0];
+		expect([same.source, same.showControl]).toEqual(['explicit', false]);
 		expect(computePlan(plan([weapon('w', { a: [0, 1] })])).strategies).toEqual([]);
 		// No budget: min-E's own first move (give up the Fate Point for A×1 + B×1).
 		const s = computePlan(plan([weapon('w', A1B1_FP)])).strategies[0];

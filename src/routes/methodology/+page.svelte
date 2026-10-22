@@ -569,8 +569,9 @@
 				</li>
 				<li>
 					4★ refunds are random, with their distribution given the number of pulls. The featured
-					trio is tracked exactly; the other {POOLS.offBanner4} 4★ characters pay by their expected ownership.
-					Each objective's 4★s start from the long-run 4★ pity state, and a 5★ pull costs about
+					trio is tracked exactly, copy by copy; the other {POOLS.offBanner4} 4★ characters pay by their
+					expected ownership after the 4★s so far. Each objective's 4★s start from the long-run 4★ pity
+					state, and a 5★ pull costs about
 					{four.character.fiveStarPullLoss.toFixed(2)} (character banner) or
 					{four.weapon.fiveStarPullLoss.toFixed(2)} (weapon banner) pulls' worth of 4★s.
 				</li>

@@ -269,6 +269,28 @@ test('dragging the budget line previews, and commits on release', async ({ page 
 	await expect(pulls(page)).toHaveValue(String(committed + 9));
 });
 
+test('dragging the budget line keeps the range until release', async ({ page }) => {
+	await open(page);
+	await pulls(page).fill('150');
+	const fig = curves(page);
+	const handle = fig.getByRole('slider', { name: 'Budget in pulls' });
+	const plot = fig.getByRole('slider', { name: 'Read the curves at a number of pulls' });
+	await expect(handle).toHaveText('150');
+	const xmax = Number(await plot.getAttribute('aria-valuemax'));
+
+	// Past the right edge, in steps: the budget stops at the end of the range instead of chasing it.
+	await handle.scrollIntoViewIfNeeded();
+	const b = (await handle.boundingBox())!;
+	const area = (await plot.boundingBox())!;
+	await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(area.x + area.width + 200, b.y + b.height / 2, { steps: 12 });
+	await expect(handle).toHaveText(String(xmax));
+	await expect(plot).toHaveAttribute('aria-valuemax', String(xmax));
+	await page.mouse.up();
+	await expect(pulls(page)).toHaveValue(String(xmax));
+});
+
 test('the curves switch view and range, hide series, and read out by keyboard', async ({
 	page
 }) => {
@@ -292,6 +314,17 @@ test('the curves switch view and range, hide series, and read out by keyboard', 
 	await expect(c1).toHaveAttribute('aria-pressed', 'true');
 	await c0.click();
 	await expect(c0).toHaveAttribute('aria-pressed', 'true');
+
+	// Removing the only milestone shown shows the hidden one, and it stays shown.
+	const paths = fig.locator('svg g.series path');
+	await c0.click();
+	await expect(paths).toHaveCount(1);
+	await page.getByRole('combobox', { name: 'Target' }).selectOption('C0');
+	await expect(c0).toBeHidden(); // one milestone: no legend
+	await expect(paths).toHaveCount(1);
+	await page.getByRole('combobox', { name: 'Target' }).selectOption('C1');
+	await expect(c0).toHaveAttribute('aria-pressed', 'true');
+	await expect(paths).toHaveCount(2);
 
 	// Arrow keys read the curves from the budget onwards.
 	await plot.focus();

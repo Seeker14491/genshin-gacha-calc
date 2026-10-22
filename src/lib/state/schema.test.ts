@@ -136,6 +136,19 @@ describe('cards', () => {
 		]);
 	});
 
+	it('lists no milestones for values outside the game (shared or saved plans keep them)', () => {
+		const huge = sanitizePlan({
+			...defaultPlan(),
+			objectives: [{ ...newCharacter(), target: 2 ** 32 }]
+		}).objectives[0];
+		expect(huge).toMatchObject({ target: 2 ** 32 });
+		expect(milestoneChips(huge)).toEqual([]);
+		expect(milestoneChips({ ...newCharacter(), current: -1, target: 1.5 })).toEqual([]);
+		const w = { ...newWeapon(), primary: { name: 'A', current: 0, target: 1e9 } };
+		expect(milestoneChips(w)).toEqual([]);
+		expect(milestoneChips({ ...w, primary: { name: 'A', current: 0, target: 5 } })).toHaveLength(5);
+	});
+
 	it('hints when consecutive weapon cards share a weapon', () => {
 		const p = withWeapons(
 			{ primary: { name: 'Mistsplitter', current: 0, target: 1 } },

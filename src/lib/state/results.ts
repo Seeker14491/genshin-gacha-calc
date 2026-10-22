@@ -79,7 +79,8 @@ export function outcomesAt(result: PlanResult, N: number): OutcomeStep[] {
 const flip = (x: Prob): Prob => ({
 	p: x.q,
 	q: x.p,
-	exact: x.exact === 'zero' ? 'one' : x.exact === 'one' ? 'zero' : null
+	exact: x.exact === 'zero' ? 'one' : x.exact === 'one' ? 'zero' : null,
+	...(x.floor && { floor: x.floor })
 });
 
 /** P(reach this, not the next) from P(reach this) and P(reach next), next ⊂ this. */
@@ -89,7 +90,9 @@ function stopAt(here: Prob, next: Prob): Prob {
 	// p = here.p − next.p = next.q − here.q, differenced on the smaller side; q = here.q + next.p is a
 	// sum of non-negative terms.
 	const p = here.p <= 0.5 ? here.p - next.p : next.q - here.q;
-	return { p: Math.max(0, p), q: here.q + next.p, exact: null };
+	// Unresolved parts of both sides can add up (Starglitter mode).
+	const floor = (here.floor ?? 0) + (next.floor ?? 0);
+	return { p: Math.max(0, p), q: here.q + next.p, exact: null, ...(floor && { floor }) };
 }
 
 // -- Pulls needed ---------------------------------------------------------------------------------
