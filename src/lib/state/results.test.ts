@@ -169,27 +169,19 @@ describe('pulls needed', () => {
 });
 
 describe('chart range and table', () => {
-	it('covers the 99.9th percentile and 1.25× the budget, on a round number', () => {
-		const res = mixedPlan();
-		for (const budget of [null, 50, 300, 900]) {
-			const x = xMax(res, budget, false);
-			expect(x % 25, `budget ${budget}`).toBe(0);
-			expect(x).toBeGreaterThanOrEqual((budget ?? 0) * 1.25);
-			for (const m of res.milestones) expect(probAt(m, x).p).toBeGreaterThanOrEqual(0.999);
-		}
-	});
-
-	it('the full range runs to the last guarantee', () => {
+	it('runs to the last guarantee, or past it to the pull counts given', () => {
 		const res = mixedPlan();
 		const end = Math.max(...res.milestones.map((m) => m.guaranteedFrom));
-		expect(xMax(res, 100, true)).toBe(end);
-		expect(xMax(res, end + 40, true)).toBe(end + 40);
+		expect(xMax(res, 100, null)).toBe(end);
+		expect(xMax(res, end + 40, 100)).toBe(end + 40);
+		expect(xMax(res, 100, end + 60)).toBe(end + 60);
+		for (const m of res.milestones) expect(probAt(m, xMax(res)).exact).toBe('one');
 	});
 
-	it('falls back to the budget without milestones', () => {
+	it('falls back to the pull counts without milestones', () => {
 		const res = computePlan({ ...toPlanInput(defaultPlan()), objectives: [] });
-		expect(xMax(res, 100, false)).toBe(125);
-		expect(xMax(res, null, false)).toBe(10);
+		expect(xMax(res, 100)).toBe(100);
+		expect(xMax(res, null)).toBe(10);
 	});
 
 	it('rows carry the chance at the budget and the pulls for the confidence', () => {

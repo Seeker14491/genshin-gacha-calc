@@ -702,6 +702,11 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
 - Desktop: two columns.
   - Left (inputs): **Starting state**, **Objectives**, **Budget**.
   - Right (results): budget summary, then charts.
+- Wide screens (≥ 100rem): the page widens past 80rem and the results split in two (a container
+  query at 68rem): the budget panel and the table on the left, the curves above pulls needed on
+  the right. The curves grow to fill that column when the left one is taller.
+- Ultrawide (≥ 128rem): the inputs split too, starting state and budget beside the objectives, so a
+  3440 × 1440 screen shows the whole planner at once.
 - Phone width: stacked, with a sticky budget bar (pulls, slider, Starglitter on/off) so results stay
   one tap away. 16 px side gutters, no horizontal scroll (charts resize to their container).
 - Dark and light themes from Tailwind v4 `@theme` tokens. A restrained palette with a gold accent.
@@ -749,24 +754,38 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
      y = P(reached)
    - hover or touch crosshair with a tooltip listing every milestone at that N, using the display
      rules
-   - **draggable budget line** that updates everything below
+   - a **draggable gold line**: the pull count every view reads at. It starts at the budget and
+     goes back to it whenever the budget changes (its value, how it is entered or its unit).
+     Dragging it, here or in pulls needed and in either budget mode, reads the results at other
+     counts without changing the budget, which stays as a dashed line. Going back: clicking the
+     dashed line in either chart, or the panel's gold "Back to budget" button, which takes the
+     place of its "your budget" badge so nothing on the page moves. A direct budget can take the
+     count ("Use N from the charts", beside the budget field). The engine keeps choosing
+     strategies at the budget.
+   - stacked above pulls needed on one x frame (the same margins and range), so the gold and
+     budget lines continue from one chart into the other
    - **linear axes only**; no logit or other distorted scale. Tooltips and labels use the §3
      display rules, so a point at "> 99.99%" never reads as 100%.
    - a marker where each curve becomes *Guaranteed* (and *Impossible* for its start)
    - **Cumulative | Per-pull** toggle (the pmf view shows the soft-pity spikes)
-   - x-axis brush or zoom; the default range runs to about the 99.9th percentile of the last
-     milestone or 1.25× the budget, and you can expand to the full guarantee range
+   - the x range runs to the last guarantee, or to the budget or the gold line if they are further
 2. **At your budget** panel:
-   - big-number probability per milestone, with Guaranteed / Impossible badges
+   - big-number probability per milestone, with Guaranteed / Impossible badges, read down two
+     columns when the panel is wide enough
    - for objectives with switch timing: the chance at your budget for Never, Now and the
      recommended timing
    - **"Where you'll end up"**: a stacked bar of the distribution over the furthest milestone
      reached. Two-weapon objectives show their completion step, and their A/B copy odds appear in a
-     small sub-table.
+     small sub-table. Its list also reads down its columns.
 3. **Pulls needed** chart: per milestone, a horizontal range from "possible" to "guaranteed", with a
    25–75% box, 5–95% whiskers, a median dot, a mean tick and a confidence picker (50/80/90/95/99%)
-   that lists the pulls needed.
+   that lists the pulls needed. Each milestone's name and pulls sit on a line above its row, so
+   the plot keeps the curves' margins.
 4. **Results table**: the accessible version of all of the above, sortable, with copy-as-text.
+
+Pointing at a milestone anywhere (panel rows, the outcome bar and its list, the legend, pulls-needed
+rows, table rows, the objective cards' chips) marks it in every view: lists highlight it, charts fade
+the others.
 
 Colors: one hue family per objective, lightness stepping by milestone. Pass a color-blind palette
 check. Identity is never color alone: a legend for two or more series, direct labels when there are
@@ -1252,6 +1271,45 @@ fails without its fix.
   weapon-banner stream slower. Plans with one-weapon cards are within 3% except at t = 1 (+12%).
 - Measured: 159 unit tests (new file: `worker/client.test.ts`) and 37 Playwright tests.
 
+**UI follow-ups (2026-10-22).**
+- The gold line on the curves is now the pull count the results read at, apart from the budget
+  (§4.3). It is draggable in currency mode too, which could not be dragged before. Dragging no
+  longer commits a budget, so the preview state is gone: the engine keeps comparing strategies at
+  the budget, and the views recompute from the existing result. The "Assumes" line says "best at
+  your budget" and stays while exploring; it drops the recommended option's chance, which is at the
+  budget. The phone bar's slider does the same, with a Reset button.
+- The **Likely range | Full range** toggle is gone; the curves always run to the last guarantee.
+  Measured from pity 0 with no budget, stopping at the 99.9th percentile saved 2–3% of the width
+  for one copy (C0, R1), 9–14% for C1–C6, R5, A1 + B1, C0 + R1 and C2 + R1, 19% for C6 + R5 and
+  27% for two of those. Starglitter mode saved a little more (C6 23%, C6 + R5 26%), since Guaranteed
+  assumes the least Starglitter. Past the 99.9th percentile the curves are within 0.3 px of the
+  100% line, but that is where the Guaranteed dots are.
+- One milestone highlight, shared by every view and the objective chips (§4.3).
+- "Where you'll end up" and the budget panel's milestones read down columns (CSS columns; the panel
+  rows became an ARIA table of divs so they can flow).
+- Wide and ultrawide layouts (§4.1). The results grid needed `grid-cols-1`: an implicit column
+  grew to the table's 34rem minimum and overflowed phones.
+- Measured: 158 unit tests and 41 Playwright tests (new: exploring a currency budget, the shared
+  highlight, the ultrawide layout and its axe run).
+- Second round:
+  - The curves and pulls needed are stacked on one x frame (`charts/frame.ts`,
+    `PullCharts.svelte`): the same 46 / 18 px margins and the same range, held for both while
+    either gold line is dragged. Pulls needed lost its `.nice()` domain and its side columns; names
+    and pulls moved onto a line above each row, so the curves keep their full width.
+  - Pulls needed's gold line drags, and either chart's dashed budget line goes back on click. The
+    curves' "budget" label sits on the side away from the gold line, whose drag strip would
+    otherwise cover it.
+  - Nothing moves when exploring starts or stops: the heading keeps one form ("At N pulls"), the
+    "your budget" badge and the "Back to budget" button share one cell, the footnotes no longer
+    change, and the recommended option's chance stays (now "at your budget"). "Make N the budget"
+    became "Use N from the charts" beside the budget field. The phone bar keeps its Reset button's
+    space, so the slider no longer shrinks under the finger as sliding starts. The old line was
+    missing the space before "·": Svelte drops whitespace at the start of an `{#if}` block.
+  - The budget field steps by 1, not 10. Its `step="10"` also made the browser call 5 pulls
+    invalid ("the two nearest valid values are 0 and 10").
+  - Measured: 158 unit tests and 45 Playwright tests (new: both charts stacked and aligned at 1280
+    and 1920 px with drag and click-back, no movement when exploring at 390, 1280 and 1920 px, and
+    the budget stepper).
 ---
 
 ## 8. Decisions and open questions

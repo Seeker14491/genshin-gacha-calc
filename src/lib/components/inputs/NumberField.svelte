@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import type { Issue } from '#lib/engine/index.js';
 	import FieldIssues from './FieldIssues.svelte';
 
@@ -12,7 +13,8 @@
 		hint,
 		stepper = true,
 		labelHidden = false,
-		inputClass = 'w-20'
+		inputClass = 'w-20',
+		after
 	}: {
 		label: string;
 		value: number | null;
@@ -24,6 +26,8 @@
 		stepper?: boolean;
 		labelHidden?: boolean;
 		inputClass?: string;
+		/** Extra controls after the field, on its line. */
+		after?: Snippet;
 	} = $props();
 
 	const uid = $props.id();
@@ -68,6 +72,7 @@
 				onclick={() => bump(step)}>+</button
 			>
 		{/if}
+		{@render after?.()}
 	</div>
 	<div id="d-{uid}">
 		{#if hint}<p class="mt-1 text-xs text-muted">{hint}</p>{/if}

@@ -52,13 +52,23 @@
 				label={sg ? 'Total fates' : 'Total pulls'}
 				bind:value={b.pulls}
 				min={0}
-				step={10}
 				inputClass="w-24"
 				hint={sg
 					? 'Intertwined Fates you have or will have; Starglitter from their pulls buys more'
 					: 'Intertwined Fates you have or will have, for the whole plan'}
 				issues={store.issuesAt('budget')}
-			/>
+			>
+				{#snippet after()}
+					{#if store.exploring && store.at !== null}
+						<button
+							type="button"
+							class="ml-1 btn px-2 py-1 text-xs"
+							title="Make the {unit} shown on the charts your budget"
+							onclick={() => store.exploreAsBudget()}>Use {fmt(store.at)} from the charts</button
+						>
+					{/if}
+				{/snippet}
+			</NumberField>
 		{:else}
 			<div class="grid gap-3 sm:grid-cols-2">
 				{#each CURRENCY_SOURCES as s (s)}

@@ -2,8 +2,9 @@
 	// Milestone curves (PLAN.md §4.3, item 1): P(reached within N pulls) per milestone, or per pull;
 	// in Starglitter mode, within a budget of N fates.
 	// Linear axes only; near-0 / near-100% precision lives in the tooltip and labels, which follow
-	// the §3 display rules. The budget line can be dragged: views follow at once, the engine only
-	// on release.
+	// the §3 display rules. The gold line is the pull count the results read at: it starts at the
+	// budget and can be dragged anywhere; the budget stays, dashed, while it is elsewhere, and
+	// clicking it goes back. The x frame is shared with pulls needed (frame.ts).
 	import { scaleLinear } from 'd3-scale';
 	import { line } from 'd3-shape';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -14,32 +15,40 @@
 		type Precision,
 		type Prob
 	} from '#lib/engine/index.js';
-	import { pmfAt, unitWords, xMax, type Series } from '#lib/state/results.js';
+	import { pmfAt, unitWords, type Series } from '#lib/state/results.js';
 	import Segmented from '../inputs/Segmented.svelte';
+	import { axisDrag, FRAME, type DragHandlers } from './frame';
 
 	let {
 		result,
 		series,
+		at,
 		budget,
-		canDrag,
+		xmax,
 		precision,
+		highlight = $bindable(null),
 		stale = false,
-		onpreview,
-		oncommit
+		drag,
+		onback
 	}: {
 		result: PlanResult;
 		series: Series[];
+		/** The pull count the results read at (the gold line). */
+		at: number | null;
+		/** The plan's budget, drawn dashed while `at` is elsewhere. */
 		budget: number | null;
-		canDrag: boolean;
+		/** The end of the x range, shared with pulls needed. */
+		xmax: number;
 		precision: Precision;
+		/** The milestone pointed at anywhere in the results. */
+		highlight?: string | null;
 		stale?: boolean;
-		onpreview: (n: number | null) => void;
-		oncommit: (n: number) => void;
+		drag: DragHandlers;
+		onback: () => void;
 	} = $props();
 
 	const u = $derived(unitWords(result.unit));
 	let mode = $state<'cdf' | 'pmf'>('cdf');
-	let range = $state<'likely' | 'full'>('likely');
 	const hidden = new SvelteSet<string>();
 	/**
 	 * The hidden milestones still in the plan, and never all of them: removing the one shown could
@@ -56,22 +65,31 @@
 		hidden.clear();
 		for (const id of keep) hidden.add(id);
 	});
-	let emphasis = $state<string | null>(null);
 	let width = $state(560);
+	/** The plot fills its card's height (beside a taller panel), from a minimum set by its width. */
+	let H = $state(300);
+	const minH = $derived(Math.round(Math.min(360, Math.max(300, width * 0.32))));
 	let hoverN = $state<number | null>(null);
-	let dragging = $state(false);
-	/** The x-range while the budget line is dragged: it would grow with the budget, and run away. */
-	let dragMax = $state<number | null>(null);
+	let overBudget = $state(false);
 	let plot: HTMLDivElement | undefined = $state();
 
-	const H = 300;
-	const M = { top: 14, right: 18, bottom: 34, left: 46 };
+	const M = { top: 14, bottom: 34, ...FRAME };
 	const iw = $derived(Math.max(120, width - M.left - M.right));
-	const ih = H - M.top - M.bottom;
+	const ih = $derived(H - M.top - M.bottom);
 
 	const visible = $derived(series.filter((s) => !hiddenIds.has(s.m.id)));
-	const xmax = $derived(dragMax ?? xMax(result, budget, range === 'full'));
+	/** The highlighted milestone, when it is drawn: the others fade. */
+	const focusId = $derived(visible.some((s) => s.m.id === highlight) ? highlight : null);
+	const faded = (id: string) => focusId !== null && focusId !== id;
+	const showBudget = $derived(budget !== null && budget !== at && budget <= xmax);
 	const x = $derived(scaleLinear().domain([0, xmax]).range([0, iw]));
+	/** The budget's label goes on the side away from the gold line, if it fits there. */
+	const labelLeft = $derived.by(() => {
+		if (!showBudget) return false;
+		const bx = x(budget!);
+		if (bx < 60) return false;
+		return bx > iw - 60 || (at !== null && at > budget!);
+	});
 	const pmfMax = $derived.by(() => {
 		let top = 0;
 		for (const s of visible) {
@@ -140,41 +158,28 @@
 		return out;
 	});
 
-	function nAt(clientX: number): number {
-		const r = plot!.getBoundingClientRect();
-		return Math.round(Math.min(xmax, Math.max(0, x.invert(clientX - r.left - M.left))));
-	}
+	const axis = axisDrag(() => ({ plot: plot!, x, xmax, on: drag }));
 
 	function onMove(e: PointerEvent) {
-		if (dragging) {
-			onpreview(nAt(e.clientX));
-			return;
-		}
-		hoverN = nAt(e.clientX);
+		if (!axis.move(e)) hoverN = axis.nAt(e.clientX);
 	}
 
 	function startDrag(e: PointerEvent) {
-		if (!canDrag || e.button !== 0) return;
-		e.preventDefault();
-		e.stopPropagation();
-		plot!.setPointerCapture(e.pointerId);
-		dragging = true;
-		dragMax = xmax;
 		hoverN = null;
-		onpreview(nAt(e.clientX));
+		axis.down(e);
 	}
 
-	function endDrag(e: PointerEvent) {
-		if (!dragging) return;
-		const n = nAt(e.clientX);
-		dragging = false;
-		dragMax = null;
-		oncommit(n);
+	function back(e: PointerEvent) {
+		if (e.button !== 0) return;
+		e.preventDefault();
+		e.stopPropagation();
+		overBudget = false;
+		onback();
 	}
 
 	function onPlotKey(e: KeyboardEvent) {
 		const step = e.shiftKey ? 10 : 1;
-		const N = hoverN ?? budget ?? 0;
+		const N = hoverN ?? at ?? 0;
 		if (e.key === 'ArrowRight' || e.key === 'ArrowUp') hoverN = Math.min(xmax, N + step);
 		else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') hoverN = Math.max(0, N - step);
 		else if (e.key === 'Home') hoverN = 0;
@@ -185,7 +190,7 @@
 	}
 
 	function onHandleKey(e: KeyboardEvent) {
-		if (budget === null) return;
+		if (at === null) return;
 		const deltas: Record<string, number> = {
 			ArrowRight: 1,
 			ArrowUp: 1,
@@ -195,12 +200,12 @@
 			PageDown: -10
 		};
 		let next: number;
-		if (e.key in deltas) next = budget + deltas[e.key];
+		if (e.key in deltas) next = at + deltas[e.key];
 		else if (e.key === 'Home') next = 0;
 		else if (e.key === 'End') next = xmax;
 		else return;
 		e.preventDefault();
-		oncommit(Math.max(0, next));
+		drag.move(Math.min(xmax, Math.max(0, next)));
 	}
 
 	function toggle(id: string) {
@@ -223,7 +228,7 @@
 	);
 </script>
 
-<figure class="space-y-3" aria-labelledby="curves-title">
+<figure class="flex grow flex-col gap-3" aria-labelledby="curves-title">
 	<div class="flex flex-wrap items-center justify-between gap-2">
 		<h2 id="curves-title" class="text-base font-semibold">
 			{mode === 'cdf'
@@ -232,28 +237,16 @@
 					? 'Chance it takes exactly this many fates'
 					: 'Chance of reaching it on exactly this pull'}
 		</h2>
-		<div class="flex flex-wrap gap-2">
-			<Segmented
-				legend="Curve"
-				legendHidden
-				size="sm"
-				bind:value={mode}
-				options={[
-					{ value: 'cdf', label: 'Cumulative' },
-					{ value: 'pmf', label: `Per ${u.one}` }
-				]}
-			/>
-			<Segmented
-				legend="Range"
-				legendHidden
-				size="sm"
-				bind:value={range}
-				options={[
-					{ value: 'likely', label: 'Likely range', title: 'To the 99.9th percentile' },
-					{ value: 'full', label: 'Full range', title: 'To the last guarantee' }
-				]}
-			/>
-		</div>
+		<Segmented
+			legend="Curve"
+			legendHidden
+			size="sm"
+			bind:value={mode}
+			options={[
+				{ value: 'cdf', label: 'Cumulative' },
+				{ value: 'pmf', label: `Per ${u.one}` }
+			]}
+		/>
 	</div>
 
 	{#if series.length > 1}
@@ -264,14 +257,15 @@
 						type="button"
 						class="series inline-flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-sunken"
 						class:opacity-40={hiddenIds.has(s.m.id)}
+						class:bg-sunken={highlight === s.m.id}
 						style:--sl={s.color.light}
 						style:--sd={s.color.dark}
 						aria-pressed={!hiddenIds.has(s.m.id)}
 						onclick={() => toggle(s.m.id)}
-						onpointerenter={() => (emphasis = s.m.id)}
-						onpointerleave={() => (emphasis = null)}
-						onfocus={() => (emphasis = s.m.id)}
-						onblur={() => (emphasis = null)}
+						onpointerenter={() => (highlight = s.m.id)}
+						onpointerleave={() => (highlight = null)}
+						onfocus={() => (highlight = s.m.id)}
+						onblur={() => (highlight = null)}
 					>
 						<span class="h-0.5 w-3.5 rounded-full bg-(--s)" aria-hidden="true"></span>
 						{s.m.label}
@@ -281,24 +275,27 @@
 		</ul>
 	{/if}
 
-	<!-- Pointer input on the whole plot; the keyboard readout and the budget handle are separate
-	     sliders on top of it, so neither control contains the other. -->
+	<!-- Pointer input on the whole plot; the keyboard readout and the gold line's handle are
+	     separate sliders on top of it, so neither control contains the other. The plot's own
+	     content is all positioned, so its height comes from the card, never from the drawing. -->
 	<div
-		class="relative transition-opacity select-none"
+		class="relative grow basis-0 transition-opacity select-none"
 		class:opacity-60={stale}
+		style:min-height="{minH}px"
 		bind:clientWidth={width}
+		bind:clientHeight={H}
 		bind:this={plot}
 		role="presentation"
 		style:touch-action="pan-y"
 		onpointermove={onMove}
-		onpointerleave={() => !dragging && (hoverN = null)}
-		onpointerup={endDrag}
-		onpointercancel={endDrag}
+		onpointerleave={() => !axis.active && (hoverN = null)}
+		onpointerup={axis.up}
+		onpointercancel={axis.up}
 	>
 		<p id="curves-summary" class="sr-only">
 			{summary} Use the arrow keys to move along the curves; the table below lists every value.
 		</p>
-		<svg {width} height={H} class="block overflow-visible" aria-hidden="true">
+		<svg {width} height={H} class="absolute top-0 left-0 overflow-visible" aria-hidden="true">
 			<g transform="translate({M.left},{M.top})">
 				{#each yTicks as t (t)}
 					<line x1={0} x2={iw} y1={y(t)} y2={y(t)} class="stroke-grid" stroke-width="1" />
@@ -326,7 +323,7 @@
 						class="series transition-opacity"
 						style:--sl={s.color.light}
 						style:--sd={s.color.dark}
-						opacity={emphasis && emphasis !== s.m.id ? 0.2 : 1}
+						opacity={faded(s.m.id) ? 0.2 : 1}
 					>
 						<path
 							d={path(s)}
@@ -364,7 +361,12 @@
 				{/each}
 
 				{#each labels as l (l.s.m.id)}
-					<g class="series" style:--sl={l.s.color.light} style:--sd={l.s.color.dark}>
+					<g
+						class="series transition-opacity"
+						style:--sl={l.s.color.light}
+						style:--sd={l.s.color.dark}
+						opacity={faded(l.s.m.id) ? 0.2 : 1}
+					>
 						<circle
 							cx={l.x - 7}
 							cy={l.y}
@@ -384,15 +386,19 @@
 					</g>
 				{/each}
 
-				{#if budget !== null && budget <= xmax}
+				{#if showBudget}
 					<line
-						x1={x(budget)}
-						x2={x(budget)}
+						x1={x(budget!)}
+						x2={x(budget!)}
 						y1={0}
 						y2={ih}
 						class="stroke-accent-ink"
-						stroke-width="2"
+						stroke-width={overBudget ? 2.5 : 1.5}
+						stroke-dasharray="5 4"
 					/>
+				{/if}
+				{#if at !== null && at <= xmax}
+					<line x1={x(at)} x2={x(at)} y1={0} y2={ih} class="stroke-accent-ink" stroke-width="2" />
 				{/if}
 
 				{#if hoverN !== null}
@@ -434,11 +440,32 @@
 			onblur={() => (hoverN = null)}
 		></div>
 
-		{#if budget !== null && budget <= xmax}
-			<!-- The budget handle: a wide hit strip along the line plus a labelled, focusable pill. -->
+		{#if showBudget}
+			<!-- Clicking the budget line or its label goes back to it (the panel's button does too). -->
 			<div
-				class="absolute w-5 -translate-x-1/2 {canDrag ? 'cursor-ew-resize' : ''}"
-				style:left="{M.left + x(budget)}px"
+				class="absolute w-3 -translate-x-1/2 cursor-pointer"
+				style:left="{M.left + x(budget!)}px"
+				style:top="{M.top}px"
+				style:height="{ih}px"
+				title="Back to your budget ({budget!.toLocaleString('en-US')} {u.many})"
+				onpointerdown={back}
+				onpointerenter={() => (overBudget = true)}
+				onpointerleave={() => (overBudget = false)}
+				aria-hidden="true"
+			>
+				<span
+					class="absolute bottom-1 rounded bg-surface/85 px-1 text-[11px] leading-4 font-medium whitespace-nowrap text-accent-ink {labelLeft
+						? 'right-2'
+						: 'left-2'}"
+					class:underline={overBudget}>budget</span
+				>
+			</div>
+		{/if}
+		{#if at !== null && at <= xmax}
+			<!-- The gold line's handle: a wide hit strip along the line plus a labelled, focusable pill. -->
+			<div
+				class="absolute w-5 -translate-x-1/2 cursor-ew-resize"
+				style:left="{M.left + x(at)}px"
 				style:top="{M.top}px"
 				style:height="{ih}px"
 				style:touch-action="none"
@@ -446,25 +473,22 @@
 				aria-hidden="true"
 			></div>
 			<div
-				class="absolute -translate-x-1/2 -translate-y-full rounded-full bg-accent-ink px-2 py-1 text-xs font-semibold text-surface tabular-nums shadow-sm {canDrag
-					? 'cursor-ew-resize'
-					: ''}"
-				style:left="{M.left + x(budget)}px"
+				class="absolute min-w-6 -translate-x-1/2 -translate-y-full cursor-ew-resize rounded-full bg-accent-ink px-2 py-1 text-center text-xs font-semibold text-surface tabular-nums shadow-sm"
+				style:left="{M.left + x(at)}px"
 				style:top="{M.top + 2}px"
 				style:touch-action="none"
 				role="slider"
-				tabindex={canDrag ? 0 : -1}
-				aria-label="Budget in {u.many}"
+				tabindex="0"
+				aria-label="Show the results at a number of {u.many}"
 				aria-valuemin={0}
 				aria-valuemax={xmax}
-				aria-valuenow={budget}
-				aria-valuetext="{budget} {u.many}"
-				aria-disabled={!canDrag}
-				title={canDrag ? 'Drag to change the budget' : 'The budget comes from your currency'}
+				aria-valuenow={at}
+				aria-valuetext="{at} {u.many}{at === budget ? ', your budget' : ''}"
+				title="Drag to see the results at other numbers of {u.many}"
 				onpointerdown={startDrag}
 				onkeydown={onHandleKey}
 			>
-				{budget.toLocaleString('en-US')}
+				{at.toLocaleString('en-US')}
 			</div>
 		{/if}
 
@@ -505,6 +529,9 @@
 			The spikes are soft pity: a 5★ is likeliest 75–79 pulls (characters) or 64–67 pulls (weapons)
 			after the previous one.
 		{/if}
-		{#if canDrag}Drag the gold budget line to explore; it is committed when you let go.{/if}
+		{#if at !== null}
+			Drag the gold line, here or below, to see the results at other numbers of {u.many}; your
+			budget then stays as a dashed line, and clicking it goes back.
+		{/if}
 	</p>
 </figure>

@@ -15,7 +15,7 @@ async function axe(page: Page) {
 	}));
 }
 
-const results = (page: Page) => page.getByRole('region', { name: /At your budget/ });
+const results = (page: Page) => page.getByRole('region', { name: /^At / });
 
 /** Waits for the latest result (the previous one is dimmed while a newer one computes). */
 async function settled(page: Page) {
@@ -84,6 +84,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
 test('planner at phone width', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/');
+	await settled(page);
+	expect(await axe(page)).toEqual([]);
+});
+
+test('planner at ultrawide width', async ({ page }) => {
+	await page.setViewportSize({ width: 3440, height: 1300 });
 	await page.goto('/');
 	await settled(page);
 	expect(await axe(page)).toEqual([]);

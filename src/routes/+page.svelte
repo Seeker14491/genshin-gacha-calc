@@ -22,7 +22,9 @@
 	/>
 </svelte:head>
 
-<div class="mx-auto max-w-7xl px-4 pt-6 pb-20 sm:pt-10 lg:pb-10">
+<!-- Wide screens: the page widens and the results split in two (Results.svelte); ultrawide: the
+     inputs split too (starting state and budget, then the objectives), so everything fits. -->
+<div class="mx-auto max-w-7xl px-4 pt-6 pb-20 sm:pt-10 lg:pb-10 3xl:max-w-[220rem] 3xl:px-6">
 	{#if store.ready}
 		<!-- The results column exists only once the plan has loaded. -->
 		<a
@@ -47,13 +49,19 @@
 	<main id="main">
 		{#if store.ready}
 			<PlanNotices />
-			<div class="grid gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
-				<div class="min-w-0 space-y-6">
+			<div
+				class="grid gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] 4xl:grid-cols-[minmax(0,53.5rem)_minmax(0,1fr)]"
+			>
+				<div
+					class="flex min-w-0 flex-col gap-6 4xl:grid 4xl:grid-cols-2 4xl:grid-rows-[auto_1fr] 4xl:items-start"
+				>
 					<StartState />
-					<ObjectiveList />
+					<div class="min-w-0 4xl:col-start-2 4xl:row-span-2 4xl:row-start-1">
+						<ObjectiveList />
+					</div>
 					<BudgetPanel />
 				</div>
-				<div id="results" class="min-w-0 scroll-mt-4" tabindex="-1">
+				<div id="results" class="@container min-w-0 scroll-mt-4" tabindex="-1">
 					<Results />
 				</div>
 			</div>

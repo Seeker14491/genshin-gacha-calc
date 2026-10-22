@@ -1,11 +1,12 @@
 <script lang="ts">
 	// The results column: states (errors, computing), then the budget panel, the charts and the table.
-	// While a newer result is on its way the previous one stays, dimmed (no skeleton flash).
+	// With room for two columns, the panel and the table go left and the charts, stacked on one x
+	// frame, right. While a newer result is on its way the previous one stays, dimmed (no skeleton
+	// flash).
 	import { store } from '#lib/state/plan.svelte.js';
 	import { FFT_FLOOR, sci } from '#lib/engine/index.js';
 	import { seriesOf } from '#lib/state/results.js';
-	import MilestoneCurves from '../charts/MilestoneCurves.svelte';
-	import PullsNeeded from '../charts/PullsNeeded.svelte';
+	import PullCharts from '../charts/PullCharts.svelte';
 	import AtBudget from './AtBudget.svelte';
 	import ResultsTable from './ResultsTable.svelte';
 
@@ -51,45 +52,43 @@
 		<p class="text-sm text-muted">Add an objective to see its odds.</p>
 	</section>
 {:else}
-	<div class="space-y-6 transition-opacity" class:opacity-70={stale} aria-busy={store.computing}>
+	<div
+		class="grid grid-cols-1 gap-6 transition-opacity @min-[68rem]:grid-cols-2 @min-[68rem]:grid-rows-[auto_1fr]"
+		class:opacity-70={stale}
+		aria-busy={store.computing}
+	>
 		<AtBudget {result} {series} />
-		<div class="card">
-			<MilestoneCurves
-				{result}
-				{series}
-				budget={store.shownBudget}
-				canDrag={store.canSetBudget}
-				precision={store.plan.settings.precision}
-				onpreview={(n) => (store.preview = n)}
-				oncommit={(n) => store.commitBudget(n)}
-			/>
-		</div>
-		<div class="card">
-			<PullsNeeded
-				{series}
-				unit={result.unit}
-				budget={store.shownBudget}
-				bind:confidence={store.confidence}
-			/>
-		</div>
-		<div class="card">
+		<PullCharts
+			class="@min-[68rem]:col-start-2 @min-[68rem]:row-span-2 @min-[68rem]:row-start-1"
+			{result}
+			{series}
+			at={store.at}
+			budget={store.budget.pulls}
+			precision={store.plan.settings.precision}
+			bind:confidence={store.confidence}
+			bind:highlight={store.highlight}
+			onexplore={(n) => store.setExplore(n)}
+			onback={() => (store.explore = null)}
+		/>
+		<div class="self-start card">
 			<ResultsTable
 				{series}
 				unit={result.unit}
-				budget={store.shownBudget}
+				at={store.at}
 				confidence={store.confidence}
 				precision={store.plan.settings.precision}
+				bind:highlight={store.highlight}
 			/>
 		</div>
 		{#if result.unit === 'fates'}
-			<p class="text-xs text-muted">
+			<p class="text-xs text-muted @min-[68rem]:col-span-2">
 				Starglitter mode is approximate: checked against a pull-by-pull simulation, its chances stay
 				within 0.2 percentage points, and it does not resolve chances within
 				{sci(FFT_FLOOR * 100, 1)}&#8239;% of 0% or 100%. Impossible and Guaranteed stay certain;
 				Guaranteed assumes the least Starglitter the pulls could give.
 			</p>
 		{/if}
-		<p class="text-xs text-muted">
+		<p class="text-xs text-muted @min-[68rem]:col-span-2">
 			Computed in {store.engine?.ms.toFixed(0)} ms · model {result.modelVersion}
 		</p>
 	</div>

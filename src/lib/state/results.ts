@@ -126,22 +126,14 @@ export function pullsNeeded(m: MilestoneResult): PullsNeeded {
 
 // -- Chart ranges ---------------------------------------------------------------------------------
 
-const niceCeil = (x: number) => {
-	const step = x <= 100 ? 10 : x <= 500 ? 25 : x <= 1000 ? 50 : 100;
-	return Math.ceil(x / step) * step;
-};
-
 /**
- * Default x range: to about the 99.9th percentile of the furthest milestone, or 1.25× the budget,
- * whichever is larger (PLAN.md §4.3); `full` runs to the last guarantee.
+ * The x range: to the last guarantee, so every outcome and every Guaranteed marker is in view, and
+ * far enough for the given pull counts (PLAN.md §4.3). Stopping at the 99.9th percentile saved
+ * 2–3% of the width for one copy and about 10% for most plans.
  */
-export function xMax(result: PlanResult, budget: number | null, full: boolean): number {
-	const ms = result.milestones;
-	if (!ms.length) return niceCeil(Math.max(10, (budget ?? 0) * 1.25));
-	const guaranteed = Math.max(...ms.map((m) => m.guaranteedFrom));
-	if (full) return Math.max(guaranteed, budget ?? 0);
-	const q999 = Math.max(...ms.map((m) => quantileOf(m, 0.999)));
-	return Math.max(10, niceCeil(Math.max(q999, (budget ?? 0) * 1.25)));
+export function xMax(result: PlanResult, ...counts: (number | null)[]): number {
+	const guaranteed = result.milestones.map((m) => m.guaranteedFrom);
+	return Math.max(10, ...guaranteed, ...counts.map((n) => n ?? 0));
 }
 
 /** P(reached exactly at pull N), from the milestone's pmf. */

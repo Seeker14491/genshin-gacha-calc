@@ -47,17 +47,12 @@ test('blocked storage is reported, and the planner still works', async ({ page }
 	await expect(
 		page.getByRole('status').filter({ hasText: "isn't keeping your plan" })
 	).toBeVisible();
-	await expect(
-		page
-			.getByRole('region', { name: /At your budget/ })
-			.getByRole('row')
-			.first()
-	).toBeVisible();
+	await expect(page.getByRole('region', { name: /^At / }).getByRole('row').first()).toBeVisible();
 });
 
 test('unknown pages show a not-found page with a way back', async ({ page }) => {
 	await page.goto('/no-such-page');
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
 	await page.getByRole('link', { name: 'Go to the planner' }).click();
-	await expect(page.getByRole('region', { name: /At your budget/ })).toBeVisible();
+	await expect(page.getByRole('region', { name: /^At / })).toBeVisible();
 });

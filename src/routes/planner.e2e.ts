@@ -1,7 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const pulls = (page: Page) => page.getByRole('spinbutton', { name: 'Total pulls' });
-const results = (page: Page) => page.getByRole('region', { name: /At your budget/ });
+const results = (page: Page) => page.getByRole('region', { name: /^At / });
 const row = (page: Page, label: string) =>
 	results(page).getByRole('row', { name: new RegExp(`^${label}\\b`) });
 
@@ -48,7 +48,7 @@ test('two-weapon objective: the Fate Point timing control follows the budget', a
 	await expect(control).toContainText('at least ~131 pulls remain');
 	await expect(row(page, 'Splendor \\+ Uraku')).toContainText('84.82%');
 	await expect(results(page)).toContainText(
-		'Assumes: Keep the Fate Point toward Splendor; if no 5★ by pity 62, give it up and chart Uraku (best at this budget).'
+		'Assumes: Keep the Fate Point toward Splendor; if no 5★ by pity 62, give it up and chart Uraku (best at your budget).'
 	);
 
 	// The recommendation follows the budget…
@@ -60,7 +60,7 @@ test('two-weapon objective: the Fate Point timing control follows the budget', a
 	await expect(control.getByRole('radio', { name: 'Never' })).toBeChecked();
 	await expect(row(page, 'Splendor \\+ Uraku')).toContainText('83.24%');
 	await expect(results(page)).toContainText(
-		'Assumes: Keep the Fate Point toward Splendor (your choice). The recommended choice gives 84.82% for both weapons.'
+		'Assumes: Keep the Fate Point toward Splendor (your choice). The recommended choice gives 84.82% for both weapons at your budget.'
 	);
 	await page.reload();
 	await expect(control.getByRole('radio', { name: 'Never' })).toBeChecked();
@@ -180,9 +180,9 @@ test('budget from currency', async ({ page }) => {
 	await page.getByRole('spinbutton', { name: 'Genesis Crystals' }).fill('295');
 	await page.getByRole('spinbutton', { name: 'Masterless Starglitter' }).fill('23');
 	await expect(page.getByText('95 Primogems left (65 short of the next pull)')).toBeVisible();
-	await expect(results(page).getByRole('heading')).toHaveText('At your budget: 36 pulls');
+	await expect(results(page).getByRole('heading')).toHaveText('At 36 pulls, your budget');
 	await page.getByRole('checkbox', { name: 'Include' }).first().uncheck();
-	await expect(results(page).getByRole('heading')).toHaveText('At your budget: 24 pulls');
+	await expect(results(page).getByRole('heading')).toHaveText('At 24 pulls, your budget');
 });
 
 test('the counter helper replays 5★ history into the starting state', async ({ page }) => {
@@ -241,57 +241,191 @@ async function twoCopies(page: Page, budget: number) {
 	await expect(row(page, 'Character 1 C1')).toBeVisible();
 }
 
-test('dragging the budget line previews, and commits on release', async ({ page }) => {
-	await open(page);
-	await pulls(page).fill('150');
-	const handle = curves(page).getByRole('slider', { name: 'Budget in pulls' });
-	await expect(handle).toHaveText('150');
-	await expect(curves(page).locator('svg path').first()).toBeVisible();
+const goldLine = (page: Page, unit = 'pulls') =>
+	curves(page).getByRole('slider', { name: `Show the results at a number of ${unit}` });
 
-	await handle.scrollIntoViewIfNeeded();
-	const b = (await handle.boundingBox())!;
+async function drag(page: Page, from: Locator, toX: number) {
+	await from.scrollIntoViewIfNeeded();
+	const b = (await from.boundingBox())!;
 	await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
 	await page.mouse.down();
-	await page.mouse.move(b.x + b.width / 2 + 120, b.y + b.height / 2, { steps: 6 });
-	await expect(heading(page)).toContainText('(previewing)');
-	await expect(pulls(page)).toHaveValue('150');
+	await page.mouse.move(toX, b.y + b.height / 2, { steps: 8 });
 	await page.mouse.up();
-	await expect(heading(page)).not.toContainText('previewing');
-	const committed = Number(await pulls(page).inputValue());
-	expect(committed).toBeGreaterThan(150);
-	await expect(heading(page)).toHaveText(`At your budget: ${committed} pulls`);
-	await expect(handle).toHaveText(String(committed));
+}
+
+const backButton = (page: Page) => results(page).getByRole('button', { name: /Back to budget/ });
+const neededFig = (page: Page) => page.getByRole('figure', { name: /needed$/ });
+/** The pointer strips of the pulls-needed chart: the gold line (drag) and the budget line (click). */
+const neededGold = (page: Page) => neededFig(page).locator('div.cursor-ew-resize');
+const neededBudget = (page: Page) => neededFig(page).locator('div.cursor-pointer');
+
+test('the gold line shows other pull counts and leaves the budget alone', async ({ page }) => {
+	await twoCopies(page, 150); // a range to 360 pulls
+	const handle = goldLine(page);
+	await expect(handle).toHaveText('150');
+	await expect(heading(page)).toHaveText('At 150 pulls, your budget');
+	await expect(backButton(page)).toHaveCount(0);
+	await expect(curves(page).locator('svg path').first()).toBeVisible();
+
+	const b = (await handle.boundingBox())!;
+	await drag(page, handle, b.x + b.width / 2 + 120);
+	const at = Number(await handle.textContent());
+	expect(at).toBeGreaterThan(150);
+	await expect(heading(page)).toHaveText(`At ${at} pulls`);
+	await expect(backButton(page)).toHaveText('← Back to budget: 150');
+	await expect(pulls(page)).toHaveValue('150');
+	await expect(curves(page).locator('line[stroke-dasharray]')).toHaveCount(1); // the budget
+	await expect(page.getByRole('region', { name: 'All milestones' })).toContainText(
+		`At ${at} pulls`
+	);
 
 	await handle.focus();
 	await page.keyboard.press('PageUp');
-	await expect(pulls(page)).toHaveValue(String(committed + 10));
+	await expect(heading(page)).toHaveText(`At ${at + 10} pulls`);
 	await page.keyboard.press('ArrowLeft');
-	await expect(pulls(page)).toHaveValue(String(committed + 9));
+	await expect(heading(page)).toHaveText(`At ${at + 9} pulls`);
+	await expect(pulls(page)).toHaveValue('150');
+
+	await backButton(page).click();
+	await expect(heading(page)).toHaveText('At 150 pulls, your budget');
+	await expect(handle).toHaveText('150');
+	await expect(curves(page).locator('line[stroke-dasharray]')).toHaveCount(0);
+
+	// A direct budget can take the count; a new budget is where the results go back to.
+	await handle.focus();
+	await page.keyboard.press('PageUp');
+	await page.getByRole('button', { name: 'Use 160 from the charts' }).click();
+	await expect(pulls(page)).toHaveValue('160');
+	await expect(heading(page)).toHaveText('At 160 pulls, your budget');
+	await handle.focus();
+	await page.keyboard.press('PageUp');
+	await expect(heading(page)).toHaveText('At 170 pulls');
+	await pulls(page).fill('120');
+	await expect(heading(page)).toHaveText('At 120 pulls, your budget');
 });
 
-test('dragging the budget line keeps the range until release', async ({ page }) => {
+test('a currency budget can be explored too', async ({ page }) => {
+	await open(page);
+	await page.getByRole('tab', { name: 'From currency' }).click();
+	await page.getByRole('spinbutton', { name: 'Intertwined Fates' }).fill('90');
+	await expect(heading(page)).toHaveText('At 90 pulls, your budget');
+	const handle = goldLine(page);
+	await handle.focus();
+	await page.keyboard.press('PageUp');
+	await expect(heading(page)).toHaveText('At 100 pulls');
+	await expect(backButton(page)).toHaveText('← Back to budget: 90');
+	await expect(page.getByRole('button', { name: /from the charts/ })).toHaveCount(0);
+	await page.getByRole('spinbutton', { name: 'Primogems' }).fill('1600');
+	await expect(heading(page)).toHaveText('At 100 pulls, your budget');
+});
+
+test('dragging the gold line keeps the range until release', async ({ page }) => {
 	await open(page);
 	await pulls(page).fill('150');
 	const fig = curves(page);
-	const handle = fig.getByRole('slider', { name: 'Budget in pulls' });
+	const handle = goldLine(page);
 	const plot = fig.getByRole('slider', { name: 'Read the curves at a number of pulls' });
 	await expect(handle).toHaveText('150');
 	const xmax = Number(await plot.getAttribute('aria-valuemax'));
 
-	// Past the right edge, in steps: the budget stops at the end of the range instead of chasing it.
+	// Past the right edge, in steps: the line stops at the end of the range instead of chasing it.
+	const area = (await plot.boundingBox())!;
 	await handle.scrollIntoViewIfNeeded();
 	const b = (await handle.boundingBox())!;
-	const area = (await plot.boundingBox())!;
 	await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
 	await page.mouse.down();
 	await page.mouse.move(area.x + area.width + 200, b.y + b.height / 2, { steps: 12 });
 	await expect(handle).toHaveText(String(xmax));
 	await expect(plot).toHaveAttribute('aria-valuemax', String(xmax));
 	await page.mouse.up();
-	await expect(pulls(page)).toHaveValue(String(xmax));
+	await expect(heading(page)).toHaveText(`At ${xmax} pulls`);
+	await expect(pulls(page)).toHaveValue('150');
 });
 
-test('the curves switch view and range, hide series, and read out by keyboard', async ({
+for (const width of [1280, 1920]) {
+	test(`the charts stack on one x frame at ${width} px, and pulls needed drags too`, async ({
+		page
+	}) => {
+		await page.setViewportSize({ width, height: 1000 });
+		await twoCopies(page, 150);
+		const handle = goldLine(page);
+		const centerX = async (l: Locator) => {
+			const b = (await l.boundingBox())!;
+			return b.x + b.width / 2;
+		};
+		const above = (await curves(page).boundingBox())!;
+		const below = (await neededFig(page).boundingBox())!;
+		expect(below.y).toBeGreaterThan(above.y + above.height);
+		expect(below.x).toBe(above.x);
+		expect(Math.abs((await centerX(neededGold(page))) - (await centerX(handle)))).toBeLessThan(0.5);
+
+		// Dragging in pulls needed moves both lines together, and the budget lines line up too.
+		const from = await centerX(neededGold(page));
+		await drag(page, neededGold(page), from + 90);
+		const at = Number(await handle.textContent());
+		expect(at).toBeGreaterThan(150);
+		await expect(heading(page)).toHaveText(`At ${at} pulls`);
+		expect(Math.abs((await centerX(neededGold(page))) - (await centerX(handle)))).toBeLessThan(0.5);
+		const dashed = (fig: Locator) => fig.locator('svg line[stroke-dasharray]');
+		expect(
+			Math.abs((await centerX(dashed(neededFig(page)))) - (await centerX(dashed(curves(page)))))
+		).toBeLessThan(0.5);
+
+		// Clicking either budget line goes back to the budget.
+		await neededBudget(page).click();
+		await expect(heading(page)).toHaveText('At 150 pulls, your budget');
+		await handle.focus();
+		await page.keyboard.press('PageUp');
+		await expect(heading(page)).toHaveText('At 160 pulls');
+		await curves(page).getByText('budget', { exact: true }).click();
+		await expect(heading(page)).toHaveText('At 150 pulls, your budget');
+	});
+}
+
+test('exploring moves nothing on the page', async ({ page }) => {
+	for (const width of [390, 1280, 1920]) {
+		await page.setViewportSize({ width, height: 900 });
+		await twoCopies(page, 150);
+		const watched = [
+			row(page, 'Character 1 C0'),
+			results(page).getByRole('figure', { name: /Where you.ll end up/ }),
+			neededFig(page),
+			page.getByRole('region', { name: 'All milestones' }),
+			pulls(page)
+		];
+		// On the page, not the viewport: focusing the handle may scroll.
+		const boxes = () =>
+			Promise.all(
+				watched.map((l) =>
+					l.evaluate((el) => {
+						const r = el.getBoundingClientRect();
+						return [r.x + scrollX, r.y + scrollY, r.width, r.height];
+					})
+				)
+			);
+		const before = await boxes();
+		await goldLine(page).focus();
+		await page.keyboard.press('PageUp');
+		await expect(heading(page)).toHaveText('At 160 pulls');
+		expect(await boxes(), `${width} px`).toEqual(before);
+		await backButton(page).click();
+		await expect(heading(page)).toHaveText('At 150 pulls, your budget');
+		expect(await boxes(), `${width} px`).toEqual(before);
+	}
+});
+
+test('the budget field steps by one and takes any whole number', async ({ page }) => {
+	await open(page);
+	await pulls(page).fill('5');
+	expect(await pulls(page).evaluate((el: HTMLInputElement) => el.validity.valid)).toBe(true);
+	await page.getByRole('button', { name: 'Increase total pulls' }).click();
+	await expect(pulls(page)).toHaveValue('6');
+	await page.getByRole('button', { name: 'Decrease total pulls' }).click();
+	await page.getByRole('button', { name: 'Decrease total pulls' }).click();
+	await expect(pulls(page)).toHaveValue('4');
+});
+
+test('the curves switch view, span every guarantee, hide series, and read out by keyboard', async ({
 	page
 }) => {
 	await twoCopies(page, 100);
@@ -302,8 +436,7 @@ test('the curves switch view and range, hide series, and read out by keyboard', 
 	await expect(fig.getByRole('heading')).toHaveText('Chance of reaching each milestone');
 
 	const plot = fig.getByRole('slider', { name: 'Read the curves at a number of pulls' });
-	await fig.getByText('Full range').click();
-	await expect(plot).toHaveAttribute('aria-valuemax', '360');
+	await expect(plot).toHaveAttribute('aria-valuemax', '360'); // C1's last guarantee
 
 	// The legend hides series, but never the last one shown.
 	const c0 = fig.getByRole('button', { name: 'Character 1 C0' });
@@ -398,30 +531,86 @@ test('where you’ll end up adds up to 100%', async ({ page }) => {
 	expect(Math.abs(100 - Number(values[0].replace(/[^\d.]/g, '')) - pC0)).toBeLessThanOrEqual(0.01);
 });
 
-test('the phone budget bar previews while sliding and commits on release', async ({ page }) => {
+test('the phone budget bar slides the pull count shown', async ({ page }) => {
 	await open(page);
 	const bar = page.getByRole('region', { name: 'Quick budget' });
-	await expect(bar).toBeHidden(); // desktop: the chart's budget line does this
+	await expect(bar).toBeHidden(); // desktop: the chart's gold line does this
 	await page.setViewportSize({ width: 390, height: 800 });
 	await expect(bar).toBeVisible();
-	const slider = bar.getByRole('slider', { name: 'Budget in pulls' });
-	await slider.evaluate((el: HTMLInputElement) => {
-		el.value = '150';
-		el.dispatchEvent(new Event('input', { bubbles: true }));
-	});
-	await expect(heading(page)).toContainText('150 pulls (previewing)');
-	await expect(pulls(page)).toHaveValue('100');
-	await slider.evaluate((el: HTMLInputElement) =>
-		el.dispatchEvent(new Event('change', { bubbles: true }))
-	);
-	await expect(pulls(page)).toHaveValue('150');
-	await expect(heading(page)).toHaveText('At your budget: 150 pulls');
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+	const slider = bar.getByRole('slider', { name: 'Show the results at a number of pulls' });
+	const slide = (n: number) =>
+		slider.evaluate((el: HTMLInputElement, v) => {
+			el.value = String(v);
+			el.dispatchEvent(new Event('input', { bubbles: true }));
+		}, n);
+	await slide(150);
+	await expect(heading(page)).toHaveText('At 150 pulls');
 	await expect(bar).toContainText('150 pulls');
+	await expect(pulls(page)).toHaveValue('100');
+	await bar.getByRole('button', { name: 'Reset to your budget' }).click();
+	await expect(heading(page)).toHaveText('At 100 pulls, your budget');
+	await expect(bar.getByRole('button', { name: 'Reset to your budget' })).toHaveCount(0);
 
-	// A currency budget can't be slid.
+	// So does a currency budget.
 	await page.getByRole('tab', { name: 'From currency' }).click();
-	await expect(bar.getByRole('slider')).toHaveCount(0);
-	await expect(bar).toContainText('from your currency');
+	await page.getByRole('spinbutton', { name: 'Intertwined Fates' }).fill('90');
+	await slide(120);
+	await expect(heading(page)).toHaveText('At 120 pulls');
+});
+
+test('an ultrawide screen shows the whole planner at once', async ({ page }) => {
+	await page.setViewportSize({ width: 3440, height: 1300 });
+	await open(page);
+	await page.getByRole('button', { name: '+ Weapon' }).click();
+	await expect(page.getByRole('region', { name: 'All milestones' })).toContainText('Weapon 2 R1');
+	const { height, width } = await page.evaluate(() => ({
+		height: document.documentElement.scrollHeight,
+		width: document.documentElement.scrollWidth
+	}));
+	expect(width).toBe(3440);
+	expect(height).toBeLessThanOrEqual(1300);
+});
+
+test('pointing at a milestone marks it in every view', async ({ page }) => {
+	await twoCopies(page, 150);
+	const id = await row(page, 'Character 1 C1').getAttribute('data-milestone');
+	const marked = async () => {
+		await expect(row(page, 'Character 1 C1')).toHaveClass(/bg-sunken/);
+		await expect(row(page, 'Character 1 C0')).not.toHaveClass(/bg-sunken/);
+		await expect(
+			results(page)
+				.getByRole('figure', { name: /Where you.ll end up/ })
+				.getByRole('listitem')
+		).toHaveClass([/^(?!.*bg-sunken)/, /^(?!.*bg-sunken)/, /bg-sunken/]);
+		await expect(curves(page).getByRole('button', { name: 'Character 1 C1' })).toHaveClass(
+			/bg-sunken/
+		);
+		await expect(curves(page).locator('svg g.series[opacity="0.2"] path')).toHaveCount(1);
+		await expect(
+			page.getByRole('region', { name: 'All milestones' }).getByRole('row', { name: /C1/ })
+		).toHaveClass(/bg-sunken/);
+		await expect(chip).toHaveClass(/bg-surface/);
+	};
+	const chip = page
+		.getByRole('list', { name: 'Milestones' })
+		.getByRole('listitem')
+		.filter({ hasText: 'C1' });
+	expect(id).toMatch(/#2$/);
+
+	// From the table, from the objective card's chip, from the panel itself.
+	await page
+		.getByRole('region', { name: 'All milestones' })
+		.getByRole('row', { name: /C1/ })
+		.hover();
+	await marked();
+	await chip.hover();
+	await marked();
+	await row(page, 'Character 1 C1').hover();
+	await marked();
+	await page.mouse.move(0, 0);
+	await expect(row(page, 'Character 1 C1')).not.toHaveClass(/bg-sunken/);
+	await expect(curves(page).locator('svg g.series[opacity="0.2"] path')).toHaveCount(0);
 });
 
 test('Starglitter mode counts refunds, in fates, and follows the slider', async ({ page }) => {

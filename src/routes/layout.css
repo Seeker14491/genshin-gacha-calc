@@ -20,6 +20,9 @@
 	/* Chart chrome: hairline grid one step off the surface, a slightly stronger baseline. */
 	--color-grid: oklch(0.93 0.004 85);
 	--color-axis: oklch(0.8 0.008 85);
+	/* Wide screens (the results split in two) and ultrawide ones (the inputs split too). */
+	--breakpoint-3xl: 100rem;
+	--breakpoint-4xl: 128rem;
 }
 
 @layer base {

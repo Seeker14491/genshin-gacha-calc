@@ -13,15 +13,18 @@
 	let {
 		series,
 		unit,
-		budget,
+		at,
 		confidence,
-		precision
+		precision,
+		highlight = $bindable(null)
 	}: {
 		series: Series[];
 		unit: Unit;
-		budget: number | null;
+		/** The pull count the results read at. */
+		at: number | null;
 		confidence: number;
 		precision: Precision;
+		highlight?: string | null;
 	} = $props();
 
 	type Key = 'order' | 'budget' | 'possible' | 'median' | 'mean' | 'conf' | 'guaranteed';
@@ -44,7 +47,7 @@
 	const rows = $derived.by(() => {
 		const base = tableRows(
 			series.map((s) => s.m),
-			budget,
+			at,
 			confidence
 		).map((r, i) => ({ r, i }));
 		return base.sort((a, b) => {
@@ -54,7 +57,7 @@
 	});
 	const columns: { key: Key; label: () => string; numeric: boolean }[] = [
 		{ key: 'order', label: () => 'Milestone', numeric: false },
-		{ key: 'budget', label: () => `At ${budget ?? '—'} ${unitWords(unit).many}`, numeric: true },
+		{ key: 'budget', label: () => `At ${at ?? '—'} ${unitWords(unit).many}`, numeric: true },
 		{ key: 'possible', label: () => 'Possible from', numeric: true },
 		{ key: 'median', label: () => 'Median', numeric: true },
 		{ key: 'mean', label: () => 'Mean', numeric: true },
@@ -133,7 +136,12 @@
 			<tbody>
 				{#each rows as { r } (r.m.id)}
 					{@const color = colorOf.get(r.m.id)!}
-					<tr class="border-t border-line">
+					<tr
+						class="border-t border-line"
+						class:bg-sunken={highlight === r.m.id}
+						onpointerenter={() => (highlight = r.m.id)}
+						onpointerleave={() => (highlight = null)}
+					>
 						{#each columns as c (c.key)}
 							{#if c.key === 'order'}
 								<th

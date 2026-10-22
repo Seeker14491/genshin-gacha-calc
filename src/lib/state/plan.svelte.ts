@@ -42,15 +42,22 @@ export class PlanStore {
 	hasErrors = $derived(this.issues.some((i) => i.severity === 'error'));
 	budget = $derived(budgetView(this.plan));
 	/**
-	 * A budget being dragged on a chart or slider: every view below follows it, but nothing is
-	 * recomputed until it is committed (PLAN.md §2.9).
+	 * A pull count picked on the chart or the phone slider to read the results at, apart from the
+	 * budget; null follows the budget. Views recompute from the existing result, and the engine
+	 * keeps choosing strategies at the budget (PLAN.md §4.3). Cleared whenever the budget changes.
 	 */
-	preview = $state<number | null>(null);
-	shownBudget = $derived(this.preview ?? this.budget.pulls);
-	/** Only a direct budget can be dragged; a currency budget is edited at its sources. */
-	canSetBudget = $derived(this.plan.budget.mode === 'pulls');
+	explore = $state<number | null>(null);
+	/** The pull count every results view reads at. */
+	at = $derived(this.explore ?? this.budget.pulls);
+	exploring = $derived(this.explore !== null && this.explore !== this.budget.pulls);
+	/** What a change of clears `explore`: the budget, how it is entered and its unit. */
+	private budgetKey = $derived(
+		`${this.plan.budget.mode}|${this.budget.pulls}|${this.plan.budget.starglitter.on}`
+	);
 	/** Confidence for "pulls needed", shared by the chart and the table. */
 	confidence = $state(0.9);
+	/** The milestone id pointed at in any view; every view that shows milestones marks it. */
+	highlight = $state<string | null>(null);
 
 	private client: EngineClient | null = null;
 
@@ -98,6 +105,11 @@ export class PlanStore {
 				clearTimeout(saveTimer);
 				saveTimer = setTimeout(flush, AUTOSAVE_MS);
 			});
+			// A new budget is where the results go back to.
+			$effect(() => {
+				void this.budgetKey;
+				this.explore = null;
+			});
 		});
 		return () => {
 			stop();
@@ -125,6 +137,7 @@ export class PlanStore {
 		} else if (saved) {
 			this.plan = saved;
 		}
+		this.explore = null;
 		this.ready = true;
 	}
 
@@ -166,9 +179,21 @@ export class PlanStore {
 		list.splice(to, 0, o);
 	}
 
-	commitBudget(pulls: number): void {
-		this.preview = null;
-		if (this.canSetBudget) this.plan.budget.pulls = Math.max(0, Math.round(pulls));
+	// Budget and the explored pull count ---------------------------------------------------------
+
+	setExplore(pulls: number): void {
+		this.explore = Math.max(0, Math.round(pulls));
+	}
+
+	/** Only a direct budget can take the explored count; a currency budget comes from its sources. */
+	get canSetBudget(): boolean {
+		return this.plan.budget.mode === 'pulls';
+	}
+
+	exploreAsBudget(): void {
+		if (this.explore === null || !this.canSetBudget) return;
+		this.plan.budget.pulls = this.explore;
+		this.explore = null;
 	}
 
 	// Settings ---------------------------------------------------------------------------------

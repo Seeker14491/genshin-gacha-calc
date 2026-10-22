@@ -1,16 +1,16 @@
 <script lang="ts">
-	// Phone-width sticky budget bar (PLAN.md §4.1): the budget, a slider and the Starglitter toggle
-	// stay one tap away while the results scroll. The slider previews while dragging and commits on
-	// release.
+	// Phone-width sticky bar (PLAN.md §4.1): the pull count the results read at, a slider to move it
+	// (like the chart's gold line) and the Starglitter toggle stay one tap away while the results
+	// scroll. The budget itself is set in its panel.
 	import { store } from '#lib/state/plan.svelte.js';
 	import { xMax } from '#lib/state/results.js';
 	import Toggle from './Toggle.svelte';
 
 	const result = $derived(store.engine?.result ?? null);
 	const max = $derived(
-		Math.max(100, store.budget.pulls ?? 0, result ? xMax(result, store.budget.pulls, false) : 0)
+		Math.max(100, store.budget.pulls ?? 0, result ? xMax(result, store.budget.pulls) : 0)
 	);
-	const shown = $derived(store.shownBudget);
+	const at = $derived(store.at);
 	const unit = $derived(store.plan.budget.starglitter.on ? 'fates' : 'pulls');
 </script>
 
@@ -21,23 +21,30 @@
 >
 	<div class="mx-auto flex max-w-xl items-center gap-3">
 		<span class="text-sm font-semibold whitespace-nowrap tabular-nums"
-			>{shown === null ? '—' : shown.toLocaleString('en-US')} {unit}</span
+			>{at === null ? '—' : at.toLocaleString('en-US')} {unit}</span
 		>
-		{#if store.canSetBudget}
+		{#if at === null}
+			<span class="flex-1 text-xs text-muted">Enter a budget</span>
+		{:else}
 			<input
 				type="range"
 				class="min-w-0 flex-1 accent-accent-ink"
 				min="0"
 				{max}
 				step="1"
-				value={shown ?? 0}
-				aria-label="Budget in {unit}"
-				oninput={(e) => (store.preview = e.currentTarget.valueAsNumber)}
-				onchange={(e) => store.commitBudget(e.currentTarget.valueAsNumber)}
+				value={at}
+				aria-label="Show the results at a number of {unit}"
+				oninput={(e) => store.setExplore(e.currentTarget.valueAsNumber)}
 			/>
-		{:else}
-			<span class="flex-1 text-xs text-muted">from your currency</span>
 		{/if}
+		<!-- Always laid out, so the slider keeps its width when sliding starts. -->
+		<button
+			type="button"
+			class="btn px-2 py-1 text-xs"
+			class:invisible={!store.exploring}
+			aria-label="Reset to your budget"
+			onclick={() => (store.explore = null)}>Reset</button
+		>
 		<Toggle label="Starglitter" bind:checked={store.plan.budget.starglitter.on} />
 	</div>
 </div>
