@@ -1279,11 +1279,14 @@ fails without its fix.
   your budget" and stays while exploring; it drops the recommended option's chance, which is at the
   budget. The phone bar's slider does the same, with a Reset button.
 - The **Likely range | Full range** toggle is gone; the curves always run to the last guarantee.
-  Measured from pity 0 with no budget, stopping at the 99.9th percentile saved 2–3% of the width
-  for one copy (C0, R1), 9–14% for C1–C6, R5, A1 + B1, C0 + R1 and C2 + R1, 19% for C6 + R5 and
-  27% for two of those. Starglitter mode saved a little more (C6 23%, C6 + R5 26%), since Guaranteed
-  assumes the least Starglitter. Past the 99.9th percentile the curves are within 0.3 px of the
-  100% line, but that is where the Guaranteed dots are.
+  Measured from pity 0 with no budget, stopping at the 99.9th percentile (rounded up to a step of
+  10 to 100) saved about 3% of the width for one copy (C0 2.8%, R1 2.6%), 5–19% for the other
+  single targets (C3 4.8%, C5 19.2%: the rounding step decides much of it), 10–14% for A1 + B1,
+  C0 + R1, C2 + R1 and C0 × 3, 19% for C6 + R5 and 27% for two of those. Starglitter mode saved
+  more past one copy (7–26%: R2 7.1%, C5 26.4%, C6 + R5 25.8%), since Guaranteed assumes the least
+  Starglitter; for C0 it saved 1.7%, and for R1 the old range was 0.7% longer. Past the 99.9th
+  percentile the curves are within 0.3 px of the 100% line, but that is where the Guaranteed dots
+  are.
 - One milestone highlight, shared by every view and the objective chips (§4.3).
 - "Where you'll end up" and the budget panel's milestones read down columns (CSS columns; the panel
   rows became an ARIA table of divs so they can flow).
@@ -1310,6 +1313,22 @@ fails without its fix.
   - Measured: 158 unit tests and 45 Playwright tests (new: both charts stacked and aligned at 1280
     and 1920 px with drag and click-back, no movement when exploring at 390, 1280 and 1920 px, and
     the budget stepper).
+- Review (Codex, GPT-6.1 Sol xhigh; `research/reviews/2026-10-22-codex-ui-review-*`): four
+  findings, all verified and fixed.
+  - The phone slider's maximum left out the pull count shown. Explore to 360 on C1, then shorten the
+    plan to C0: the results stayed at 360, but the slider stopped at 180. It now includes the count
+    and, like the charts, holds its range while dragged.
+  - A second pointer could take over a drag, and either chart's release let go of the shared range
+    while the other was still being dragged, so the range shrank under the first finger. `axisDrag`
+    follows one pointer and ends without moving on a cancel or a lost capture; `PullCharts` allows
+    one drag at a time.
+  - The phone bar's count changed width at a digit boundary (99 → 100), moving the slider under the
+    finger. The count is now as wide as the largest one the slider reaches.
+  - The range figures above had skipped C3–C5 and claimed 9–14% for C1–C6; corrected from a full
+    rerun.
+  - Measured: 163 unit tests (new: `charts/frame.test.ts`) and 46 Playwright tests (new: the phone
+    bar holding still and reaching any count shown).
+
 ---
 
 ## 8. Decisions and open questions

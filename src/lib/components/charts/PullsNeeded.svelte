@@ -107,6 +107,7 @@
 		onpointermove={axis.move}
 		onpointerup={axis.up}
 		onpointercancel={axis.up}
+		onlostpointercapture={axis.up}
 	>
 		<svg {width} height={ih + M.top + M.bottom} class="block" aria-hidden="true">
 			<defs>

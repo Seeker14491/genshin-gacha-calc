@@ -291,6 +291,7 @@
 		onpointerleave={() => !axis.active && (hoverN = null)}
 		onpointerup={axis.up}
 		onpointercancel={axis.up}
+		onlostpointercapture={axis.up}
 	>
 		<p id="curves-summary" class="sr-only">
 			{summary} Use the arrow keys to move along the curves; the table below lists every value.

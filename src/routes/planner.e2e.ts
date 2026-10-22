@@ -559,6 +559,37 @@ test('the phone budget bar slides the pull count shown', async ({ page }) => {
 	await expect(heading(page)).toHaveText('At 120 pulls');
 });
 
+test('the phone bar holds still as the count changes, and reaches any count shown', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 390, height: 800 });
+	await twoCopies(page, 99);
+	const bar = page.getByRole('region', { name: 'Quick budget' });
+	const slider = bar.getByRole('slider', { name: 'Show the results at a number of pulls' });
+	const before = await slider.boundingBox();
+	await slider.focus();
+	await page.keyboard.press('ArrowRight'); // a third digit
+	await expect(heading(page)).toHaveText('At 100 pulls');
+	await expect(bar).toContainText('100 pulls');
+	expect(await slider.boundingBox()).toEqual(before);
+	await bar.getByRole('button', { name: 'Reset to your budget' }).click();
+	await expect(heading(page)).toHaveText('At 99 pulls, your budget');
+	expect(await slider.boundingBox()).toEqual(before);
+
+	// A count past a shortened plan's range stays on the slider, as on the charts.
+	await goldLine(page).focus();
+	await page.keyboard.press('End'); // C1's last guarantee
+	await expect(heading(page)).toHaveText('At 360 pulls');
+	await page.getByRole('combobox', { name: 'Target' }).selectOption('C0');
+	await expect(row(page, 'Character 1 C1')).toHaveCount(0);
+	await expect(heading(page)).toHaveText('At 360 pulls');
+	await expect(slider).toHaveAttribute('max', '360');
+	await expect(slider).toHaveValue('360');
+	await slider.focus();
+	await page.keyboard.press('ArrowLeft');
+	await expect(heading(page)).toHaveText('At 359 pulls');
+});
+
 test('an ultrawide screen shows the whole planner at once', async ({ page }) => {
 	await page.setViewportSize({ width: 3440, height: 1300 });
 	await open(page);

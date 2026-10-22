@@ -34,8 +34,13 @@
 
 	let held = $state<number | null>(null);
 	const xmax = $derived(held ?? xMax(result, budget, at));
+	/** One drag at a time: `held` is set only while a gold line is being dragged. */
 	const drag: DragHandlers = {
-		start: () => (held = xmax),
+		start: () => {
+			if (held !== null) return false;
+			held = xmax;
+			return true;
+		},
 		move: (n) => onexplore(n),
 		end: () => (held = null)
 	};
