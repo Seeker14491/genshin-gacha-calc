@@ -1,0 +1,1 @@
+The absolute budgets support the stated 2L·TAIL truncation bound through the count mixture, and tail: 0 trims only zeros. All 159 unit tests passed using a no-write configuration. No actionable bugs or inconsistencies with the specification and recorded validation/timing figures were found.
