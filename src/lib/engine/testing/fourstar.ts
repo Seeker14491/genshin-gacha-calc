@@ -90,3 +90,41 @@ export function fourStarOracle(banner: Banner, t: number, L: number): Float64Arr
 	for (const d of states.values()) d.forEach((x, i) => (out[i] += x));
 	return out;
 }
+
+/**
+ * The refund after L pulls at t = 1, where every 4★ pays by its type alone (featured, off-banner
+ * character, off-banner weapon): a walk over 4★ pity and the guarantee, exact and fast for any L.
+ */
+export function fourStarOracleMaxed(banner: Banner, L: number): Float64Array {
+	const { hard, featured, offCharacter } = FOUR_STAR[banner];
+	const feat = banner === 'weapon' ? STARGLITTER.weapon4 : STARGLITTER.char4[2];
+	const pi = stationary4(banner);
+	const size = 5 * L + 1;
+	// Index k · 2 + g, as in stationary4.
+	let states = Array.from({ length: 2 * hard }, (_, i) => {
+		const a = new Float64Array(size);
+		a[0] = pi[i];
+		return a;
+	});
+	for (let l = 0; l < L; l++) {
+		const next = Array.from({ length: 2 * hard }, () => new Float64Array(size));
+		for (let k = 0; k < hard; k++) {
+			const r = rate4(banner, k + 1);
+			for (let g = 0; g < 2; g++) {
+				const pf = g ? 1 : featured;
+				const off = r * (1 - pf);
+				states[k * 2 + g].forEach((x, i) => {
+					if (!x) return;
+					if (r < 1) next[(k + 1) * 2 + g][i] += x * (1 - r);
+					next[0][i + feat] += x * r * pf;
+					next[1][i + STARGLITTER.char4[2]] += x * off * offCharacter;
+					next[1][i + STARGLITTER.weapon4] += x * off * (1 - offCharacter);
+				});
+			}
+		}
+		states = next;
+	}
+	const out = new Float64Array(size);
+	for (const d of states) d.forEach((x, i) => (out[i] += x));
+	return out;
+}

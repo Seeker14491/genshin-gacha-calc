@@ -52,8 +52,9 @@
 	// Forget the rest, so they don't come back hidden.
 	$effect(() => {
 		if (hidden.size === hiddenIds.size) return;
+		const keep = [...hiddenIds]; // before clearing what it derives from
 		hidden.clear();
-		for (const id of hiddenIds) hidden.add(id);
+		for (const id of keep) hidden.add(id);
 	});
 	let emphasis = $state<string | null>(null);
 	let width = $state(560);

@@ -619,8 +619,13 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
 - **Starglitter-mode exceptions** (`dist/cost.ts`), since that mode is approximate anyway:
   - Convolutions above 4 × 10⁶ products use the FFT. Every Starglitter-mode curve then carries a
     floor of 10⁻¹²: values closer than that to 0 or 1 show as "< 1 × 10⁻¹⁰ %" or "> 99.999 999 999 9%"
-    in full precision, with a tooltip. Exact 0% and 100% still come from §2.7.
-  - Refund distributions drop entries below 10⁻²⁴ of their largest.
+    in full precision, with a tooltip. Exact 0% and 100% still come from §2.7. A difference of two
+    curves (an outcome step) carries the sum of their floors, rounded up to a power of ten for
+    the nines.
+  - Refund distributions are cut at their tails: each pull or 4★ moves no entry by more than
+    10⁻²⁴ of the largest, and over 1,500 pulls the cuts add up to less than that (checked
+    against exact walks). Entries within a few times 10⁻²⁴ of the largest lose relative
+    precision; they are twelve orders below the floor above.
 - For each milestone, the worker returns `cdf[N]` (prefix sums) **and** `sf[N]` (suffix sums). P is
   read from `cdf` and 1 − P from `sf`. Each is accurate when small: P(C6 within 7 pulls) ≈ 2e-18,
   and the chance that one 5★ takes the full 90 pulls is 7.2e-8.
@@ -1195,8 +1200,21 @@ fails without its fix.
   and its "Use recommendation" link. Only an option within 0.1 pp of the best everywhere is called
   the best at every budget.
 - Curves: the x-range holds while the budget line is dragged. It grew with the preview, so the line
-  chased the pointer (one drag to the edge of a 200-pull range set 1,500). Hidden series are reconciled with
-  the milestones and never all hidden, so removing the one shown no longer blanks the chart.
+  chased the pointer (one drag to the edge of a 200-pull range set 1,500). Hidden series are
+  reconciled with the milestones and never all hidden, so removing the one shown no longer blanks
+  the chart.
+- A second review, of the fixes, made three findings. All three checked out:
+  - The 4★ stream cut drop counts entry by entry, against the counts' own largest entry. Every
+    count feeds every refund entry, so those cuts added up: after 20 pulls at t = 1, P(82
+    Starglitter) lost 7 × 10⁻⁶ of itself. Over 1,500 pulls they compounded to 4.7 × 10⁻²⁴ of the
+    largest entry (2.2 × 10⁻²⁴ before the review). The counts now lose at most a fixed total per
+    pull, against the refund's largest entry: at most 6.7 × 10⁻²⁵ over 1,500 pulls. §2.8 now
+    states the cut as the absolute bound it is. A test checks the bound against an exact walk at
+    t = 1 over 1,500 pulls.
+  - An outcome step's floor is the sum of two curves' floors (2 × 10⁻¹²), but its nines claimed
+    1 − P < 10⁻¹². The floor is now rounded up to a power of ten.
+  - Reconciling hidden series cleared the set before reading what to keep, which is derived from
+    it. Removing a hidden milestone showed the others.
 
 ---
 

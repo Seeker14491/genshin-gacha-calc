@@ -71,6 +71,15 @@ describe('probability display rules (PLAN.md §3)', () => {
 		expect(text(prob(1, 1e-25), 'full')).toBe(`> 99.999${T}999${T}999${T}999${T}999%`);
 	});
 
+	it('shows unresolved Starglitter-mode values by their floor, rounded to be safe', () => {
+		const floored = (p: number, q: number, floor: number) => ({ p, q, exact: null, floor });
+		expect(text(floored(3e-13, 1, 1e-12), 'full')).toBe(`< 1 × 10⁻¹⁰${T}%`);
+		expect(text(floored(1, 3e-13, 1e-12), 'full')).toBe(`> 99.999${T}999${T}999${T}9%`);
+		// A floor of 2 × 10⁻¹² (two curves differenced) only shows 1 − P < 10⁻¹¹.
+		expect(text(floored(1.5e-12, 1, 2e-12), 'full')).toBe(`< 2 × 10⁻¹⁰${T}%`);
+		expect(text(floored(1, 1.5e-12, 2e-12), 'full')).toBe(`> 99.999${T}999${T}999%`);
+	});
+
 	it('number helpers', () => {
 		expect(sci(3.14e19, 2)).toBe('3.1 × 10¹⁹');
 		expect(sci(4.2e-10, 2)).toBe('4.2 × 10⁻¹⁰');

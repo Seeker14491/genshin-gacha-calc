@@ -59,7 +59,9 @@ export function formatProb(
 			return { text, badge: null, detail };
 		}
 		if (p <= q) return { text: `< ${sci(pct, 1)}${THIN}%`, badge: null, detail };
-		return { text: `> ${group(nines(-Math.floor(Math.log10(pct))))}%`, badge: null, detail };
+		// Nines claim 1 − P below a power of ten: the floor's, rounded up (floors can add up).
+		const n = -Math.ceil(Math.log10(pct) - 1e-9);
+		return { text: `> ${group(nines(n))}%`, badge: null, detail };
 	}
 	if (p <= q) {
 		if (p <= 0) return { text: '> 0%', badge: null, detail: 'Possible, but below 10⁻³⁰⁰' };

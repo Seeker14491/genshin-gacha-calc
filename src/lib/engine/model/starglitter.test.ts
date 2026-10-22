@@ -9,11 +9,26 @@ import {
 	StandardLosses,
 	stationary4
 } from './starglitter';
-import { fourStarOracle } from '../testing/fourstar';
+import { fourStarOracle, fourStarOracleMaxed } from '../testing/fourstar';
 
 const at = (d: Dist, x: number) =>
 	x >= d.start && x < d.start + d.p.length ? d.p[x - d.start] : 0;
 const meanOf = (d: Dist) => d.p.reduce((s, p, i) => s + (d.start + i) * p, 0);
+
+/**
+ * The tail cuts (§2.8) move no entry by more than 10⁻²⁴ of the largest; entries well above that
+ * agree to rounding. Checked over the oracle's whole range, so entries cut or added count too.
+ */
+function expectMatches(d: Dist, oracle: Float64Array, what: string) {
+	const top = Math.max(...oracle);
+	oracle.forEach((x, i) => {
+		const diff = Math.abs(at(d, i) - x);
+		expect(diff, `${what}, ${i} Starglitter`).toBeLessThanOrEqual(1e-24 * top + 1e-12 * x);
+		if (x >= 1e-12 * top) expect(diff / x, `${what}, ${i} Starglitter`).toBeLessThan(1e-9);
+	});
+	expect(d.start + d.p.length).toBeLessThanOrEqual(oracle.length);
+	expect(total(d)).toBeCloseTo(1, 12);
+}
 
 describe('slider and copy tiers', () => {
 	it('maxes a whole number of characters per group', () => {
@@ -94,21 +109,21 @@ describe('4★ refunds', () => {
 				['character', 0.5, 110],
 				['weapon', 0, 100]
 			] as const) {
-				const oracle = fourStarOracle(banner, t, L);
 				const q = new FourStarRefunds({ banner, t, poolDropsBefore: 0 });
 				for (let i = 0; i < L; i++) q.next();
-				const d = q.next();
-				const top = Math.max(...oracle);
-				oracle.forEach((x, i) => {
-					if (x < 1e-12 * top) return;
-					expect(Math.abs(at(d, i) - x) / x, `${banner}, t = ${t}, ${i} Starglitter`).toBeLessThan(
-						1e-9
-					);
-				});
-				expect(total(d)).toBeCloseTo(1, 12);
+				expectMatches(q.next(), fourStarOracle(banner, t, L), `${banner}, t = ${t}`);
 			}
 		}
 	);
+
+	it('stays within the tail cuts over long runs (t = 1, exact by type)', () => {
+		// As long as the longest objective needs (~1,500 pulls for R5/R5), where the cuts add up most.
+		for (const banner of ['character', 'weapon'] as const) {
+			const q = new FourStarRefunds({ banner, t: 1, poolDropsBefore: 0 });
+			for (let i = 0; i < 1500; i++) q.next();
+			expectMatches(q.next(), fourStarOracleMaxed(banner, 1500), `${banner}, t = 1`);
+		}
+	});
 
 	it('loses about 0.3 pulls of 4★s to each 5★ pull', () => {
 		for (const b of ['character', 'weapon'] as const) {

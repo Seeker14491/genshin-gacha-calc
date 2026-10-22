@@ -254,8 +254,9 @@ function poissonTail(lambda: number, k: number): number {
 }
 
 /**
- * Entries below this share of the largest are dropped from refund distributions (§2.8 exception).
- * The cut is shared out over the states, so no entry of the whole loses more than that.
+ * Tail cuts of the refund distributions (§2.8 exception): each 4★ or pull cuts at most this share of
+ * the largest entry from any entry of the whole, shared out over the states and drop counts. Over
+ * 1,500 pulls the cuts still move no entry by more than that (checked against exact walks).
  */
 const TAIL = 1e-24;
 
@@ -413,11 +414,11 @@ export class FourStarRefunds {
 		const { banner } = this.spec;
 		const hard = this.counts.length;
 		const n = mix(this.counts);
-		let top = 0;
-		for (let i = 0; i < n.p.length; i++) top = Math.max(top, n.p[i]);
 		const Ds: Dist[] = [];
 		for (let i = 0; i < n.p.length; i++) Ds.push(this.drops(n.start + i));
 		const out = mix(Ds, n.p);
+		let top = 0;
+		for (let i = 0; i < out.p.length; i++) top = Math.max(top, out.p[i]);
 		// One more pull: a 4★ resets pity and adds a drop.
 		const lo = Math.min(...this.counts.map((d) => (d.p.length ? d.start : Infinity)));
 		const hi = Math.max(...this.counts.map((d) => d.start + d.p.length - 1));
@@ -429,8 +430,10 @@ export class FourStarRefunds {
 			if (r < 1) next[k + 1] = { start: d.start, p: d.p.map((x) => x * (1 - r)) };
 			addScaled(next[0], d, r, 1);
 		}
-		const cut = (TAIL * top) / hard;
-		this.counts = next.map((d) => trimTails(d, cut) ?? sum(1, 0));
+		// Every count feeds every refund entry, so what is cut here is a total: at most TAIL of the
+		// refund's largest entry, over all pities and both ends.
+		const budget = (TAIL * top) / (2 * hard);
+		this.counts = next.map((d) => trimMass(d, budget) ?? sum(1, 0));
 		this.L++;
 		return out;
 	}
@@ -492,6 +495,17 @@ function addScaled(dst: Dist, s: Dist, w: number, by: number): void {
 	const q = dst.p;
 	const o = s.start + by - dst.start;
 	for (let i = 0; i < p.length; i++) q[o + i] += w * p[i];
+}
+
+/** Drops at most `budget` of mass (and any zeros) from each end of a distribution; null when none is left. */
+function trimMass(d: Dist, budget: number): Dist | null {
+	let lo = 0;
+	let hi = d.p.length - 1;
+	for (let cut = 0; lo <= hi && cut + d.p[lo] <= budget; lo++) cut += d.p[lo];
+	if (lo > hi) return null;
+	for (let cut = 0; cut + d.p[hi] <= budget; hi--) cut += d.p[hi];
+	if (lo === 0 && hi === d.p.length - 1) return d;
+	return { start: d.start + lo, p: d.p.slice(lo, hi + 1) };
 }
 
 /** Drops the entries below `cut` (or zero) at either end of a distribution; null when none is left. */

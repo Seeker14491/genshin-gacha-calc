@@ -326,6 +326,19 @@ test('the curves switch view and range, hide series, and read out by keyboard', 
 	await expect(c0).toHaveAttribute('aria-pressed', 'true');
 	await expect(paths).toHaveCount(2);
 
+	// Removing a hidden milestone keeps the others as they were.
+	await page.getByRole('combobox', { name: 'Target' }).selectOption('C2');
+	const c2 = fig.getByRole('button', { name: 'Character 1 C2' });
+	await c0.click();
+	await c2.click();
+	await expect(paths).toHaveCount(1);
+	await page.getByRole('combobox', { name: 'Target' }).selectOption('C1');
+	await expect(c2).toBeHidden(); // the new result is in
+	await expect(c0).toHaveAttribute('aria-pressed', 'false');
+	await expect(c1).toHaveAttribute('aria-pressed', 'true');
+	await expect(paths).toHaveCount(1);
+	await c0.click();
+
 	// Arrow keys read the curves from the budget onwards.
 	await plot.focus();
 	await page.keyboard.press('ArrowRight');
