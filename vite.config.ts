@@ -16,6 +16,11 @@ export default defineConfig({
 			adapter: adapter({ fallback: '404.html' })
 		})
 	],
+	server: {
+		// `localhost` binds only [::1] under WSL, which mirrored networking doesn't forward to
+		// Windows. IPv4 loopback is forwarded and stays off the LAN. `vite preview` inherits it.
+		host: '127.0.0.1'
+	},
 	test: {
 		expect: { requireAssertions: true },
 		projects: [
