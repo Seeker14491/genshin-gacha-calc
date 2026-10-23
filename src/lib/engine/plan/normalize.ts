@@ -2,6 +2,7 @@
 import { counterPrior, type Counter } from '../model/character';
 import {
 	counterOdds,
+	evidenceStart,
 	FIVE_STAR_RESULTS,
 	MAX_HISTORY,
 	replayHistory,
@@ -99,19 +100,29 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 	let counter: Counter | CounterOdds | null = null;
 	const c = ch.counter;
 	if (typeof c === 'object' && c !== null) {
-		const { recent } = c;
-		if (
-			!Array.isArray(recent) ||
-			recent.length > MAX_HISTORY ||
-			!recent.every((r) => FIVE_STAR_RESULTS.includes(r))
-		) {
+		const { recent, sinceV5 = false, lostBeforeV5 } = c;
+		const start =
+			Array.isArray(recent) &&
+			recent.length <= MAX_HISTORY &&
+			recent.every((r) => FIVE_STAR_RESULTS.includes(r)) &&
+			typeof sinceV5 === 'boolean' &&
+			(lostBeforeV5 === undefined || typeof lostBeforeV5 === 'boolean')
+				? evidenceStart(recent, { sinceV5, lostBeforeV5 })
+				: undefined;
+		if (start === undefined) {
 			error(
 				'start.character.counter',
 				'counter-results',
 				`The 5★ results behind the counter must each be featured, lost or Radiance, at most ${MAX_HISTORY}.`
 			);
+		} else if (start === null) {
+			error(
+				'start.character.counter',
+				'counter-start',
+				'Answer in Find my counter whether your last 5★ before 5.0 was a lost 50/50.'
+			);
 		} else if (w2Valid) {
-			const replay = replayHistory(recent, { counter2Win });
+			const replay = replayHistory(recent, { ...start, counter2Win });
 			if (replay.warnings) {
 				error(
 					'start.character.counter',
@@ -122,11 +133,15 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				error(
 					'start.character.counter',
 					'counter-results-guarantee',
-					replay.guaranteed
-						? 'Your latest 5★ was a lost 50/50, so the next one is guaranteed featured.'
-						: 'Your latest 5★ was not a lost 50/50, so the next one is not guaranteed.'
+					!recent.length
+						? replay.guaranteed
+							? 'Your last 5★ before 5.0 was a lost 50/50, with none since, so the next one is guaranteed featured.'
+							: 'With no 5★ since 5.0 and no 50/50 lost before it, the next one is not guaranteed.'
+						: replay.guaranteed
+							? 'Your latest 5★ was a lost 50/50, so the next one is guaranteed featured.'
+							: 'Your latest 5★ was not a lost 50/50, so the next one is not guaranteed.'
 				);
-			} else counter = counterOdds(recent, counter2Win, ch.guaranteed);
+			} else counter = counterOdds(recent, counter2Win, ch.guaranteed, start);
 		}
 	} else if (c === 'unknown') {
 		if (w2Valid) counter = counterPrior(counter2Win, ch.guaranteed);

@@ -1,0 +1,7 @@
+1. **P2 — Enter can leave the previous plan’s setting displayed.** [RadianceSetting.svelte:68](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/components/inputs/RadianceSetting.svelte:68)
+
+   Start at **100%**, then blur and refocus the field without editing. Load a same-page share hash with **50%** while the field remains focused, then press **Enter**. The effect preserves `100.00` while focused, and there is no Enter handler. Chromium suppresses `change` when there is no outstanding user edit, so `commit` never runs. The field remains **100.00%** while the engine, slider and chip use **50%**; blur repairs it. This follows from the component, hash-change loader and [Chromium’s conditional change dispatch](https://chromium.googlesource.com/chromium/src/+/efa39c391803f71d5d0c691b843dc299e6cc8634/third_party/blink/renderer/core/html/forms/text_control_element.cc).
+
+   This contradicts PLAN.md §1.2 and the comment promising synchronization on Enter. The new test checks typing, Tab and unchanged-setting blur, but never Enter or a plan change while focused.
+
+No other verified issues found. Vitest could not start because Vite attempted a temporary-file write on the read-only filesystem. Playwright tests were read only; no files were modified.

@@ -159,9 +159,14 @@ export function weaponNames(o: UiWeapon, index: number): Record<WeaponSlot, stri
 export const firstWeaponIndex = (plan: UiPlan) =>
 	plan.objectives.findIndex((o) => o.kind === 'weapon');
 
-/** Counter-2 setting stored as null when it shows as the default at 0.01% resolution. */
+/**
+ * The counter-2 setting as stored: in the field's 0.01% steps, so every view shows the value the
+ * engine uses (99.9999% would show as 100.00% with losses at counter 2 still possible), and null
+ * when it shows as the default.
+ */
 export function counter2Setting(value: number): number | null {
-	return Math.abs(value - DEFAULT_COUNTER2_WIN) < 5e-5 ? null : value;
+	const stepped = Math.round(value * 1e4) / 1e4;
+	return Math.abs(stepped - DEFAULT_COUNTER2_WIN) < 5e-5 ? null : stepped;
 }
 
 export interface BudgetView {
@@ -414,7 +419,7 @@ export function sanitizePlan(raw: unknown): UiPlan {
 				pity: numOrNull(ch.pity, 0),
 				guaranteed: bool(ch.guaranteed, false),
 				counter: isObj(ch.counter)
-					? { recent: results(ch.counter.recent) }
+					? sanitizeEvidence(ch.counter)
 					: oneOf(ch.counter, [0, 1, 2, 3, 'unknown'] as const, 'unknown')
 			},
 			weapon: { pity: numOrNull(wp.pity, 0), guaranteed: bool(wp.guaranteed, false) }
@@ -449,6 +454,15 @@ function results(list: unknown): FiveStarResult[] {
 	return (Array.isArray(list) ? list : [])
 		.filter((r): r is FiveStarResult => (FIVE_STAR_RESULTS as readonly unknown[]).includes(r))
 		.slice(0, MAX_HISTORY);
+}
+
+function sanitizeEvidence(c: Obj): CounterEvidence {
+	const e: CounterEvidence = { recent: results(c.recent) };
+	if (c.sinceV5 === true) {
+		e.sinceV5 = true;
+		if (typeof c.lostBeforeV5 === 'boolean') e.lostBeforeV5 = c.lostBeforeV5;
+	}
+	return e;
 }
 
 function sanitizeHistory(raw: unknown): CounterHistory {

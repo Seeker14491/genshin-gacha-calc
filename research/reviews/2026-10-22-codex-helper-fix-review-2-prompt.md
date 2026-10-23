@@ -1,0 +1,16 @@
+Review the uncommitted changes on `master` against HEAD (b38e7c0): `git diff HEAD`. Ignore `research/reviews/`. They fix the findings of two earlier reviews: your review of b38e7c0 (`research/reviews/2026-10-22-codex-helper-review-gpt-6.1-sol-xhigh.md`, four findings) and your review of the first fixes (`research/reviews/2026-10-22-codex-helper-fix-review-1-gpt-6.1-sol-xhigh.md`, three findings). The "Review" and "Second review" notes at the end of PLAN.md §7 describe both rounds, and §1.2 ("Counter input" and the counter helper) is the updated specification.
+
+`PLAN.md` is the specification. The engine is meant to be exact, and the person this is for is an expert in Genshin Impact's gacha mechanics who expects rigorous probability handling: no displayed number may be wrong or mislabeled, and 0% or 100% appear only for exact results (§3).
+
+The second round's fixes:
+1. A list back to 5.0 now goes to the plan as evidence too: `CounterEvidence` (`src/lib/engine/plan/types.ts`) gained `sinceV5` and `lostBeforeV5`. `normalize.ts` validates and replays them at the plan's counter-2 setting, and `counterOdds` (`history.ts`) takes the 5.0 start. The schema sanitizer (`src/lib/state/schema.ts`, `sanitizeEvidence`) keeps them, and share links carry them. The helper (`CounterHelper.svelte`, `evidence` and `apply`) always applies evidence now, and `store.applyHistory` takes only evidence.
+2. The helper opens with the 5★s behind the plan's counter when it has some, and otherwise with the list saved in this browser (`plan.history`).
+3. `counterPrior` (`src/lib/engine/model/character.ts`) is now in closed form from the balance across each cut between counters, instead of Gaussian elimination.
+
+Check:
+1. Whether each fix is complete and correct. For 1: can the helper, the starting state (`StartState.svelte`) and the engine disagree about the counter, the guarantee or the odds in any state, for lists from the long run or from 5.0, answered either way or not asked (a guarantee toggle, picking a counter by hand, reopening the helper, an impossible list, an invalid counter-2 setting, share links, saved plans)? For 2: does opening from the plan's counter lose or confuse anything (the saved list after a counter is picked by hand, a shared plan, Cancel)? For 3: derive the stationary distribution of the counter chain yourself and check the closed form, its comment and its exact zeros at w₂ = 50% and 100%.
+2. Whether the second round introduces new bugs, or breaks a fix from the first round.
+3. Whether the new tests (`character.test.ts`, `compute.test.ts`, `schema.test.ts`, `share.test.ts`, `planner.e2e.ts`) verify what they claim, and whether PLAN.md §1.2, the §7 notes, the methodology page and the code comments say anything the code doesn't back up.
+4. Anything in b38e7c0 or the first round that your previous reviews missed, if you find it.
+
+Report only real issues you have checked against the code. For each, give the file and line, the severity, and a concrete scenario (inputs or state, then the wrong result). Leave out pure style nits. Do not modify any files. You may run the unit tests (`npx vitest run`) if the sandbox allows it. The Playwright tests need a build and a browser, so read them rather than run them.

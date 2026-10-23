@@ -74,6 +74,15 @@ describe('plan state → engine input', () => {
 		p.settings.counter2Win = counter2Setting(0.6);
 		expect(toPlanInput(p).model).toEqual({ radianceCounter2Win: 0.6 });
 	});
+
+	it('the counter-2 setting moves in the field’s 0.01% steps, so it shows as what is used', () => {
+		// 99.9999% would show as 100.00% while counter 2 could still lose.
+		expect(counter2Setting(0.999999)).toBe(1);
+		expect(counter2Setting(0.500001)).toBe(0.5);
+		expect(counter2Setting(0.98765)).toBe(0.9877);
+		expect(counter2Setting(0.5449)).toBeNull();
+		expect(sanitizePlan({ settings: { counter2Win: 0.999999 } }).settings.counter2Win).toBe(1);
+	});
 });
 
 describe('budget from currency', () => {
@@ -209,6 +218,21 @@ describe('sanitizing saved and shared JSON', () => {
 			history: { results: ['radiance', 'x'], sinceV5: 'yes', lostBeforeV5: false }
 		});
 		expect(s.start.character.counter).toEqual({ recent: ['lost', 'featured'] });
+		// The 5.0 start, with the guarantee before it only alongside.
+		const start = (counter: unknown) =>
+			sanitizePlan({ start: { character: { counter } } }).start.character.counter;
+		expect(start({ recent: [], sinceV5: true, lostBeforeV5: true })).toEqual({
+			recent: [],
+			sinceV5: true,
+			lostBeforeV5: true
+		});
+		expect(start({ recent: ['lost'], sinceV5: true, lostBeforeV5: 'no' })).toEqual({
+			recent: ['lost'],
+			sinceV5: true
+		});
+		expect(start({ recent: ['lost'], sinceV5: 1, lostBeforeV5: true })).toEqual({
+			recent: ['lost']
+		});
 		expect(s.history).toEqual({ results: ['radiance'], sinceV5: false, lostBeforeV5: false });
 		expect(sanitizePlan({ history: ['featured'] }).history).toEqual({
 			results: [],

@@ -1,0 +1,10 @@
+1. **P2 — The 5.0 exception bypasses validation after a setting change.** [CounterHelper.svelte:127](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/components/inputs/CounterHelper.svelte:127)  
+   At the default setting, enter `['lost', 'featured', 'lost']` newest first, select “none since 5.0,” and apply counter 3. Change counter-2 win chance to 100%. The planner still accepts counter **3, guaranteed**, without an error. Reopening the helper flags the latest loss as impossible and disables Use. Converting this history to a scalar loses the evidence needed for validation. The §1.2 claim holds only while the history remains possible.
+
+2. **P2 — Shared counter evidence cannot be repaired through the helper.** [CounterHelper.svelte:64](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/components/inputs/CounterHelper.svelte:64)  
+   Share a default-setting plan containing `{ recent: ['lost', 'featured', 'lost', 'featured', 'lost'] }`. In a fresh browser, change the setting to 100%. Validation correctly reports an impossible step and says “Fix it in Find my counter.” That dialog loads the empty local `history`, ignoring the evidence in the plan, so it shows no entries or impossible step to edit. With existing local history, it instead opens an unrelated list.
+
+3. **P3 — The existing prior solver drops a possible counter near 100%.** [character.ts:111](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/engine/model/character.ts:111)  
+   Set the advanced percentage to `99.99999999999999`, choose Unknown, and disable the guarantee. Gaussian elimination produces counter-3 probability **−5.551115123125783e−17**, although its correct probability is approximately **2.220126293508015e−17**. Starting state therefore omits counter 3, and the engine filters out that possible starting branch. This predates the fixes.
+
+`npx vitest run` could not start because Vite attempted a filesystem write. Numerical reproductions used the engine directly; Playwright tests were read only. No files were modified.

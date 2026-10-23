@@ -224,6 +224,23 @@ test('a dragged card follows the pointer and lets go on release, both ways', asy
 	await page.mouse.up();
 	await expect.poll(names).toEqual(['First', 'Second']);
 	await expect.poll(held).toEqual([false, false]);
+
+	// So does a list that changes under the drag: here the card above is removed from the
+	// keyboard (pressing the handle keeps focus where it was).
+	const errors: Error[] = [];
+	page.on('pageerror', (e) => errors.push(e));
+	await page.waitForFunction(() => document.getAnimations().length === 0);
+	await page.getByRole('button', { name: 'Remove First' }).focus();
+	const h4 = (await page.getByRole('button', { name: 'Drag to reorder Second' }).boundingBox())!;
+	await page.mouse.move(h4.x + h4.width / 2, h4.y + h4.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(h4.x + h4.width / 2, h4.y - 100, { steps: 5 });
+	await page.keyboard.press('Enter');
+	await page.mouse.move(h4.x + h4.width / 2, h4.y - 200, { steps: 5 });
+	await page.mouse.up();
+	await expect.poll(names).toEqual(['Second']);
+	await expect.poll(held).toEqual([false]);
+	expect(errors).toEqual([]);
 });
 
 test('budget from currency', async ({ page }) => {
@@ -272,8 +289,10 @@ test('the counter helper works the counter out from the latest 5★s', async ({ 
 	await expect(entries.first()).toContainText('Latest');
 	await expect(adder).toHaveAccessibleName('Add the 5★ before these');
 	// The 5★ after a lost 50/50 is guaranteed featured, so no loss can come right before a loss.
+	// Focus moves on from the disabled button.
 	const lost = adder.getByRole('button', { name: 'Lost 50/50', exact: true });
 	await expect(lost).toBeDisabled();
+	await expect(adder.getByRole('button', { name: 'Featured', exact: true })).toBeFocused();
 	await expect(lost).toHaveAccessibleDescription(
 		"Can't be a lost 50/50: the 5★ after it would have been guaranteed featured."
 	);
@@ -304,6 +323,7 @@ test('the counter helper works the counter out from the latest 5★s', async ({ 
 	await expect(dialog).toBeHidden();
 	const counter = page.getByRole('group', { name: 'Capturing Radiance counter' });
 	await expect(counter.getByRole('radio', { name: '3' })).toBeChecked();
+	await expect(page.getByText('Settled by your latest 5★s.')).toBeVisible();
 	await expect(
 		page.getByRole('switch', { name: 'Next 5★ guaranteed featured' }).first()
 	).toBeChecked();
@@ -313,6 +333,7 @@ test('the counter helper works the counter out from the latest 5★s', async ({ 
 	await expect(entries).toHaveCount(5);
 	// Back to 5.0, the replay starts from counter 1, and there is nothing earlier to add.
 	await dialog.getByRole('button', { name: 'Clear' }).click();
+	await expect(adder.getByRole('button', { name: 'Featured', exact: true })).toBeFocused();
 	await add('Lost 50/50');
 	await expect(dialog).toContainText(/Counter 1 \([\d.]+%\), 2 \([\d.]+%\) or 3/);
 	const v5 = () => adder.getByRole('button', { name: 'none since 5.0' }).click();
@@ -358,6 +379,118 @@ test('the counter helper works the counter out from the latest 5★s', async ({ 
 	await expect(
 		page.getByRole('switch', { name: 'Next 5★ guaranteed featured' }).first()
 	).toBeChecked();
+});
+
+test('the counter-2 field takes typed digits and then shows the setting used', async ({ page }) => {
+	await open(page);
+	await page.getByText('Advanced').click();
+	const field = page.getByRole('spinbutton', { name: '50/50 win chance at Radiance counter 2' });
+	await field.click();
+	await page.keyboard.press('ControlOrMeta+a');
+	await field.pressSequentially('99.9999');
+	await expect(field).toHaveValue('99.9999');
+	// It is stored in 0.01% steps, which the chip shows at once and the field once left.
+	const chip = page.getByText(/^\s*Custom Radiance:/);
+	await expect(chip).toContainText('Custom Radiance: 100.00% at counter 2');
+	await page.keyboard.press('Tab');
+	await expect(field).toHaveValue('100.00');
+	// Even where the step leaves the stored value as it was.
+	await field.fill('99.9999');
+	await field.blur();
+	await expect(field).toHaveValue('100.00');
+	// Enter ends an edit too.
+	await field.fill('60.004');
+	await field.press('Enter');
+	await expect(field).toHaveValue('60.00');
+	// Outside an edit, a setting changed elsewhere shows at once, focus or not.
+	await page
+		.getByRole('button', { name: /^Reset to default/ })
+		.evaluate((b: HTMLElement) => b.click());
+	await expect(field).toBeFocused();
+	await expect(field).toHaveValue('54.49');
+	// A plan replaced during an edit ends it: here a share link opened on the page. (With the
+	// clipboard allowed, copying it leaves focus alone.)
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+	await field.fill('50');
+	await field.blur();
+	await page.getByRole('button', { name: 'Copy share link' }).click();
+	const link = await page.getByRole('textbox', { name: 'Share link' }).inputValue();
+	await field.fill('100');
+	await field.blur();
+	await field.focus();
+	await page.keyboard.press('ControlOrMeta+a');
+	await field.pressSequentially('99.9999');
+	await page.evaluate((hash) => (location.hash = hash), new URL(link).hash);
+	await expect(field).toBeFocused();
+	await expect(field).toHaveValue('50.00');
+});
+
+test('a counter settled by the latest 5★s follows the counter-2 setting', async ({ page }) => {
+	await open(page);
+	const w2 = page.getByRole('spinbutton', { name: '50/50 win chance at Radiance counter 2' });
+	await page.getByText('Advanced').click();
+	await w2.fill('100');
+	await page.getByRole('button', { name: 'Find my counter' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Find my Radiance counter' });
+	// At 100% counter 2 can't lose, so the oldest loss came from counter 1.
+	for (const r of ['Lost 50/50', 'Featured', 'Lost 50/50']) {
+		await dialog.getByRole('button', { name: r, exact: true }).click();
+	}
+	await dialog.getByRole('button', { name: 'Use counter 2' }).click();
+	const counter = page.getByRole('group', { name: 'Capturing Radiance counter' });
+	await expect(counter.getByRole('radio', { name: '2', exact: true })).toBeChecked();
+	// Below 100% it could have come from counter 2 as well.
+	await w2.fill('99.99');
+	await expect(counter.getByRole('radio', { name: '2 or 3' })).toBeChecked();
+	// Close to certain, but not certain: never 100% or 0%.
+	await expect(page.getByText('Odds given your latest 5★s: 2: > 99.9% · 3: < 0.1%.')).toBeVisible();
+});
+
+test('the 5★s behind a counter travel with share links and are checked against the setting', async ({
+	page,
+	browser
+}) => {
+	await open(page);
+	await page.getByRole('button', { name: 'Find my counter' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Find my Radiance counter' });
+	for (const r of ['Lost 50/50', 'Featured', 'Lost 50/50']) {
+		await dialog.getByRole('button', { name: r, exact: true }).click();
+	}
+	await dialog.getByRole('button', { name: 'none since 5.0' }).click();
+	await dialog.getByRole('button', { name: 'Use counter 3' }).click();
+	const counter = page.getByRole('group', { name: 'Capturing Radiance counter' });
+	await expect(counter.getByRole('radio', { name: '3', exact: true })).toBeChecked();
+	await expect(
+		page
+			.getByRole('region', { name: 'Starting state' })
+			.getByText('Replayed from counter 1 at 5.0.')
+	).toBeVisible();
+	await page.getByRole('button', { name: 'Copy share link' }).click();
+	const link = await page.getByRole('textbox', { name: 'Share link' }).inputValue();
+
+	const fresh = await browser.newPage();
+	await fresh.goto(link);
+	// At 100% counter 2 can't lose, so the same 5★s turn impossible.
+	await fresh.getByText('Advanced').click();
+	await fresh
+		.getByRole('spinbutton', { name: '50/50 win chance at Radiance counter 2' })
+		.fill('100');
+	await expect(
+		fresh
+			.getByText(
+				'Your 5★ results for the counter include an impossible step. Fix it in Find my counter.'
+			)
+			.first()
+	).toBeVisible();
+	// The reader's helper opens with them, to fix.
+	await fresh.getByRole('button', { name: 'Find my counter' }).click();
+	const helper = fresh.getByRole('dialog', { name: 'Find my Radiance counter' });
+	await expect(
+		helper.getByRole('list', { name: 'Your 5★s, oldest at the top' }).getByRole('listitem')
+	).toHaveCount(3);
+	await expect(helper.getByText('Start of 5.0 (2024-08-28)')).toBeVisible();
+	await expect(helper).toContainText('with its 50/50 win chance at 100%, a 50/50 cannot be lost');
+	await fresh.close();
 });
 
 test('5★s that leave the counter open give the planner its odds', async ({ page }) => {

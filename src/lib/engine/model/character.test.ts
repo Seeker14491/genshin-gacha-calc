@@ -104,21 +104,36 @@ describe('Capturing Radiance counter model (PLAN.md §1.2)', () => {
 		expect(counterPrior(1, true)[0]).toBe(0);
 	});
 
-	it('prior is the stationary distribution of the counter at a 50/50', () => {
-		const w2 = DEFAULT_COUNTER2_WIN;
+	/** The counter after one more 50/50, from the odds `pi` before it. */
+	function step(pi: readonly number[], w2: number): number[] {
 		const r = radianceRates(w2);
-		let pi = [0, 1, 0, 0];
-		for (let it = 0; it < 2000; it++) {
-			const next = [0, 0, 0, 0];
-			pi.forEach((m, c) => {
-				if (c === 3) return void (next[1] += m);
-				next[Math.max(c - 1, 0)] += 0.5 * m;
-				next[1] += 0.5 * r[c] * m;
-				next[c + 1] += 0.5 * (1 - r[c]) * m;
-			});
-			pi = next;
+		const next = [0, 0, 0, 0];
+		pi.forEach((m, c) => {
+			if (c === 3) return void (next[1] += m);
+			next[Math.max(c - 1, 0)] += 0.5 * m;
+			next[1] += 0.5 * r[c] * m;
+			next[c + 1] += 0.5 * (1 - r[c]) * m;
+		});
+		return next;
+	}
+
+	it('prior is the stationary distribution of the counter at a 50/50', () => {
+		for (const w2 of [0.5, DEFAULT_COUNTER2_WIN, 0.7, 1]) {
+			let pi = [0, 1, 0, 0];
+			for (let it = 0; it < 2000; it++) pi = step(pi, w2);
+			counterPrior(w2, false).forEach((x, c) => expect(x).toBeCloseTo(pi[c], 13));
 		}
-		counterPrior(w2, false).forEach((x, c) => expect(x).toBeCloseTo(pi[c], 13));
+	});
+
+	it('keeps a barely reachable counter 3 above 0, to full relative precision', () => {
+		// Just below 100% counter 3 holds about 10⁻¹⁷; elimination had rounded it below 0.
+		for (const w2 of [0.99999999, 99.99999999999999 / 100, 1 - 2 ** -53]) {
+			const prior = counterPrior(w2, false);
+			expect(prior[3]).toBeGreaterThan(0);
+			step(prior, w2).forEach((x, c) =>
+				expect(Math.abs(x - prior[c])).toBeLessThanOrEqual(1e-14 * prior[c])
+			);
+		}
 	});
 
 	it('chain: each copy takes one or two 5★s, and milestones sum to 1', () => {

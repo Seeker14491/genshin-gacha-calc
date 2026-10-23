@@ -68,52 +68,23 @@ export function counterPrior(
 	guaranteed: boolean
 ): [number, number, number, number] {
 	const r = radianceRates(counter2Win);
-	// Transition matrix of the counter between consecutive 50/50s.
-	const T = [0, 1, 2, 3].map(() => [0, 0, 0, 0]);
-	for (let c = 0; c < 3; c++) {
-		T[c][Math.max(c - 1, 0)] += 0.5;
-		T[c][1] += 0.5 * r[c];
-		T[c][c + 1] += 0.5 * (1 - r[c]);
-	}
-	T[3][1] = 1;
-	const reach = [false, false, false, false];
-	const stack = [RADIANCE.counterAtV5 as number];
-	while (stack.length) {
-		const c = stack.pop()!;
-		if (reach[c]) continue;
-		reach[c] = true;
-		for (let d = 0; d < 4; d++) if (T[c][d] > 0) stack.push(d);
-	}
-	const pi = stationary(T, reach);
-	if (!guaranteed) return pi;
+	// Between consecutive 50/50s the counter rises one step at a time, so the flow up across each
+	// cut between counters balances the flow back down:
+	// - 0 → 1 (a loss or Radiance, ½) against 1 → 0 (a win, ½): π₀ = π₁.
+	// - 2 → 3 (a loss) against 3 → 1 (certain Radiance): π₃ = π₂·½(1 − r₂).
+	// - 1 → 2 (a loss) against 2 → 1 (a win or Radiance) and 3 → 1:
+	//   π₁·½(1 − r₁) = π₂·½(1 + r₂) + π₃ = π₂.
+	// Products of nonnegative factors only, so a counter the chain can't reach (3 at a 100% win
+	// chance) gets exactly 0, and none rounds below 0.
+	const pi = [1, 1, 0.5 * (1 - r[1]), 0];
+	pi[3] = pi[2] * 0.5 * (1 - r[2]);
+	const total = pi[0] + pi[1] + pi[2] + pi[3];
+	const prior = pi.map((x) => x / total) as [number, number, number, number];
+	if (!guaranteed) return prior;
 	const lost = [0, 0, 0, 0];
-	for (let c = 0; c < 3; c++) lost[c + 1] = pi[c] * 0.5 * (1 - r[c]);
+	for (let c = 0; c < 3; c++) lost[c + 1] = prior[c] * 0.5 * (1 - r[c]);
 	const s = lost[1] + lost[2] + lost[3];
 	return [0, lost[1] / s, lost[2] / s, lost[3] / s];
-}
-
-/** Solves π = πT, Σπ = 1 on the reachable states by Gaussian elimination. */
-function stationary(T: number[][], reach: boolean[]): [number, number, number, number] {
-	const idx = [0, 1, 2, 3].filter((c) => reach[c]);
-	const n = idx.length;
-	// Rows: (Tᵀ − I)π = 0 with the last equation replaced by Σπ = 1.
-	const A = idx.map((j, row) =>
-		row === n - 1 ? [...idx.map(() => 1), 1] : [...idx.map((i) => T[i][j] - (i === j ? 1 : 0)), 0]
-	);
-	for (let col = 0; col < n; col++) {
-		let piv = col;
-		for (let row = col + 1; row < n; row++)
-			if (Math.abs(A[row][col]) > Math.abs(A[piv][col])) piv = row;
-		[A[col], A[piv]] = [A[piv], A[col]];
-		for (let row = 0; row < n; row++) {
-			if (row === col) continue;
-			const f = A[row][col] / A[col][col];
-			for (let k = col; k <= n; k++) A[row][k] -= f * A[col][k];
-		}
-	}
-	const out: [number, number, number, number] = [0, 0, 0, 0];
-	idx.forEach((c, row) => (out[c] = A[row][n] / A[row][row]));
-	return out;
 }
 
 export interface ChainResult {

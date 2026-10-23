@@ -366,6 +366,13 @@
 				counter started at {RADIANCE.counterAtV5}. A guarantee from a 50/50 lost before 5.0 carried
 				over, so the helper then asks whether your last 5★ before it was one.
 			</p>
+			<p>
+				The calculator keeps your 5★s rather than the counter, so the odds follow the counter-2 win
+				chance. At 100% the same 5★s can settle more: counter 2 can't lose a 50/50, so lost,
+				featured, lost leaves 2, where any lower setting leaves 2 or 3. Back to 5.0 they set the
+				counter at any setting, but at 100% that same run, lost at counter 2, is impossible, and the
+				calculator says so.
+			</p>
 		</section>
 
 		<section id="weapon" aria-labelledby="weapon-title">

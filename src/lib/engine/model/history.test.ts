@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { formatProb } from '../format';
 import { counterPrior } from './character';
-import { counterOdds, replayHistory, type FiveStarResult, type HistoryReplay } from './history';
+import {
+	asksBeforeV5,
+	counterOdds,
+	counterProb,
+	evidenceStart,
+	replayHistory,
+	type FiveStarResult,
+	type HistoryReplay
+} from './history';
 import { DEFAULT_COUNTER2_WIN, RADIANCE } from './params';
 
 const KINDS: FiveStarResult[] = ['featured', 'lost', 'radiance'];
@@ -291,6 +300,47 @@ describe('counter helper: the odds of each counter', () => {
 		});
 		expect([none.counters, none.warnings]).toEqual([[1], 1]);
 		expect(none.steps[0].warning).toMatch(/cannot trigger/);
+		// At 100% a would-be loss at counter 2 turns into Radiance, but a 50/50 can still be won.
+		const v5sure = { sinceV5: true, counter2Win: 1 };
+		const radiance = replayHistory(['lost', 'featured', 'lost'], v5sure);
+		expect(ends(radiance)).toEqual([[1], false, 1]);
+		expect(radiance.steps[0].warning).toBe(
+			'At counter 2, with its 50/50 win chance at 100%, a 50/50 cannot be lost: Capturing Radiance replaces every would-be loss. Counted as Radiance.'
+		);
+		expect(ends(replayHistory(['featured', 'featured', 'lost'], v5sure))).toEqual([[1], false, 0]);
+	});
+
+	it('show 0% or 100% only when one counter is left', () => {
+		const shown = (w: number, c: number) =>
+			formatProb(
+				counterProb(replayHistory(['lost', 'featured', 'lost'], { counter2Win: w }).odds, c),
+				1
+			).text;
+		// 99.98% / 0.02%
+		expect([shown(0.9999, 2), shown(0.9999, 3)]).toEqual(['> 99.9%', '< 0.1%']);
+		expect([shown(1, 2), shown(1, 3)]).toEqual(['100%', '0%']);
+	});
+});
+
+describe('counter helper: the start of 5★s kept as a counter', () => {
+	it('asks about the guarantee before 5.0 only when the first 5★ since leaves it open', () => {
+		expect(asksBeforeV5([])).toBe(true);
+		expect(asksBeforeV5(['lost', 'featured'])).toBe(true);
+		expect(asksBeforeV5(['featured', 'lost'])).toBe(false);
+		expect(asksBeforeV5(['featured', 'radiance'])).toBe(false);
+	});
+
+	it('takes the answer only where it is asked, and needs it there', () => {
+		const lost = { sinceV5: true, lostBeforeV5: true };
+		expect(evidenceStart(['featured'], {})).toEqual({ sinceV5: false, lostBeforeV5: false });
+		expect(evidenceStart(['featured'], { lostBeforeV5: true })).toEqual({
+			sinceV5: false,
+			lostBeforeV5: false
+		});
+		expect(evidenceStart(['featured'], lost)).toEqual(lost);
+		expect(evidenceStart(['radiance'], lost)).toEqual({ sinceV5: true, lostBeforeV5: false });
+		expect(evidenceStart(['featured'], { sinceV5: true })).toBeNull();
+		expect(evidenceStart([], { sinceV5: true })).toBeNull();
 	});
 });
 

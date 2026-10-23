@@ -1,0 +1,13 @@
+1. **P2 — Applying a settled counter loses evidence needed after changing settings.** [CounterHelper.svelte:117](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/components/inputs/CounterHelper.svelte:117)  
+   At counter-2 win chance **100%**, enter `['lost', 'featured', 'lost']` newest first and use the settled counter 2. Reset the setting to default: the planner retains scalar `2`, although replaying the history now gives counter **2/3 odds of 52.344149% / 47.655851%**. With pity 89, guaranteed, targeting two copies within two pulls, it computes **0.326919% instead of 0.457058%**. Reopening the helper shows odds that contradict the planner.
+
+2. **P2 — Changing objectives during a drag can corrupt the list.** [ObjectiveList.svelte:163](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/components/inputs/ObjectiveList.svelte:163)  
+   Start with `[A, B, C]`. Focus “Remove A”, hold C’s drag handle with the mouse, and press Enter to remove A; pointer-down prevents the focus from changing. Drag C to the top and release. The stored source index remains `2`, so `store.move(2, 0)` on `[B, C]` inserts `undefined`. Rendering then fails when accessing `o.id`. The drag must be cancelled or reconciled when the list changes.
+
+3. **P2 — Open counter odds can display false certainty.** [CounterHelper.svelte:57](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/components/inputs/CounterHelper.svelte:57), [StartState.svelte:68](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/components/inputs/StartState.svelte:68)  
+   Set counter-2 win chance to **99.99%** and enter `['lost', 'featured', 'lost']`. The actual counter-2/3 probabilities are approximately **99.9800004% / 0.0199996%**. The dialog displays counter 2 as **100.0%**; after applying, Starting state displays **100.0% / 0.0%**. Both counters remain possible. This violates §3’s rule reserving zero and certainty displays for exact results.
+
+4. **P3 — The impossible-loss warning overstates Radiance certainty.** [history.ts:152](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/engine/model/history.ts:152)  
+   Replay `['lost', 'featured', 'lost']` with `sinceV5: true` and counter-2 win chance **100%**. The final loss warns that the 50/50 “ends in Capturing Radiance.” At counter 2, the actual outcomes are **50% ordinary win and 50% Radiance**. Featured is certain; Radiance is not. The adjacent comment at line 147 makes the same incorrect equivalence.
+
+Unit tests could not run because of read-only filesystem writes. Numerical reproductions used the engine directly; Playwright tests were read, not run.

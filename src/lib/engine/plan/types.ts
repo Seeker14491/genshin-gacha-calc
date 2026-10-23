@@ -18,11 +18,18 @@ export interface CharacterStart {
 }
 
 /**
- * A counter known only through the latest Character Event 5★ results, newest first, which don't
- * settle it: its odds given them, from the long run before the oldest (PLAN.md §1.2).
+ * A counter known through the latest Character Event 5★ results: its odds given them, from the
+ * long run before the oldest, or from 5.0 (PLAN.md §1.2). They follow the counter-2 setting, which
+ * can settle a counter, leave it open, or make the results impossible.
  */
 export interface CounterEvidence {
+	/** Newest first. */
 	recent: FiveStarResult[];
+	/** They are every one since 5.0, which started at counter 1. */
+	sinceV5?: boolean;
+	/** With `sinceV5`: the last 5★ before 5.0 was a lost 50/50, whose guarantee carried over.
+	 * Left out when the first result since shows whether it was. */
+	lostBeforeV5?: boolean;
 }
 
 export interface WeaponStart {

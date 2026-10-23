@@ -1,15 +1,19 @@
 <script lang="ts">
 	// "Find my counter" (PLAN.md §1.2): enter Character Event 5★ results newest first, back only as
-	// far as it takes to settle the counter. Short of that, the planner takes the odds of each
-	// counter they leave.
+	// far as it takes to settle the counter. The planner keeps them, settled or not, so the counter
+	// follows the counter-2 setting.
 	import { tick } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { slide } from 'svelte/transition';
 	import {
+		asksBeforeV5,
+		counterProb,
 		FIVE_STAR_RESULTS,
 		formatCounters,
+		formatProb,
 		MAX_HISTORY,
 		replayHistory,
+		type CounterEvidence,
 		type FiveStarResult
 	} from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
@@ -22,7 +26,7 @@
 	let sinceV5 = $state(false);
 	let lostBeforeV5 = $state<boolean | null>(null);
 	// Back to 5.0, a featured first 5★ (or none yet) leaves open whether a guarantee carried over.
-	const asks = $derived(sinceV5 && (!results.length || results.at(-1) === 'featured'));
+	const asks = $derived(sinceV5 && asksBeforeV5(results));
 	const unanswered = $derived(asks && lostBeforeV5 === null);
 	const carried = $derived(asks && lostBeforeV5 === true);
 	const replay = $derived(
@@ -54,14 +58,20 @@
 	let insertRow: HTMLDivElement | undefined = $state();
 	let startRow: HTMLDivElement | undefined = $state();
 	let useButton: HTMLButtonElement | undefined = $state();
-	const pct = (x: number) => (x < 0.0005 ? '<0.1%' : `${(x * 100).toFixed(1)}%`);
+	const pct = (c: number) => formatProb(counterProb(replay.odds, c), 1).text;
 
 	$effect(() => {
 		if (!dialog) return;
 		if (open && !dialog.open) {
-			results = [...store.plan.history.results];
-			sinceV5 = store.plan.history.sinceV5;
-			lostBeforeV5 = store.plan.history.lostBeforeV5;
+			// The 5★s behind the plan's counter, which a share link carries, or else this browser's.
+			const c = store.plan.start.character.counter;
+			const from =
+				typeof c === 'object'
+					? { results: c.recent, sinceV5: !!c.sinceV5, lostBeforeV5: c.lostBeforeV5 ?? null }
+					: store.plan.history;
+			results = [...from.results];
+			sinceV5 = from.sinceV5;
+			lostBeforeV5 = from.lostBeforeV5;
 			dialog.showModal();
 		} else if (!open && dialog.open) dialog.close();
 	});
@@ -82,8 +92,11 @@
 		await tick();
 		// The new, earliest 5★ goes at the top of the list.
 		list?.scrollTo({ top: 0 });
-		// Settling takes the add row, the button just pressed with it: on to using the counter.
+		// Settling takes the add row, the button just pressed with it: on to using the counter. Short
+		// of that, the button can turn disabled (a loss can't go before a loss): on to the next one.
 		if (settled !== null) focusFirst(useButton, list?.querySelector('button'));
+		else if (!fits[k] || results.length >= MAX_HISTORY)
+			focusFirst(...(insertRow?.querySelectorAll('button') ?? []));
 	}
 
 	async function removeOldest() {
@@ -104,17 +117,28 @@
 		else focusFirst(insertRow?.querySelector('button'), list?.querySelector('button'), useButton);
 	}
 
-	function clear() {
+	async function clear() {
 		results = [];
 		sinceV5 = false;
 		lostBeforeV5 = null;
+		// The Clear button goes with the list: on to the add row.
+		await tick();
+		focusFirst(insertRow?.querySelector('button'));
+	}
+
+	/** The 5★s for the plan, which checks them against its counter-2 setting: from the long run it
+	 * can settle the counter or open it, and from 5.0 make a step impossible. */
+	function evidence(): CounterEvidence {
+		const recent = [...results];
+		if (!sinceV5) return { recent };
+		return asks ? { recent, sinceV5, lostBeforeV5: lostBeforeV5 === true } : { recent, sinceV5 };
 	}
 
 	function apply() {
 		if (!usable) return;
 		store.applyHistory(
 			{ results: [...results], sinceV5, lostBeforeV5 },
-			settled ?? { recent: [...results] },
+			evidence(),
 			replay.guaranteed ?? false
 		);
 		open = false;
@@ -350,7 +374,7 @@
 								: i === replay.counters.length - 1
 									? ' or '
 									: ', '}<strong class="tabular-nums">{c}</strong>
-							<span class="tabular-nums">({pct(replay.odds[c])})</span>{/each}{replay.guaranteed
+							<span class="tabular-nums">({pct(c)})</span>{/each}{replay.guaranteed
 							? ', next 5★ guaranteed featured'
 							: ''}
 					</p>

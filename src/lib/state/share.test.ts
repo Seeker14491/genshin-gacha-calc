@@ -39,6 +39,12 @@ describe('share links (PLAN.md §4.4)', () => {
 		const got = decodeShare(encodeShare(p), defaultPlan())!;
 		expect(got.start.character.counter).toEqual({ recent: ['featured', 'lost', 'featured'] });
 		expect(got.history).toEqual(defaultPlan().history);
+		p.start.character.counter = { recent: ['featured'], sinceV5: true, lostBeforeV5: true };
+		expect(decodeShare(encodeShare(p), defaultPlan())!.start.character.counter).toEqual({
+			recent: ['featured'],
+			sinceV5: true,
+			lostBeforeV5: true
+		});
 	});
 
 	it('include the Starglitter setting only when it is on', () => {

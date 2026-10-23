@@ -2,7 +2,10 @@
 	import {
 		counterOdds,
 		counterPrior,
+		counterProb,
+		evidenceStart,
 		formatCounters,
+		formatProb,
 		MAX_PITY_INPUT,
 		type Counter
 	} from '#lib/engine/index.js';
@@ -18,16 +21,17 @@
 	const wp = $derived(store.plan.start.weapon);
 	const w2 = $derived(store.counter2Win);
 	/** The odds of each counter: the Unknown prior, or given the helper's 5★s (null if invalid). */
-	const odds = $derived(
-		typeof ch.counter === 'object'
-			? counterOdds(ch.counter.recent, w2, ch.guaranteed)
-			: counterPrior(w2, ch.guaranteed)
-	);
+	const odds = $derived.by(() => {
+		const c = ch.counter;
+		if (typeof c !== 'object') return counterPrior(w2, ch.guaranteed);
+		const start = evidenceStart(c.recent, c);
+		return start && counterOdds(c.recent, w2, ch.guaranteed, start);
+	});
 	let helperOpen = $state(false);
 	let adjusted = $state<string | null>(null);
 
 	// A guarantee comes from a lost 50/50, which leaves the counter at 1 or more. With odds from the
-	// helper's 5★s, the latest of them decides the guarantee, so changing it leaves them behind.
+	// helper's 5★s, they decide the guarantee, so changing it leaves them behind.
 	function setGuaranteed(g: boolean) {
 		ch.guaranteed = g;
 		adjusted = null;
@@ -36,16 +40,20 @@
 			adjusted = 'Counter set to 1: a lost 50/50 raises it to at least 1.';
 		} else if (typeof ch.counter === 'object') {
 			ch.counter = 'unknown';
-			adjusted = `Counter set to Unknown: your latest 5★ said the next one ${g ? "wasn't" : 'was'} guaranteed.`;
+			adjusted = `Counter set to Unknown: your 5★s said the next one ${g ? "wasn't" : 'was'} guaranteed.`;
 		}
 	}
 
 	type Choice = Counter | 'unknown' | 'odds';
-	const choice = $derived<Choice>(typeof ch.counter === 'object' ? 'odds' : ch.counter);
+	const possible = $derived(([0, 1, 2, 3] as Counter[]).filter((c) => (odds?.[c] ?? 0) > 0));
+	/** 5★s that settle the counter show as that counter; the plan keeps them, so it follows the
+	 * counter-2 setting. */
+	const choice = $derived<Choice>(
+		typeof ch.counter !== 'object' ? ch.counter : possible.length === 1 ? possible[0] : 'odds'
+	);
 	function choose(c: Choice) {
 		if (c !== 'odds') ch.counter = c;
 	}
-	const possible = $derived([0, 1, 2, 3].filter((c) => (odds?.[c] ?? 0) > 0));
 	const counterOptions = $derived(
 		([0, 1, 2, 3, 'odds', 'unknown'] as Choice[])
 			.filter((c) => c !== 'odds' || choice === 'odds')
@@ -64,10 +72,7 @@
 			}))
 	);
 	const oddsText = $derived(
-		(odds ?? [])
-			.map((w, c) => (w > 0 ? `${c}: ${(w * 100).toFixed(1)}%` : null))
-			.filter(Boolean)
-			.join(' · ')
+		possible.map((c) => `${c}: ${formatProb(counterProb(odds!, c), 1).text}`).join(' · ')
 	);
 </script>
 
@@ -106,7 +111,10 @@
 				{#if ch.counter === 'unknown'}
 					Unknown uses the long-run mix of counters: {oddsText}.
 				{:else if typeof ch.counter === 'object'}
-					{#if odds}Odds given your latest 5★s: {oddsText}.{/if}
+					{#if possible.length === 1}{ch.counter.sinceV5
+							? 'Replayed from counter 1 at 5.0.'
+							: 'Settled by your latest 5★s.'}
+					{:else if odds}Odds given your latest 5★s: {oddsText}.{/if}
 				{:else}
 					0 after a recent win, higher after losses; Radiance is certain at 3.
 				{/if}

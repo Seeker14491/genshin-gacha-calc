@@ -4,7 +4,6 @@ import {
 	COUNTER2_WIN_RANGE,
 	DEFAULT_COUNTER2_WIN,
 	validatePlan,
-	type Counter,
 	type CounterEvidence,
 	type Issue,
 	type WeaponStrategyResult
@@ -211,12 +210,8 @@ export class PlanStore {
 		this.plan.settings.counter2Win = counter2Setting(value);
 	}
 
-	/** The helper's result: a counter, or the 5★s that give its odds. */
-	applyHistory(
-		history: CounterHistory,
-		counter: Counter | CounterEvidence,
-		guaranteed: boolean
-	): void {
+	/** The helper's result: the 5★s that give the counter's odds, and the guarantee they leave. */
+	applyHistory(history: CounterHistory, counter: CounterEvidence, guaranteed: boolean): void {
 		this.plan.history = history;
 		this.plan.start.character.counter = counter;
 		this.plan.start.character.guaranteed = guaranteed;

@@ -7,7 +7,10 @@ export { mean, quantile, type Dist } from './dist/pmf';
 export { formatProb, sci, type Precision, type FormattedProb, type SupportInfo } from './format';
 export { longRunFeaturedRate, counterPrior, type Counter } from './model/character';
 export {
+	asksBeforeV5,
 	counterOdds,
+	counterProb,
+	evidenceStart,
 	formatCounters,
 	FIVE_STAR_RESULTS,
 	MAX_HISTORY,

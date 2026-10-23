@@ -8,6 +8,7 @@
 	} from '#lib/engine/index.js';
 	import { resolve } from '$app/paths';
 	import { store } from '#lib/state/plan.svelte.js';
+	import type { UiPlan } from '#lib/state/schema.js';
 	import FieldIssues from './FieldIssues.svelte';
 
 	const uid = $props.id();
@@ -22,6 +23,28 @@
 		const v = e.currentTarget.valueAsNumber;
 		if (Number.isFinite(v)) store.setCounter2(v / 100);
 	}
+
+	// The field shows the stored setting, in its 0.01% steps, except during an edit: rewriting it
+	// there mangles the digits as they come ("9" became "9.00"). The edit ends on Enter or leaving
+	// the field, which then shows what was stored, even when the steps left that unchanged (99.9999
+	// on top of 100%). It belongs to the plan it began in, so a plan replaced meanwhile (a share
+	// link, a restored backup) ends it too.
+	let field: HTMLInputElement | undefined = $state();
+	let editing: UiPlan | null = null;
+	const shown = $derived((w2 * 100).toFixed(2));
+	$effect(() => {
+		// Read both first: skipped during an edit, the effect would stop tracking them.
+		const [text, plan] = [shown, store.plan];
+		if (field && editing !== plan) field.value = text;
+	});
+	function edit(e: Event & { currentTarget: HTMLInputElement }) {
+		editing = store.plan;
+		set(e);
+	}
+	function commit() {
+		editing = null;
+		if (field) field.value = shown;
+	}
 </script>
 
 <div class="space-y-2">
@@ -35,22 +58,25 @@
 			min={lo * 100}
 			max={hi * 100}
 			step="0.01"
-			value={(w2 * 100).toFixed(2)}
+			value={shown}
 			list="w2-marks-{uid}"
 			aria-label="50/50 win chance at counter 2 (slider)"
 			oninput={set}
 		/>
 		<div class="flex items-center gap-1">
 			<input
+				bind:this={field}
 				id="w2-{uid}"
 				type="number"
 				class="w-24 field"
 				min={lo * 100}
 				max={hi * 100}
 				step="0.01"
-				value={(w2 * 100).toFixed(2)}
 				aria-invalid={issues.length > 0 || undefined}
-				oninput={set}
+				oninput={edit}
+				onkeydown={(e) => e.key === 'Enter' && commit()}
+				onchange={commit}
+				onblur={commit}
 			/>
 			<span class="text-sm text-muted">%</span>
 		</div>

@@ -113,8 +113,11 @@ public per-banner counts give these observed 50/50 win rates:
 
 **User setting: "50/50 win chance at Radiance counter 2."** This one number can be changed in the
 UI. Everything else in the Radiance model stays fixed.
-- **Shown as** the featured chance at counter 2, w₂ = ½ + ½·r₂, from 50% to 100%. Default **54.49%**
-  (matches the official 55% long run).
+- **Shown as** the featured chance at counter 2, w₂ = ½ + ½·r₂, from 50% to 100% in 0.01% steps.
+  Default **54.49%** (matches the official 55% long run). A custom value is stored on those steps,
+  saved and shared ones too, so every view shows the value the engine uses: 99.9999% would show as
+  100.00% while counter 2 could still lose. During an edit the number field keeps the digits being
+  typed; on Enter or when left, it shows the stored value.
 - **Live derived figure:** "→ long-run featured rate 55.00%", from the formula above. Reference marks:
   54.49% (official 55%, the default) and 50% (no counter-2 boost). It shows that the value is not
   officially published, and links to the evidence above and to OneBST's estimate range.
@@ -153,8 +156,10 @@ Analysis rules for any of these:
 - Report counts, not just rates, so the band can be re-derived.
 
 **Counter input.** Offer 0, 1, 2, 3 or **Unknown**, or the helper's odds (below). Unknown uses the
-chain's stationary distribution as a prior, computed from the current counter-2 setting. With the
-default:
+chain's stationary distribution as a prior, computed from the current counter-2 setting. The
+counter rises one step at a time, so balancing the flow across each cut between counters gives it
+in closed form: π₀ = π₁, π₂ = π₁·½(1 − r₁), π₃ = π₂·½(1 − r₂). Products only, so counter 3 is
+exactly 0 at w₂ = 100% and stays positive however close below. With the default:
 - not guaranteed: c = 0/1/2/3 with 36.66% / 36.66% / 18.33% / 8.34%
 - guaranteed (just lost): c = 1/2/3 with 40.73% / 40.73% / 18.54%
 
@@ -190,6 +195,19 @@ anyway.
   plan's counter-2 setting, so changing the setting updates them, and mixes the starting states
   like Unknown does. It rejects impossible results, and a guarantee that doesn't match the latest
   result. Changing the guarantee in the UI sets the counter to Unknown, with a note.
+- A settled counter goes to the plan the same way, as its 5★s, and so does a list back to 5.0,
+  with its start: `{ recent, sinceV5, lostBeforeV5 }`. As in the helper, the answer about before
+  5.0 counts only where the 5★s leave it open (`asksBeforeV5`), and the engine asks for it there
+  if it is missing. The engine replays them at the plan's counter-2 setting. From the long run the setting can settle
+  the counter or open it: at w₂ = 100% counter 2 can't lose, so lost, featured, lost settles 2,
+  where any setting below leaves 2 or 3 (at w₂ = 99.99%, 99.98% / 0.02%). From 5.0 the counter
+  doesn't depend on the setting, but the setting can make a step impossible (lost, featured, lost
+  from 5.0 at 100%), which the engine reports like any impossible list.
+- The helper opens with the 5★s behind the plan's counter, which share links carry, and otherwise
+  with the list this browser saved. The starting state shows 5★s that settle the counter as that
+  counter ("Settled by your latest 5★s", or "Replayed from counter 1 at 5.0"). The helper and the
+  starting state format the odds like every other probability (§3): an open counter never shows
+  0% or 100%.
 - Example (default r₂): featured twice, then lost gives c = 1 / 2 at 77.78% / 22.22%. The second
   featured 5★ won its 50/50. After the first, counters 0 and 1 hold 70.6% and both drop to 0 with a
   win; counter 2 (20.2%) leaves 1, and counter 3 can't win.
@@ -839,8 +857,8 @@ at most four, and the results table for everything.
   a server.
 - The counter-2 setting is saved like other inputs, but goes into share links only when it differs
   from the default (§1.2).
-- A counter from the helper's odds goes into share links as its 5★ results. The helper's own list
-  stays local.
+- A counter from the helper goes into share links as its 5★ results, with the 5.0 start. The
+  helper opens with them; its own list, saved for a counter picked by hand, stays local.
 
 ---
 
@@ -1436,6 +1454,67 @@ fails without its fix.
   - Measured: 181 unit tests and 48 Playwright tests (new: dragging down and back up with the
     held state cleared, Escape, clearing the currency, the helper settling from recent 5★s, using
     its odds, and the question about 5.0).
+- Review (Codex, GPT-6.1 Sol xhigh; `research/reviews/2026-10-22-codex-helper-review-*`): four
+  findings, all verified and fixed.
+  - A counter settled at w₂ = 100% went to the plan as a plain counter, which stayed put when the
+    setting changed: lost, featured, lost settles 2 at 100% but leaves 2 or 3 (52.3% / 47.7%) at
+    the default. The plan now keeps the 5★s unless the list goes back to 5.0 (§1.2).
+  - Removing or moving an objective from the keyboard while dragging another left the drag's
+    indices stale, and the release moved a card that was gone, breaking the list. The drag now
+    ends, the card back in place, whenever the list changes under it.
+  - The helper and the starting state rounded 99.98% up to "100.0%". The odds now go through
+    `formatProb` (§3): "> 99.9%" and "< 0.1%".
+  - The warning for a loss at counter 2 with w₂ = 100% said the 50/50 "ends in Capturing
+    Radiance", though half of them are won. It now says Radiance replaces every would-be loss.
+  - Found while checking them: pressing "Lost 50/50" from the keyboard disabled the button in
+    focus, and "Clear" removed itself, both dropping focus to the page. Focus now moves on to the
+    add row.
+  - Measured: 182 unit tests and 49 Playwright tests (new: a settled counter following the
+    setting, near-certain odds, a list changed under a drag, focus after Lost and Clear).
+- Second review (`research/reviews/2026-10-22-codex-helper-fix-review-1-*`): three findings, all
+  verified and fixed.
+  - A list back to 5.0 still went to the plan as a plain counter, so a setting that made it
+    impossible went unnoticed: lost, featured, lost from 5.0 gives counter 3 at the default, but
+    at w₂ = 100% counter 2 can't lose. The plan now keeps those 5★s too, with the 5.0 start, and
+    the engine reports the impossible step.
+  - "Fix it in Find my counter" couldn't be done for a shared plan: the helper opened this
+    browser's own list, which share links don't carry. It now opens the 5★s behind the plan's
+    counter.
+  - Older: the Unknown prior, solved by elimination, rounded counter 3 below 0 just under
+    w₂ = 100% (−5.6 × 10⁻¹⁷ at 99.999 999 999 999 99%, where it is 2.2 × 10⁻¹⁷), which dropped it
+    from the possible counters and the plan. It is now in closed form (§1.2).
+  - Measured: 184 unit tests and 50 Playwright tests (new: the prior at every setting and near
+    100%, the 5.0 evidence in the engine, saved plans and share links, and in the browser a shared
+    plan's 5★s turning impossible and opening in the helper).
+- Third review (`research/reviews/2026-10-22-codex-helper-fix-review-2-*`): two findings, both
+  verified and fixed.
+  - Older: the counter-2 setting kept any value typed or loaded, but every view rounds it to 0.01%.
+    99.9999% showed as 100.00% in the field and the results chip, while losses at counter 2 stayed
+    possible. It is now stored on the field's 0.01% steps (§1.2).
+  - 5★s back to 5.0 without the answer about before 5.0 meant "no" to the engine but "unanswered"
+    to the helper. One rule (`asksBeforeV5`, which `evidenceStart` applies to kept 5★s) now serves
+    the helper, the engine and the starting state: the answer counts only where the 5★s leave it
+    open, and the engine asks for it there.
+  - Measured: 187 unit tests and 50 Playwright tests.
+- Fourth review (`research/reviews/2026-10-22-codex-helper-fix-review-3-*`): one finding, verified
+  and fixed, which uncovered an older bug.
+  - Where the 0.01% steps left the stored setting as it was (99.9999 typed over 100%), the number
+    field kept showing 99.9999 while the engine used 100%.
+  - Older: the field couldn't be typed into at all. Each keystroke stored a value and rewrote the
+    field in 0.01% form, so "9" became "9.00" and 99.9999 typed out came to 9.05. The field now
+    shows the stored setting except while it is typed in, and again on Enter or leaving it.
+  - Measured: 187 unit tests and 51 Playwright tests (new: typing into the field).
+- Fifth review (`research/reviews/2026-10-22-codex-helper-fix-review-4-*`): one finding, verified
+  and fixed. The field skipped the stored setting whenever it had focus, edited or not, and
+  Chromium fires no `change` on Enter without an edit: a share link opened while it had focus left
+  the old setting in it until it was left. It now skips only during an edit (from typing to Enter
+  or leaving it), and Enter ends one. Measured: 187 unit tests and 51 Playwright tests.
+- Sixth review (`research/reviews/2026-10-22-codex-helper-fix-review-5-*`): one finding, verified
+  and fixed. A plan replaced during an edit (a share link opened on the page) left the edit open,
+  and the field showed its digits instead of the new plan's setting. An edit now belongs to the
+  plan it began in and ends when that plan is replaced. Measured: 187 unit tests and 51 Playwright
+  tests.
+- Seventh review (`research/reviews/2026-10-22-codex-helper-fix-review-6-*`): no issues found.
 
 ---
 

@@ -20,6 +20,7 @@
 // Impossible steps get a warning and are replayed as the nearest possible result, so one typo
 // doesn't hide the rest of the sequence. Odds for the engine (`counterOdds`) need a sequence
 // without them.
+import type { Prob } from '../dist/prob';
 import { DEFAULT_COUNTER2_WIN, RADIANCE } from './params';
 import { counterPrior, radianceRates, type Counter, type RadianceRates } from './character';
 
@@ -67,6 +68,30 @@ export interface ReplayOptions {
 }
 
 export const HISTORY_START: Counter = RADIANCE.counterAtV5 as Counter;
+
+/**
+ * Back to 5.0, whether the 5★s leave open that a guarantee carried over from before it: the first
+ * one since is featured, or there is none. A lost or Radiance first one shows there was none.
+ */
+export function asksBeforeV5(newestFirst: readonly FiveStarResult[]): boolean {
+	return !newestFirst.length || newestFirst.at(-1) === 'featured';
+}
+
+/**
+ * The replay start for 5★s kept as a plan's counter: from the long run, or back to 5.0 from
+ * counter 1, guaranteed if the last 5★ before 5.0 was a lost 50/50. As in the helper, that answer
+ * counts only where the 5★s leave it open; null when it is missing there.
+ */
+export function evidenceStart(
+	newestFirst: readonly FiveStarResult[],
+	given: { sinceV5?: boolean; lostBeforeV5?: boolean }
+): { sinceV5: boolean; lostBeforeV5: boolean } | null {
+	if (!given.sinceV5) return { sinceV5: false, lostBeforeV5: false };
+	if (!asksBeforeV5(newestFirst)) return { sinceV5: true, lostBeforeV5: false };
+	return typeof given.lostBeforeV5 === 'boolean'
+		? { sinceV5: true, lostBeforeV5: given.lostBeforeV5 }
+		: null;
+}
 
 /** "1", "1 or 2", "1, 2 or 3". */
 export function formatCounters(counters: readonly (number | string)[]): string {
@@ -144,12 +169,13 @@ function nearest(s: States, result: FiveStarResult): { replayed: FiveStarResult;
 			warning: `At counter ${at}, with its 50/50 win chance at 50%, Capturing Radiance cannot trigger. Counted as a featured win.`
 		};
 	}
-	// A featured 5★ or a loss is impossible only where Radiance is certain.
+	// A loss is impossible only where Radiance takes every would-be loss: at counter 3, or at 2 with
+	// its win chance at 100%. A featured 5★ only where Radiance takes every 50/50: at counter 3.
 	return {
 		replayed: 'radiance',
 		warning:
 			result === 'lost'
-				? `At counter ${at} a 50/50 cannot be lost: it ends in Capturing Radiance. Counted as Radiance.`
+				? `At counter ${at}${s[2] > 0 ? ', with its 50/50 win chance at 100%,' : ''} a 50/50 cannot be lost: Capturing Radiance replaces every would-be loss. Counted as Radiance.`
 				: `At counter ${at} every 50/50 ends in Capturing Radiance. Counted as Radiance.`
 	};
 }
@@ -188,6 +214,17 @@ const odds = (s: States): CounterOdds => [s[0] + s[4], s[1] + s[5], s[2] + s[6],
 const possible = (o: CounterOdds) => ([0, 1, 2, 3] as Counter[]).filter((c) => o[c] > 0);
 
 /**
+ * The odds of counter `c` as a `Prob` for `formatProb`, its complement summed from the other
+ * counters. Zero odds are exact (they come from impossible steps), so 0% or 100% only when one
+ * counter is left.
+ */
+export function counterProb(o: CounterOdds, c: number): Prob {
+	const p = o[c];
+	const q = o.reduce((sum, x, i) => (i === c ? sum : sum + x), 0);
+	return { p, q, exact: p === 0 ? 'zero' : q === 0 ? 'one' : null };
+}
+
+/**
  * Replays `newestFirst`, the player's latest Character Event 5★ results, from the long run, or with
  * `sinceV5` from counter 1 (guaranteed with `lostBeforeV5`).
  */
@@ -208,16 +245,18 @@ export function replayHistory(
 }
 
 /**
- * The odds of each counter now, given the latest 5★ results (newest first, from the long run) and
- * whether the next 5★ is guaranteed. With no results these are the Unknown prior. Null when a
- * result is impossible or the guarantee doesn't follow from them.
+ * The odds of each counter now, given the latest 5★ results (newest first, from the long run, or
+ * with `sinceV5` from 5.0) and whether the next 5★ is guaranteed. With no results from the long
+ * run these are the Unknown prior. Null when a result is impossible or the guarantee doesn't follow
+ * from them.
  */
 export function counterOdds(
 	newestFirst: readonly FiveStarResult[],
 	counter2Win: number,
-	guaranteed: boolean
+	guaranteed: boolean,
+	start: { sinceV5: boolean; lostBeforeV5: boolean } = { sinceV5: false, lostBeforeV5: false }
 ): CounterOdds | null {
-	const { states, warnings } = run(newestFirst, { counter2Win });
+	const { states, warnings } = run(newestFirst, { ...start, counter2Win });
 	if (warnings) return null;
 	const given = states.map((x, i) => (i >= 4 === guaranteed ? x : 0));
 	if (!given.some((x) => x > 0)) return null;

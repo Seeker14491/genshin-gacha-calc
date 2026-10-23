@@ -3,6 +3,7 @@
 	// too) or with the ↑/↓ buttons. While dragging, the card follows the pointer and the cards it
 	// passes slide out of its way; the list itself only reorders on release, so the handle keeps its
 	// pointer capture throughout.
+	import { untrack } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { store } from '#lib/state/plan.svelte.js';
 	import {
@@ -174,6 +175,14 @@
 	$effect(() => () => {
 		stopListening();
 		clearTimeout(landTimer);
+	});
+
+	// The list can change under a drag (a card removed or moved from the keyboard, a plan restored),
+	// which leaves its indices behind: put the card back.
+	const order = $derived(objectives.map((o) => o.id).join(' '));
+	$effect(() => {
+		void order;
+		untrack(() => end(false));
 	});
 	function moveBy(i: number, d: number) {
 		store.move(i, i + d);

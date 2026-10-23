@@ -8,7 +8,7 @@ import { normalizePlan } from './normalize';
 import type { Counter } from '../model/character';
 import { counterOdds, type FiveStarResult } from '../model/history';
 import { DEFAULT_COUNTER2_WIN } from '../model/params';
-import type { ConsLevel, PlanInput } from './types';
+import type { ConsLevel, CounterEvidence, PlanInput } from './types';
 
 /** |a − b| ≤ tol·max(|a|, |b|), with exact agreement required at 0. */
 function expectRelClose(a: number, b: number, tol: number, what: string) {
@@ -197,6 +197,47 @@ describe('computePlan', () => {
 		expect(codes(bad(recent(['featured'], true)))).toEqual(['counter-results-guarantee']);
 		expect(bad(recent(['lost', 'featured'], true)).ok).toBe(true);
 		expect(bad(() => {}).ok).toBe(true);
+		// Back to 5.0: from counter 1, guaranteed after a 50/50 lost before it.
+		const sinceV5 =
+			(r: FiveStarResult[], guaranteed: boolean, more: Partial<CounterEvidence> = {}) =>
+			(p: PlanInput) => {
+				p.start.character.counter = { recent: r, sinceV5: true, ...more };
+				p.start.character.guaranteed = guaranteed;
+			};
+		const twoLosses = sinceV5(['lost', 'featured', 'lost'], true);
+		expect(bad(twoLosses).ok).toBe(true);
+		// At 100% counter 2 can't lose, so the same 5★s are impossible.
+		const at100 = (p: PlanInput) => {
+			twoLosses(p);
+			p.model = { radianceCounter2Win: 1 };
+		};
+		expect(codes(bad(at100))).toEqual(['counter-results-impossible']);
+		expect(bad(sinceV5([], true, { lostBeforeV5: true })).ok).toBe(true);
+		const none = bad(sinceV5([], false, { lostBeforeV5: true }));
+		expect(none.issues.map((i) => i.message)).toEqual([
+			'Your last 5★ before 5.0 was a lost 50/50, with none since, so the next one is guaranteed featured.'
+		]);
+		expect(codes(bad(sinceV5(['featured'], false, { lostBeforeV5: 'yes' as never })))).toEqual([
+			'counter-results'
+		]);
+		// The question before 5.0 needs an answer where the 5★s leave it open, as in the helper,
+		// and counts only there.
+		expect(codes(bad(sinceV5(['featured'], false)))).toEqual(['counter-start']);
+		expect(codes(bad(sinceV5([], false)))).toEqual(['counter-start']);
+		expect(bad(sinceV5(['featured'], false, { lostBeforeV5: false })).ok).toBe(true);
+		expect(bad(sinceV5(['lost'], true, { lostBeforeV5: true })).ok).toBe(true);
+	});
+
+	it('a counter from the 5★s since 5.0 is the one they lead to', () => {
+		const spec = { objectives: [[-1, 1]] as [ConsLevel, number][], guaranteed: true, pity: 10 };
+		const fixed = computePlan(charPlan({ ...spec, counter: 3 }));
+		const evidence: CounterEvidence = { recent: ['lost', 'featured', 'lost'], sinceV5: true };
+		const replayed = computePlan(charPlan({ ...spec, counter: evidence }));
+		replayed.milestones.forEach((m, i) => {
+			for (const N of [1, 60, 90, 150, 250]) {
+				expect(probAt(m, N)).toEqual(probAt(fixed.milestones[i], N));
+			}
+		});
 	});
 
 	it('a counter from the latest 5★s mixes the plans of each counter by its odds', () => {
