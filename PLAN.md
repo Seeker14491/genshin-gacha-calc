@@ -699,7 +699,9 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
 - The client wrapper debounces input by ~120 ms, tags each request with a generation number, and
   keeps only the latest response.
 - Curves cover the whole budget range and the budget is not an engine input (§2.4), so **changing
-  the budget never recomputes**. Its validation runs on the main thread only.
+  the budget never recomputes**: the store sends a computation only when the engine input's JSON
+  changes. The one exception is a currency budget in Starglitter mode, whose Starglitter left over
+  after whole fates joins the refunds (§2.6). The budget's validation runs on the main thread only.
 - Targets: typical plan (≤ 4 objectives, ≤ 20 milestones) < 50 ms; extreme plan (C6 + R5 + C6 + R5,
   two-weapon R5/R5, Starglitter on) < 500 ms.
 - **Starglitter mode** keeps κ as in pull mode: the standard-5★ histogram is carried as a marginal
@@ -1506,7 +1508,7 @@ objective follows min-E from its first pull (§2.4, decision and reasons there).
   interval and its support segments are gone and Starglitter `rMin` is exact. Starglitter mode no
   longer runs the pull-mode stages that only fed the recommendation.
 - The budget left `PlanInput`: the strategy was its only engine use. Its validation (`budget-range`)
-  moved to the main thread's input issues, and budget edits never recompute.
+  moved to the main thread's input issues, and budget edits don't recompute (§2.9).
 - `PlanResult.strategies` keeps each two-weapon objective's start, first move and rules; the card
   words the first move (`state/strategy.ts`).
 - Measured on the §2.4 grid: min-E is never above the per-pull optimum, at most 4.516 pp below it
@@ -1522,6 +1524,14 @@ objective follows min-E from its first pull (§2.4, decision and reasons there).
 - 178 unit tests (the switch-timing and control tests went; the min-E gap, mean-pulls, first-move
   and re-charting tests are new; the brute force covers all three moves) and 51 Playwright tests
   (the control's test now checks the card's strategy line).
+- Review (`research/reviews/2026-10-24-codex-min-e-review-*`): one finding, verified and fixed. A
+  currency budget in Starglitter mode still sent a computation on every currency edit: the
+  engine input reads the Starglitter left over through the whole currency breakdown, and a new
+  input object re-ran the request. The store now sends one only when the input's JSON changes,
+  and coming back from an input error to the input last sent sends none. Measured: 178 unit tests
+  and 52 Playwright tests (new: currency edits send no computation, a new Starglitter remainder
+  does).
+- Second review (`research/reviews/2026-10-24-codex-min-e-fix-review-1-*`): no issues found.
 
 ---
 

@@ -1,5 +1,6 @@
 // The planner's reactive state: the editable plan, its validation, autosave, share links and the
 // engine results (PLAN.md §2.9, §4.4). One instance for the app.
+import { untrack } from 'svelte';
 import {
 	COUNTER2_WIN_RANGE,
 	DEFAULT_COUNTER2_WIN,
@@ -41,6 +42,11 @@ export class PlanStore {
 	computing = $state(false);
 
 	input = $derived(toPlanInput(this.plan));
+	/**
+	 * The engine input as text: equal across edits the engine doesn't see, such as the budget or a
+	 * currency amount, so those never send a computation (PLAN.md §2.9).
+	 */
+	private inputKey = $derived(JSON.stringify(this.input));
 	issues: Issue[] = $derived([...uiIssues(this.plan), ...validatePlan(this.input)]);
 	hasErrors = $derived(this.issues.some((i) => i.severity === 'error'));
 	budget = $derived(budgetView(this.plan));
@@ -97,16 +103,24 @@ export class PlanStore {
 		};
 		const onHide = () => document.visibilityState === 'hidden' && flush();
 		addEventListener('visibilitychange', onHide);
+		let sent: string | null = null;
 		const stop = $effect.root(() => {
 			$effect(() => {
+				const key = this.inputKey;
 				if (this.hasErrors) {
 					this.computing = false;
 					return;
 				}
-				const input = $state.snapshot(this.input);
-				this.computing = true;
-				this.client!.request(input, first);
-				first = false;
+				if (key !== sent) {
+					sent = key;
+					this.client!.request(
+						untrack(() => $state.snapshot(this.input)),
+						first
+					);
+					first = false;
+				}
+				// Back from an input error to the input last sent: computing only while it still runs.
+				this.computing = this.client!.busy;
 			});
 			$effect(() => {
 				JSON.stringify(this.plan); // track every field

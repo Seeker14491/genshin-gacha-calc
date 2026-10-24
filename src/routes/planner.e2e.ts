@@ -622,6 +622,39 @@ test('a currency budget can be explored too', async ({ page }) => {
 	await expect(heading(page)).toHaveText('At 100 pulls, your budget');
 });
 
+test('budget edits send no computation, except the Starglitter left over', async ({ page }) => {
+	await page.addInitScript(() => {
+		const w = window as unknown as { enginePosts: number };
+		w.enginePosts = 0;
+		const post = Worker.prototype.postMessage;
+		Worker.prototype.postMessage = function (this: Worker, ...args: [unknown]) {
+			w.enginePosts++;
+			return post.apply(this, args);
+		};
+	});
+	await open(page);
+	const posts = () =>
+		page.evaluate(() => (window as unknown as { enginePosts: number }).enginePosts);
+	await page
+		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
+		.check({ force: true });
+	await page.getByRole('tab', { name: 'From currency' }).click();
+	const fates = page.getByRole('spinbutton', { name: 'Intertwined Fates' });
+	await fates.fill('10');
+	await expect(heading(page)).toHaveText('At 10 fates, your budget');
+	await page.waitForTimeout(400); // engine debounce
+	const before = await posts();
+	expect(before).toBeGreaterThan(0);
+	await fates.fill('11');
+	await page.getByRole('spinbutton', { name: 'Primogems' }).fill('1600');
+	await expect(heading(page)).toHaveText('At 21 fates, your budget');
+	await page.waitForTimeout(400);
+	expect(await posts()).toBe(before);
+	// Starglitter that buys no fate on its own joins the refunds, so it is engine input.
+	await page.getByRole('spinbutton', { name: 'Masterless Starglitter' }).fill('3');
+	await expect.poll(posts).toBe(before + 1);
+});
+
 test('dragging the gold line keeps the range until release', async ({ page }) => {
 	await open(page);
 	await pulls(page).fill('150');

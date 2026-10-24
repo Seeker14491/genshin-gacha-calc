@@ -1,0 +1,11 @@
+Review the uncommitted changes on `master` against HEAD (e16a311): `git diff HEAD`. Ignore `research/reviews/`. They fix the one finding of your review of e16a311 (`research/reviews/2026-10-24-codex-min-e-review-gpt-6.1-sol-xhigh.md`): a currency budget in Starglitter mode still sent an engine computation on every currency edit.
+
+The fix is in `src/lib/state/plan.svelte.ts`. A `$derived` key, `JSON.stringify(this.input)`, is the request effect's only dependency on the input; the input itself is read untracked. Since the key is a string, edits that leave the engine input unchanged don't re-run the effect. The effect also remembers the key it last sent, so returning from an input error (for example an invalid budget) to the same input sends nothing, and `computing` then follows `EngineClient.busy`. The new browser test "budget edits send no computation, except the Starglitter left over" in `src/routes/planner.e2e.ts` counts `Worker.prototype.postMessage` calls; it fails on HEAD. PLAN.md §2.9 now names the one budget field the engine sees (the Starglitter left over after whole fates in a currency budget, §2.6), and the 2026-10-24 note in §7 records the review.
+
+Check:
+1. Whether the fix is complete and correct: whether every change to the engine input still sends a computation (including inputs equal in JSON but not in value, such as NaN from empty fields), whether anything else that should trigger one no longer does, and whether `computing` can now be stuck true or false.
+2. Whether it introduces new bugs, or breaks the first-load path (`first`, immediate request) or the worker fallback.
+3. Whether the test verifies what it claims, and whether PLAN.md and the comments say anything the code doesn't back up.
+4. Anything in e16a311 that your previous review missed, if you find it.
+
+Report only real issues you have checked against the code. For each, give the file and line, the severity, and a concrete scenario (inputs or state, then the wrong result). Leave out pure style nits. If you find none, say so. Do not modify any files. The Playwright tests need a build and a browser, so read them rather than run them. End with `VERDICT: APPROVED` if it is ready to ship, or `VERDICT: REVISE` if changes are needed.

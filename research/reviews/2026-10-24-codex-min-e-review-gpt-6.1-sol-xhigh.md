@@ -1,0 +1,5 @@
+- **[P2] Starglitter currency budgets still trigger engine recomputation** — [schema.ts:276](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/state/schema.ts:276). Enable Starglitter mode, select “From currency,” leave Starglitter included at 0, then change Intertwined Fates from 10 to 11. `starglitterLeftover()` calls `budgetView()`, subscribing the reactive engine input to every currency amount. The edit queues another worker computation despite producing identical `PlanInput` JSON. I reproduced this using the compiled Svelte store and a worker spy. This violates §2.9’s budget independence and unnecessarily re-enters the computing state. Derive the remainder directly from Starglitter, or deduplicate unchanged engine inputs.
+
+No other issues found in the reviewed paths and in-memory checks. `npx vitest run` failed during startup because Vite attempted to write its temporary config on the read-only filesystem. Playwright tests were read, not run.
+
+VERDICT: REVISE
