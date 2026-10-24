@@ -11,7 +11,7 @@ import { COPIES_TO_C6, FOUR_STAR, POOLS, STARGLITTER, type Banner } from '../eng
 import { rate } from '../engine/model/pity';
 import { maxedCount, rate4, stationary4 } from '../engine/model/starglitter';
 import { minEDecision, type Item, type WeaponState } from '../engine/model/weapon';
-import { milestoneCount, type NormalizedPlan } from '../engine/plan/normalize';
+import { milestoneCount, sgObjectives, type NormalizedPlan } from '../engine/plan/normalize';
 
 export interface SimResult {
 	runs: number;
@@ -57,7 +57,8 @@ const copyRefund = (table: readonly number[], copies: number) =>
 
 export function simulate(plan: NormalizedPlan, t: number, runs: number, seed = 1): SimResult {
 	const R = rng(seed);
-	const { objectives } = plan;
+	// Only the objectives Starglitter mode models: it checks that mode.
+	const objectives = sgObjectives(plan);
 	const counts = objectives.map(milestoneCount);
 	// Every interval is at most 90 pulls and a character objective needs at most 2 × copies 5★s.
 	let bound = 100;

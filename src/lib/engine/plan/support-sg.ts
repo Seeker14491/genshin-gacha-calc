@@ -16,7 +16,7 @@ import { firstIntervalMax } from '../model/pity';
 import { copyTier, maxedCount, targetCopyRefund } from '../model/starglitter';
 import { minEDecision, weaponOutcomes, weaponStep, type WeaponState } from '../model/weapon';
 import { weaponStartState, type Carry } from './kernels';
-import { milestoneCount, type NormObjective } from './normalize';
+import { milestoneCount, type NormWeaponObjective, type SgObjective } from './normalize';
 
 export interface SgSupport {
 	/** Smallest requirement of any path (Starglitter). */
@@ -63,7 +63,7 @@ const stateKey = (st: PathState) =>
 
 /** Milestone indices reached when a weapon objective's state goes from `before` to `after`. */
 function weaponMilestones(
-	o: NormObjective & { kind: 'weapon' },
+	o: NormWeaponObjective,
 	before: WeaponState,
 	after: WeaponState
 ): number[] {
@@ -75,7 +75,7 @@ function weaponMilestones(
 }
 
 export function starglitterSupport(
-	objectives: NormObjective[],
+	objectives: SgObjective[],
 	starts: Carry[],
 	counter2Win: number,
 	t: number
@@ -86,7 +86,7 @@ export function starglitterSupport(
 	);
 	if (!objectives.length) return out;
 
-	const startInner = (o: NormObjective, st: Omit<PathState, 'inner' | 'i'>): Inner =>
+	const startInner = (o: SgObjective, st: Omit<PathState, 'inner' | 'i'>): Inner =>
 		o.kind === 'character'
 			? { kind: 'character', k: 0, s: st.char }
 			: { kind: 'weapon', s: weaponStartState(o, st.weaponGuaranteed) };
@@ -99,7 +99,7 @@ export function starglitterSupport(
 		if (!steps) stepCache.set(key, (steps = outcomesOf(objectives[i], inner)));
 		return steps;
 	};
-	const outcomesOf = (o: NormObjective, inner: Inner): Step[] => {
+	const outcomesOf = (o: SgObjective, inner: Inner): Step[] => {
 		if (inner.kind === 'character' && o.kind === 'character') {
 			return characterOutcomes(inner.s, r2).map((x) => {
 				const k = x.featured ? inner.k + 1 : inner.k;
@@ -130,12 +130,12 @@ export function starglitterSupport(
 	};
 
 	/** The longest wait for the objective's next 5★. */
-	const longest = (o: NormObjective, st: PathState): number =>
+	const longest = (o: SgObjective, st: PathState): number =>
 		o.kind === 'character'
 			? firstIntervalMax('character', st.charPity)
 			: firstIntervalMax('weapon', st.weaponPity);
 
-	const advance = (st: PathState, o: NormObjective, x: Step): PathState => {
+	const advance = (st: PathState, o: SgObjective, x: Step): PathState => {
 		const onChar = o.kind === 'character';
 		const next: PathState = {
 			...st,

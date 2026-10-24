@@ -10,7 +10,14 @@ import {
 } from '../model/history';
 import { COUNTER2_WIN_RANGE, DEFAULT_COUNTER2_WIN, MAX_PITY_INPUT } from '../model/params';
 import { MAX_WEAPON_COPIES, type Decision, type Slot } from '../model/weapon';
-import { NOT_OWNED, type Issue, type PlanInput, type WeaponSlot, type WeaponTarget } from './types';
+import {
+	NOT_OWNED,
+	type ChronicledPath,
+	type Issue,
+	type PlanInput,
+	type WeaponSlot,
+	type WeaponTarget
+} from './types';
 
 export interface NormCharacterObjective {
 	kind: 'character';
@@ -37,14 +44,40 @@ export interface NormWeaponObjective {
 	start: Decision;
 }
 
-export type NormObjective = NormCharacterObjective | NormWeaponObjective;
+/** One Designated Item on a Chronicled or Lightrace Wish. */
+export interface NormChronicledObjective {
+	kind: 'chronicled';
+	id: string;
+	path: ChronicledPath;
+	name: string;
+	/** Constellation (−1 = not owned) or refinement (0 = not owned) before the plan. */
+	current: number;
+	target: number;
+	/** Copies to pull: target − current. */
+	copies: number;
+	/** Fate Points toward the item when the objective starts (from the live wish for the first). */
+	fp: 0 | 1;
+}
+
+export type NormObjective = NormCharacterObjective | NormWeaponObjective | NormChronicledObjective;
+
+/** The objectives Starglitter mode models. */
+export type SgObjective = NormCharacterObjective | NormWeaponObjective;
+
+/** A Starglitter-mode plan's objectives; `normalizePlan` rejects Chronicled ones there. */
+export function sgObjectives(plan: NormalizedPlan): SgObjective[] {
+	return plan.objectives.map((o) => {
+		if (o.kind === 'chronicled') throw new Error('Starglitter mode has no Chronicled objectives');
+		return o;
+	});
+}
 
 export const slotOf = (w: WeaponSlot): Slot => (w === 'primary' ? 'A' : 'B');
 export const weaponSlot = (s: Slot): WeaponSlot => (s === 'A' ? 'primary' : 'secondary');
 
 /** Milestone count: copies, plus "complete" for two-weapon objectives. */
 export function milestoneCount(o: NormObjective): number {
-	return o.kind === 'character' ? o.copies : o.a + o.b + (o.b > 0 ? 1 : 0);
+	return o.kind === 'weapon' ? o.a + o.b + (o.b > 0 ? 1 : 0) : o.copies;
 }
 
 export interface NormalizedPlan {
@@ -55,6 +88,7 @@ export interface NormalizedPlan {
 		/** A known counter, or the odds of each: the Unknown prior, or given the latest 5★s. */
 		character: { pity: number; guaranteed: boolean; counter: Counter | CounterOdds };
 		weapon: { pity: number; guaranteed: boolean };
+		chronicled: { pity: number };
 	};
 	objectives: NormObjective[];
 }
@@ -167,6 +201,15 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 		);
 	}
 
+	const chronicledPity = input.start.chronicled?.pity ?? 0;
+	if (!isInt(chronicledPity) || chronicledPity < 0 || chronicledPity > MAX_PITY_INPUT.chronicled) {
+		error(
+			'start.chronicled.pity',
+			'pity-range',
+			`Chronicled Wish pity must be a whole number from 0 to ${MAX_PITY_INPUT.chronicled}.`
+		);
+	}
+
 	let starglitter: NormalizedPlan['starglitter'] = null;
 	if (input.starglitter) {
 		const t = input.starglitter.maxedShare;
@@ -180,11 +223,60 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				'Starglitter in hand must be a whole number, 0 or more.'
 			);
 		} else starglitter = { t, leftover };
+		if (input.objectives.some((o) => o.kind === 'chronicled')) {
+			error(
+				'starglitter',
+				'starglitter-chronicled',
+				"Starglitter mode doesn't cover Chronicled Wish objectives yet. Turn it off to see their odds."
+			);
+		}
 	}
+
+	/** Constellations: the copies to pull, or null once the error is reported. */
+	const consCopies = (at: string, current: number, target: number): number | null => {
+		if (!isInt(current) || current < NOT_OWNED || current > 6) {
+			error(`${at}.current`, 'cons-range', 'Current constellation must be Not owned or C0–C6.');
+			return null;
+		}
+		if (!isInt(target) || target < 0 || target > 6) {
+			error(`${at}.target`, 'cons-range', 'Target constellation must be C0–C6.');
+			return null;
+		}
+		if (target <= current) {
+			error(
+				`${at}.target`,
+				'target-not-above-current',
+				'The target must be above the current constellation.'
+			);
+			return null;
+		}
+		return target - current;
+	};
+	/** Refinements: the copies to pull, or null once the error is reported. */
+	const refineCopies = (at: string, current: number, target: number): number | null => {
+		if (!isInt(current) || current < 0 || current > MAX_WEAPON_COPIES) {
+			error(`${at}.current`, 'refine-range', 'Current refinement must be None or R1–R5.');
+			return null;
+		}
+		if (!isInt(target) || target < 1 || target > MAX_WEAPON_COPIES) {
+			error(`${at}.target`, 'refine-range', 'Target refinement must be R1–R5.');
+			return null;
+		}
+		if (target <= current) {
+			error(
+				`${at}.target`,
+				'target-not-above-current',
+				'The target must be above the current refinement.'
+			);
+			return null;
+		}
+		return target - current;
+	};
 
 	const objectives: NormObjective[] = [];
 	const seen = new Set<string>();
 	let firstWeapon = true;
+	let firstChronicled = true;
 	input.objectives.forEach((o, i) => {
 		const path = `objectives.${i}`;
 		if (!o.id || seen.has(o.id))
@@ -193,27 +285,8 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 		if (o.kind === 'weapon') {
 			const target = (t: WeaponTarget | undefined, sub: string): [number, number] | null => {
 				if (!t) return [0, 0];
-				if (!isInt(t.current) || t.current < 0 || t.current > MAX_WEAPON_COPIES) {
-					error(
-						`${path}.${sub}.current`,
-						'refine-range',
-						'Current refinement must be None or R1–R5.'
-					);
-					return null;
-				}
-				if (!isInt(t.target) || t.target < 1 || t.target > MAX_WEAPON_COPIES) {
-					error(`${path}.${sub}.target`, 'refine-range', 'Target refinement must be R1–R5.');
-					return null;
-				}
-				if (t.target <= t.current) {
-					error(
-						`${path}.${sub}.target`,
-						'target-not-above-current',
-						'The target must be above the current refinement.'
-					);
-					return null;
-				}
-				return [t.current, t.target - t.current];
+				const copies = refineCopies(`${path}.${sub}`, t.current, t.target);
+				return copies === null ? null : [t.current, copies];
 			};
 			const A = target(o.primary, 'primary');
 			const B = target(o.secondary, 'secondary');
@@ -247,32 +320,50 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 			});
 			return;
 		}
+		if (o.kind === 'chronicled') {
+			let fp: 0 | 1 = 0;
+			if (o.banner) {
+				if (!firstChronicled) {
+					warn(
+						`${path}.banner`,
+						'banner-not-live',
+						'Only the first Chronicled objective can start with a Fate Point: getting its item, or a new wish, resets it.'
+					);
+				} else if (o.banner.fatePoints !== 0 && o.banner.fatePoints !== 1) {
+					error(`${path}.banner.fatePoints`, 'fate-points', 'Fate Points must be 0 or 1.');
+				} else fp = o.banner.fatePoints;
+			}
+			firstChronicled = false;
+			if (o.path !== 'character' && o.path !== 'weapon') {
+				error(
+					`${path}.path`,
+					'chronicled-path',
+					'The Designated Item must be a character or a weapon.'
+				);
+				return;
+			}
+			const copies =
+				o.path === 'character'
+					? consCopies(path, o.current, o.target)
+					: refineCopies(path, o.current, o.target);
+			if (copies === null) return;
+			objectives.push({
+				kind: 'chronicled',
+				id: o.id,
+				path: o.path,
+				name: o.name.trim() || `${o.path === 'character' ? 'Character' : 'Weapon'} ${i + 1}`,
+				current: o.current,
+				target: o.target,
+				copies,
+				fp
+			});
+			return;
+		}
 		const { current, target } = o;
-		if (!isInt(current) || current < NOT_OWNED || current > 6) {
-			error(`${path}.current`, 'cons-range', 'Current constellation must be Not owned or C0–C6.');
-			return;
-		}
-		if (!isInt(target) || target < 0 || target > 6) {
-			error(`${path}.target`, 'cons-range', 'Target constellation must be C0–C6.');
-			return;
-		}
-		if (target <= current) {
-			error(
-				`${path}.target`,
-				'target-not-above-current',
-				'The target must be above the current constellation.'
-			);
-			return;
-		}
+		const copies = consCopies(path, current, target);
+		if (copies === null) return;
 		const name = o.name.trim() || `Character ${i + 1}`;
-		objectives.push({
-			kind: 'character',
-			id: o.id,
-			name,
-			current,
-			target,
-			copies: target - current
-		});
+		objectives.push({ kind: 'character', id: o.id, name, current, target, copies });
 	});
 
 	if (issues.some((x) => x.severity === 'error')) return { plan: null, issues };
@@ -282,7 +373,8 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 			starglitter,
 			start: {
 				character: { pity: ch.pity, guaranteed: ch.guaranteed, counter: counter! },
-				weapon: { pity: wp.pity, guaranteed: wp.guaranteed }
+				weapon: { pity: wp.pity, guaranteed: wp.guaranteed },
+				chronicled: { pity: chronicledPity }
 			},
 			objectives
 		},

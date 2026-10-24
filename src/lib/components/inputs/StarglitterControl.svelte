@@ -26,6 +26,7 @@
 
 <div class="space-y-2">
 	<Toggle label="Count Starglitter from these pulls" bind:checked={sg.on} />
+	<FieldIssues issues={store.issuesAt('starglitter')} />
 	{#if sg.on}
 		<div class="space-y-1.5 rounded-md bg-sunken px-3 py-2">
 			<label for="sg-{uid}" class="flex justify-between gap-2 text-sm font-medium">

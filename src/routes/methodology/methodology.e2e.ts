@@ -9,6 +9,12 @@ test('the methodology page renders the model and is linked from the planner', as
 	const pity = page.getByRole('region', { name: '5★ rates and pity', exact: true });
 	await expect(pity.getByRole('row', { name: /^Character Event/ })).toContainText('62.30');
 	await expect(pity.getByRole('row', { name: /^Weapon Event/ })).toContainText('1.878%');
+	await expect(pity.getByRole('row', { name: /^Chronicled Wish/ })).toContainText('62.30');
+	const chronicled = page.getByRole('region', { name: 'Chronicled Wish', exact: true });
+	await expect(chronicled.getByRole('row', { name: /^0 Fate Points/ })).toContainText('50%');
+	await expect(chronicled).toContainText(
+		'at most 180 pulls from pity 0, or 90 with the Fate Point'
+	);
 
 	const radiance = page.getByRole('region', { name: 'Capturing Radiance', exact: true });
 	await expect(radiance.getByRole('row', { name: /^2\b/ })).toContainText('54.49%');

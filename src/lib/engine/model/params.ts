@@ -2,9 +2,16 @@
 // the docs cannot drift from the code. Sources and derivations: PLAN.md §1 and research/.
 
 /** Bump whenever a number below changes; results and share links record it. */
-export const MODEL_VERSION = '2026.10.21-2';
+export const MODEL_VERSION = '2026.10.24-1';
 
+/** The Event banners Starglitter mode models (4★ rates and mix). */
 export type Banner = 'character' | 'weapon';
+
+/**
+ * Banners with their own 5★ pity: the two Event banners and the Chronicled Wish, whose pity the
+ * Lightrace Wish shares (since 6.7).
+ */
+export type PityBanner = Banner | 'chronicled';
 
 /** 5★ rate on the k-th pull since the last 5★: `min(1, base + step·max(0, k − softStart + 1))`, 1 at `hard`. */
 export interface PityCurve {
@@ -17,15 +24,22 @@ export interface PityCurve {
 /**
  * Community-standard model (genshin-wishes / HoYoLAB statistical model, 24M wishes; Fandom "Wish").
  * The character rate reaches 100% at pull 90; the weapon rate reaches 100% at pull 77 (before the
- * official hard pity of 80).
+ * official hard pity of 80). The Chronicled Wish publishes the Character Event's figures (0.6% base,
+ * 1.6% consolidated, a 5★ within 90 pulls) for characters and weapons alike, and is taken to share
+ * its soft-pity curve, which has not been measured on its own.
  */
-export const PITY: Readonly<Record<Banner, PityCurve>> = {
+export const PITY: Readonly<Record<PityBanner, PityCurve>> = {
 	character: { base: 0.006, softStart: 74, step: 0.06, hard: 90 },
-	weapon: { base: 0.007, softStart: 63, step: 0.07, hard: 80 }
+	weapon: { base: 0.007, softStart: 63, step: 0.07, hard: 80 },
+	chronicled: { base: 0.006, softStart: 74, step: 0.06, hard: 90 }
 };
 
 /** Largest pity a player can enter (pulls since the last 5★). */
-export const MAX_PITY_INPUT: Readonly<Record<Banner, number>> = { character: 89, weapon: 79 };
+export const MAX_PITY_INPUT: Readonly<Record<PityBanner, number>> = {
+	character: 89,
+	weapon: 79,
+	chronicled: 89
+};
 
 /**
  * Capturing Radiance, OneBST counter model (PLAN.md §1.2). Counter 0–3, starts at 1 at v5.0; −1 on a

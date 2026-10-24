@@ -12,7 +12,7 @@ function shareable(plan: UiPlan): unknown {
 		v: plan.v,
 		start: plan.start,
 		objectives: plan.objectives.map((o) => {
-			if (o.kind === 'character') return o;
+			if (o.kind !== 'weapon') return o;
 			const { secondary, ...rest } = o;
 			return { ...rest, ...(secondary && { secondary }) };
 		}),

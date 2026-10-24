@@ -13,6 +13,7 @@ import { composeSgObjective, initialSgContext } from './cost';
 import { initialCarries, objectiveSpecKey, weaponStartState, type ModelSettings } from './kernels';
 import {
 	normalizePlan,
+	sgObjectives,
 	weaponSlot,
 	type NormalizedPlan,
 	type NormObjective,
@@ -115,7 +116,8 @@ function starglitterMilestones(
 	// Refunds also depend on each character's starting constellation (a first copy pays nothing),
 	// which pull counts don't.
 	let prefix = `sg${sg.t}|${JSON.stringify({ model, start: plan.start })}`;
-	const requirements = plan.objectives.map((o) => {
+	const objectives = sgObjectives(plan);
+	const requirements = objectives.map((o) => {
 		prefix += `/${objectiveSpecKey(o)}${o.kind === 'character' ? `@${o.current}` : ''}`;
 		let s = cache?.getSg(prefix);
 		if (!s) {
@@ -128,9 +130,9 @@ function starglitterMilestones(
 		return s.milestones;
 	});
 	const starts = initialCarries(plan).map((c) => c.carry);
-	const support = starglitterSupport(plan.objectives, starts, plan.counter2Win, sg.t);
+	const support = starglitterSupport(objectives, starts, plan.counter2Win, sg.t);
 	const out: MilestoneResult[] = [];
-	plan.objectives.forEach((o, i) => {
+	objectives.forEach((o, i) => {
 		const labels = milestoneLabels(o);
 		requirements[i].forEach((R, m) => {
 			const possibleFrom = fatesFor(support[i][m].rMin, sg.leftover);
@@ -199,10 +201,11 @@ function weaponStrategy(
 type Label = Pick<MilestoneResult, 'label' | 'kind' | 'weapon' | 'copy' | 'level'>;
 
 function milestoneLabels(o: NormObjective): Label[] {
-	if (o.kind === 'character') {
+	if (o.kind !== 'weapon') {
+		const prefix = o.kind === 'chronicled' && o.path === 'weapon' ? 'R' : 'C';
 		return Array.from({ length: o.copies }, (_, m) => {
 			const level = o.current + m + 1;
-			return { label: `${o.name} C${level}`, kind: 'copy', copy: m + 1, level };
+			return { label: `${o.name} ${prefix}${level}`, kind: 'copy', copy: m + 1, level };
 		});
 	}
 	const out: Label[] = [];

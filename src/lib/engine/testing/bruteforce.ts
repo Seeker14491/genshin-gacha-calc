@@ -1,13 +1,14 @@
-// Test oracle: a pull-by-pull Markov chain over the full state (objective, progress, both banners'
-// pity and guarantee, Radiance counter, Fate Points and chart) with no timing/outcome decomposition
+// Test oracle: a pull-by-pull Markov chain over the full state (objective, progress, the Event
+// banners' pity and guarantee, Radiance counter, Fate Points and chart, the Chronicled Wish's pity
+// and Fate Point) with no timing/outcome decomposition
 // (PLAN.md §6.2). It re-implements the rates and the outcome tables from the raw constants. It
 // shares only `params.ts`, the starting counter odds and the min-E policy table with the engine; the
 // policy table is checked separately against a brute-force minimization.
-import { PITY, RADIANCE, type Banner } from '../model/params';
+import { PITY, RADIANCE, type PityBanner } from '../model/params';
 import { minEDecision, type Slot } from '../model/weapon';
 import type { NormalizedPlan } from '../plan/normalize';
 
-function rate(banner: Banner, k: number): number {
+function rate(banner: PityBanner, k: number): number {
 	const c = PITY[banner];
 	if (k >= c.hard) return 1;
 	return Math.min(1, c.base + c.step * Math.max(0, k - c.softStart + 1));
@@ -22,8 +23,10 @@ interface S {
 	// Weapon banner.
 	wp: number;
 	wg: number;
-	// Progress in objective i: character copies, or weapon copies left and min-E's decision for the
-	// next 5★ (Fate Point, chart).
+	// Chronicled Wish.
+	rp: number;
+	// Progress in objective i: character or Chronicled copies (with the Fate Point toward the
+	// Designated Item), or weapon copies left and min-E's decision for the next 5★ (Fate Point, chart).
 	k: number;
 	a: number;
 	b: number;
@@ -32,7 +35,7 @@ interface S {
 }
 
 const keyOf = (s: S) =>
-	`${s.i},${s.cp},${s.cg},${s.c},${s.wp},${s.wg},${s.k},${s.a},${s.b},${s.fp},${s.chart}`;
+	`${s.i},${s.cp},${s.cg},${s.c},${s.wp},${s.wg},${s.rp},${s.k},${s.a},${s.b},${s.fp},${s.chart}`;
 
 /**
  * P and 1 − P of every milestone (plan order: per objective, its copies, then "complete" for
@@ -50,7 +53,7 @@ export function bruteForcePlan(
 	let count = 0;
 	for (const o of objs) {
 		flat.push(count);
-		count += o.kind === 'character' ? o.copies : o.a + o.b + (o.b > 0 ? 1 : 0);
+		count += o.kind === 'weapon' ? o.a + o.b + (o.b > 0 ? 1 : 0) : o.copies;
 	}
 	const reached = new Float64Array(count);
 	const p = Array.from({ length: count }, () => new Float64Array(maxN + 1));
@@ -68,6 +71,7 @@ export function bruteForcePlan(
 			t.fp = d.fp;
 			t.chart = d.chart;
 		}
+		if (o.kind === 'chronicled') t.fp = o.fp;
 		return t;
 	};
 
@@ -84,6 +88,7 @@ export function bruteForcePlan(
 				c,
 				wp: plan.start.weapon.pity,
 				wg: +plan.start.weapon.guaranteed,
+				rp: plan.start.chronicled.pity,
 				k: 0,
 				a: 0,
 				b: 0,
@@ -99,7 +104,7 @@ export function bruteForcePlan(
 	const reachedIn = (s: S, m: number): boolean => {
 		const o = objs[s.i];
 		const local = m - flat[s.i];
-		if (o.kind === 'character') return local < s.k;
+		if (o.kind !== 'weapon') return local < s.k;
 		if (local < o.a) return local < o.a - s.a;
 		if (local < o.a + o.b) return local - o.a < o.b - s.b;
 		return false;
@@ -143,6 +148,18 @@ export function bruteForcePlan(
 					if (rc[s.c] > 0) featured(hit * 0.5 * rc[s.c], 1);
 					if (rc[s.c] < 1) add({ ...s, cp: 0, cg: 1, c: s.c + 1 }, hit * 0.5 * (1 - rc[s.c]));
 				}
+				continue;
+			}
+			if (o.kind === 'chronicled') {
+				const r = rate('chronicled', s.rp + 1);
+				if (r < 1) add({ ...s, rp: s.rp + 1 }, m * (1 - r));
+				const hit = m * r;
+				// The Designated Item: certain with the Fate Point, ½ without; anything else gives one.
+				const got = s.fp === 1 ? hit : hit * 0.5;
+				reached[flat[s.i] + s.k] += got;
+				const t: S = { ...s, rp: 0, fp: 0, k: s.k + 1 };
+				add(t.k === o.copies ? enter(t, s.i + 1) : t, got);
+				if (s.fp === 0) add({ ...s, rp: 0, fp: 1 }, hit * 0.5);
 				continue;
 			}
 			// Weapon objective: the decision min-E took after the previous 5★ (or before the first).

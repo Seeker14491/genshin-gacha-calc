@@ -19,9 +19,14 @@
 		RADIANCE,
 		STARGLITTER
 	} from '#lib/engine/model/params.js';
+	import { chronicledOutcomes } from '#lib/engine/model/chronicled.js';
 	import { explainMinE, weaponOutcomes } from '#lib/engine/model/weapon.js';
 
-	const pity = { character: pityFacts('character'), weapon: pityFacts('weapon') };
+	const pity = {
+		character: pityFacts('character'),
+		weapon: pityFacts('weapon'),
+		chronicled: pityFacts('chronicled')
+	};
 	const radiance = radianceFacts();
 	const RESULT = { featured: 'featured', lost: 'lost', radiance: 'Radiance' };
 	const four = { character: fourStarFacts('character'), weapon: fourStarFacts('weapon') };
@@ -38,6 +43,12 @@
 		const p = (item: string) => out.find((o) => o.item === item)?.p ?? 0;
 		return { label, cells: [p('A'), p('B'), p('S')] };
 	});
+	/** Designated Item and any other 5★ of its type, from the Chronicled chain. */
+	const chronicledRows = ([1, 0] as const).map((fp) => {
+		const out = chronicledOutcomes(fp);
+		const p = (designated: boolean) => out.find((o) => o.designated === designated)?.p ?? 0;
+		return { label: fp ? '1 Fate Point' : '0 Fate Points', cells: [p(true), p(false)] };
+	});
 	const worstGap = Math.max(...STARGLITTER_VALIDATION.rows.map((r) => r.maxGap));
 
 	const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)}%`;
@@ -47,6 +58,8 @@
 		{ id: 'character', label: 'Character Event' },
 		{ id: 'weapon', label: 'Weapon Event' }
 	] as const;
+	/** The 5★ table also covers the Chronicled Wish, which has no 4★ model. */
+	const PITY_BANNERS = [...BANNERS, { id: 'chronicled', label: 'Chronicled Wish' }] as const;
 
 	const sections = [
 		['overview', 'What it computes'],
@@ -54,6 +67,7 @@
 		['character', 'Character Event banner'],
 		['radiance', 'Capturing Radiance'],
 		['weapon', 'Weapon Event banner'],
+		['chronicled', 'Chronicled Wish'],
 		['plan', 'Plans with several objectives'],
 		['exact', 'How the numbers are computed'],
 		['starglitter', 'Starglitter mode'],
@@ -66,7 +80,7 @@
 	<title>How the odds are computed · Genshin Gacha Calc</title>
 	<meta
 		name="description"
-		content="The model behind Genshin Gacha Calc: pity, the 50/50, Capturing Radiance, Epitomized Path, Starglitter and how exact odds are computed."
+		content="The model behind Genshin Gacha Calc: pity, the 50/50, Capturing Radiance, Epitomized Path, Chronicled Path, Starglitter and how exact odds are computed."
 	/>
 </svelte:head>
 
@@ -139,7 +153,7 @@
 						</tr>
 					</thead>
 					<tbody>
-						{#each BANNERS as b (b.id)}
+						{#each PITY_BANNERS as b (b.id)}
 							{@const f = pity[b.id]}
 							<tr>
 								<th scope="row">{b.label}</th>
@@ -163,7 +177,9 @@
 				weapon banner the model's rate reaches 100% on pull {pity.weapon.certainAt}, before the
 				official hard pity of {pity.weapon.official.hard}, so no weapon 5★ takes more than
 				{pity.weapon.certainAt} pulls. About {pct(pity.character.softShare, 0)} of character and
-				{pct(pity.weapon.softShare, 0)} of weapon 5★s come in soft pity.
+				{pct(pity.weapon.softShare, 0)} of weapon 5★s come in soft pity. The Chronicled Wish publishes
+				the character banner's figures, for characters and weapons alike, so the model gives it the same
+				curve; its soft pity has not been measured on its own.
 			</p>
 			<div class="rounded-xl border border-line bg-surface p-4">
 				<PityChart character={pity.character} weapon={pity.weapon} />
@@ -428,6 +444,47 @@
 			</p>
 		</section>
 
+		<section id="chronicled" aria-labelledby="chronicled-title">
+			<h2 id="chronicled-title">Chronicled Wish</h2>
+			<p>
+				The Chronicled Wish brings back older event characters and weapons. You pick one of its 5★s
+				as your Designated Item with the Chronicled Path: pick a character and every 5★ there is a
+				character, pick a weapon and every 5★ is a weapon. The Lightrace Wish, new in version 6.7,
+				has the same rules and shares the same pity.
+			</p>
+			<ScrollTable label="Chronicled Wish outcomes">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Before the 5★</th>
+							<th scope="col">Designated Item</th>
+							<th scope="col">Another 5★ of its type</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each chronicledRows as r (r.label)}
+							<tr>
+								<th scope="row">{r.label}</th>
+								{#each r.cells as p, i (i)}<td>{+(p * 100).toFixed(1)}%</td>{/each}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</ScrollTable>
+			<p>
+				Any other 5★ gives a Fate Point, and 1 is the most there can be. Getting the Designated
+				Item, or picking another one, resets it to 0. So each copy takes one or two 5★s: at most
+				{2 * pity.chronicled.certainAt} pulls from pity 0, or {pity.chronicled.certainAt} with the Fate
+				Point. There is no Capturing Radiance and no other guarantee. Pity carries over to the next Chronicled
+				or Lightrace Wish; Fate Points end with the wish.
+			</p>
+			<p>
+				Each Chronicled card is one Designated Item, and which other 5★ a miss gives doesn't change
+				its odds. Starglitter mode doesn't cover the Chronicled Wish yet: its 4★ mix hasn't been
+				measured, and which 5★s a miss can give changes from wish to wish.
+			</p>
+		</section>
+
 		<section id="plan" aria-labelledby="plan-title">
 			<h2 id="plan-title">Plans with several objectives</h2>
 			<p>
@@ -443,23 +500,28 @@
 							<th scope="col">Carried over</th>
 							<th scope="col">Character Event</th>
 							<th scope="col">Weapon Event</th>
+							<th scope="col">Chronicled Wish</th>
 						</tr>
 					</thead>
 					<tbody>
-						<tr><th scope="row">Pity</th><td>yes</td><td>yes</td></tr>
-						<tr><th scope="row">Guarantee</th><td>yes</td><td>yes</td></tr>
-						<tr><th scope="row">Radiance counter</th><td>yes</td><td>—</td></tr>
+						<tr
+							><th scope="row">Pity</th><td>yes</td><td>yes</td><td>yes, shared with Lightrace</td
+							></tr
+						>
+						<tr><th scope="row">Guarantee</th><td>yes</td><td>yes</td><td>—</td></tr>
+						<tr><th scope="row">Radiance counter</th><td>yes</td><td>—</td><td>—</td></tr>
 						<tr
 							><th scope="row">Fate Points</th><td>—</td><td
 								>no: each weapon card is its own banner</td
-							></tr
+							><td>no: getting the item resets them</td></tr
 						>
 					</tbody>
 				</table>
 			</ScrollTable>
 			<p>
 				Your starting state applies to the first objective on each banner. The Fate Points and chart
-				you set belong to the first weapon card, the banner that is running now.
+				you set belong to the first weapon card, the banner that is running now, and likewise the
+				Fate Points toward the first Chronicled card's item.
 			</p>
 		</section>
 
@@ -674,7 +736,8 @@
 				</li>
 				<li>
 					Hand-derived thresholds: a C0 from pity 0 without a guarantee is certain by 180 pulls at
-					counter 1 and by 90 at counter 3; an R1 without a Fate Point is certain by 154 pulls.
+					counter 1 and by 90 at counter 3; an R1 without a Fate Point is certain by 154 pulls; a
+					Chronicled Wish copy is certain by 180, or 90 with a Fate Point.
 				</li>
 				<li>
 					A Monte Carlo simulation of the real mechanics agrees within 5 standard errors with
@@ -689,7 +752,11 @@
 
 		<section id="limits" aria-labelledby="limits-title">
 			<h2 id="limits-title">Limits and sources</h2>
-			<p>Not modeled: 4★ targets, Chronicled Wish, the standard banner, and future rule changes.</p>
+			<p>
+				Not modeled: 4★ targets; a miss on the Chronicled Wish that gives another item you want
+				(each Chronicled card counts only its own item); the Chronicled Wish in Starglitter mode;
+				the standard banner; and future rule changes.
+			</p>
 			<p>Sources:</p>
 			<ul>
 				<li>
@@ -701,6 +768,11 @@
 						class="link"
 						href="https://genshin-impact.fandom.com/wiki/Wish"
 						rel="external noopener">Wish</a
+					>,
+					<a
+						class="link"
+						href="https://genshin-impact.fandom.com/wiki/Chronicled_Wish"
+						rel="external noopener">Chronicled Wish</a
 					>
 					and
 					<a

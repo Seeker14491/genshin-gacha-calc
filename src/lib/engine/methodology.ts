@@ -4,16 +4,24 @@
 import type { Dist } from './dist/pmf';
 import { counterPrior, longRunFeaturedRate, radianceRates } from './model/character';
 import { counterOdds, type CounterOdds, type FiveStarResult } from './model/history';
-import { DEFAULT_COUNTER2_WIN, FOUR_STAR, PITY, RADIANCE, type Banner } from './model/params';
+import {
+	DEFAULT_COUNTER2_WIN,
+	FOUR_STAR,
+	PITY,
+	RADIANCE,
+	type Banner,
+	type PityBanner
+} from './model/params';
 import { intervalMax, intervalPmf, meanInterval, rate } from './model/pity';
 import { fiveStarPullLoss, fourStarRates, fourStarRefundShare } from './model/starglitter';
 
 /** In-game "Details" figures: base 5★ rate, consolidated rate (with pity) and hard pity. */
 export const OFFICIAL: Readonly<
-	Record<Banner, { base: number; consolidated: number; hard: number }>
+	Record<PityBanner, { base: number; consolidated: number; hard: number }>
 > = {
 	character: { base: 0.006, consolidated: 0.016, hard: 90 },
-	weapon: { base: 0.007, consolidated: 0.0185, hard: 80 }
+	weapon: { base: 0.007, consolidated: 0.0185, hard: 80 },
+	chronicled: { base: 0.006, consolidated: 0.016, hard: 90 }
 };
 
 /**
@@ -34,7 +42,7 @@ export interface PityFacts {
 	step: number;
 	/** First pull whose rate is 100% in the model. */
 	certainAt: number;
-	official: (typeof OFFICIAL)[Banner];
+	official: (typeof OFFICIAL)[PityBanner];
 	meanPulls: number;
 	consolidated: number;
 	/** Share of 5★s that land in soft pity (pull `softStart` or later). */
@@ -45,7 +53,7 @@ export interface PityFacts {
 	interval: Dist;
 }
 
-export function pityFacts(banner: Banner): PityFacts {
+export function pityFacts(banner: PityBanner): PityFacts {
 	const c = PITY[banner];
 	const certainAt = intervalMax(banner);
 	const interval = intervalPmf(banner);

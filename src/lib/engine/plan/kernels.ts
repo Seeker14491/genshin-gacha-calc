@@ -8,6 +8,7 @@
 // 5★.
 import type { Dist } from '../dist/pmf';
 import { radianceRates, runCharacterChain, type Counter } from '../model/character';
+import { runChronicledChain, type ChronicledChainResult } from '../model/chronicled';
 import { firstIntervalPmf, intervalMax, intervalPmf } from '../model/pity';
 import {
 	runWeaponChain,
@@ -15,16 +16,23 @@ import {
 	type WeaponChainResult,
 	type WeaponState
 } from '../model/weapon';
-import type { NormObjective, NormWeaponObjective, NormalizedPlan } from './normalize';
+import type {
+	NormChronicledObjective,
+	NormObjective,
+	NormWeaponObjective,
+	NormalizedPlan
+} from './normalize';
 
 /** State carried from one objective to the next. */
 export interface Carry {
 	char: { pity: number; guaranteed: boolean; counter: Counter };
 	weapon: { pity: number; guaranteed: boolean };
+	/** The Chronicled Wish's pity; its Fate Point is always gone when an objective ends. */
+	chron: { pity: number };
 }
 
 export function carryKey(c: Carry): string {
-	return `c${c.char.pity}.${+c.char.guaranteed}.${c.char.counter}|w${c.weapon.pity}.${+c.weapon.guaranteed}`;
+	return `c${c.char.pity}.${+c.char.guaranteed}.${c.char.counter}|w${c.weapon.pity}.${+c.weapon.guaranteed}|r${c.chron.pity}`;
 }
 
 /** Range of 5★ counts (1-based) with positive probability. */
@@ -64,6 +72,7 @@ export interface ModelSettings {
 
 export function objectiveSpecKey(o: NormObjective): string {
 	if (o.kind === 'character') return `char:${o.copies}`;
+	if (o.kind === 'chronicled') return `chron:${o.copies}:${o.fp}`;
 	return `weapon:${o.a},${o.b}:${o.start.fp}${o.start.chart}`;
 }
 
@@ -78,19 +87,30 @@ export function objectiveKernel(
 	const key =
 		o.kind === 'character'
 			? `${objectiveSpecKey(o)}|${carryKey(carry)}|${model.counter2Win}`
-			: `${objectiveSpecKey(o)}|w${carry.weapon.pity}.${+carry.weapon.guaranteed}`;
+			: o.kind === 'weapon'
+				? `${objectiveSpecKey(o)}|w${carry.weapon.pity}.${+carry.weapon.guaranteed}`
+				: `${objectiveSpecKey(o)}|r${carry.chron.pity}`;
 	let k = kernelCache.get(key);
 	if (!k) {
-		k = o.kind === 'character' ? characterKernel(o.copies, carry, model) : weaponKernel(o, carry);
+		k =
+			o.kind === 'character'
+				? characterKernel(o.copies, carry, model)
+				: o.kind === 'weapon'
+					? weaponKernel(o, carry)
+					: chronicledKernel(o, carry);
 		if (kernelCache.size >= KERNEL_CACHE_MAX) kernelCache.delete(kernelCache.keys().next().value!);
 		kernelCache.set(key, k);
 	}
-	if (o.kind === 'weapon') {
-		// Weapon kernels ignore the character part of the carry; pass it through to the end state.
+	if (o.kind !== 'character') {
+		// Weapon and Chronicled kernels read only their own banner's part of the carry; pass the rest
+		// through to the end state.
 		return {
 			...k,
 			ends: k.ends.map((e) => {
-				const next: Carry = { char: carry.char, weapon: e.carry.weapon };
+				const next: Carry =
+					o.kind === 'weapon'
+						? { ...carry, weapon: e.carry.weapon }
+						: { ...carry, chron: e.carry.chron };
 				return { ...e, carry: next, key: carryKey(next) };
 			})
 		};
@@ -115,8 +135,8 @@ function characterKernel(copies: number, carry: Carry, model: ModelSettings): Ob
 		milestoneN: chain.milestoneN,
 		ends: chain.ends.map((e) => {
 			const next: Carry = {
-				char: { pity: 0, guaranteed: false, counter: e.counter },
-				weapon: carry.weapon
+				...carry,
+				char: { pity: 0, guaranteed: false, counter: e.counter }
 			};
 			return { carry: next, key: carryKey(next), byN: e.byN, n: { min: e.min, max: e.max } };
 		})
@@ -145,7 +165,7 @@ function weaponChain(s0: WeaponState): WeaponChainResult {
 function weaponKernel(o: NormWeaponObjective, carry: Carry): ObjectiveKernel {
 	const chain = weaponChain(weaponStartState(o, carry.weapon.guaranteed));
 	const first = firstIntervalPmf('weapon', carry.weapon.pity);
-	const next: Carry = { char: carry.char, weapon: { pity: 0, guaranteed: false } };
+	const next: Carry = { ...carry, weapon: { pity: 0, guaranteed: false } };
 	return {
 		first,
 		interval: intervalPmf('weapon'),
@@ -158,15 +178,36 @@ function weaponKernel(o: NormWeaponObjective, carry: Carry): ObjectiveKernel {
 	};
 }
 
+const chronicledCache = new Map<string, ChronicledChainResult>();
+
+function chronicledKernel(o: NormChronicledObjective, carry: Carry): ObjectiveKernel {
+	const chainKey = `${o.copies}:${o.fp}`;
+	let chain = chronicledCache.get(chainKey);
+	if (!chain) chronicledCache.set(chainKey, (chain = runChronicledChain(o.copies, o.fp)));
+	const first = firstIntervalPmf('chronicled', carry.chron.pity);
+	const next: Carry = { ...carry, chron: { pity: 0 } };
+	return {
+		first,
+		interval: intervalPmf('chronicled'),
+		firstMax: first.p.length,
+		intervalMax: intervalMax('chronicled'),
+		nMax: chain.nMax,
+		milestone: chain.milestone,
+		milestoneN: chain.milestoneN,
+		ends: [{ carry: next, key: carryKey(next), byN: chain.end, n: chain.endN }]
+	};
+}
+
 /**
  * The plan's starting carried states with their probabilities. Counter odds (Unknown, or from the
  * latest 5★s) expand into one state per counter with positive odds.
  */
 export function initialCarries(plan: NormalizedPlan): { carry: Carry; weight: number }[] {
-	const { character: ch, weapon } = plan.start;
+	const { character: ch, weapon, chronicled } = plan.start;
 	const make = (counter: Counter): Carry => ({
 		char: { pity: ch.pity, guaranteed: ch.guaranteed, counter },
-		weapon: { pity: weapon.pity, guaranteed: weapon.guaranteed }
+		weapon: { pity: weapon.pity, guaranteed: weapon.guaranteed },
+		chron: { pity: chronicled.pity }
 	});
 	if (typeof ch.counter === 'number') return [{ carry: make(ch.counter), weight: 1 }];
 	return ch.counter

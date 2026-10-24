@@ -6,6 +6,7 @@ import {
 	defaultPlan,
 	milestoneChips,
 	newCharacter,
+	newChronicled,
 	newWeapon,
 	sameBannerHints,
 	sanitizePlan,
@@ -39,6 +40,27 @@ describe('plan state → engine input', () => {
 		expect(objs[0]).not.toHaveProperty('banner');
 		expect(objs[1]).toMatchObject({ banner: { fatePoints: 1, charted: 'secondary' } });
 		expect(objs[2]).not.toHaveProperty('banner');
+		expect(validatePlan(toPlanInput(p))).toEqual([]);
+	});
+
+	it('sends the live wish only on the first Chronicled card, and its pity only with one', () => {
+		const p = defaultPlan();
+		p.start.chronicled.pity = null;
+		expect(toPlanInput(p).start).not.toHaveProperty('chronicled');
+		expect(validatePlan(toPlanInput(p))).toEqual([]);
+		p.objectives.push(
+			{ ...newChronicled(), banner: { fatePoints: 1 } },
+			{ ...newChronicled(), path: 'weapon', current: 0, target: 1, banner: { fatePoints: 1 } }
+		);
+		const input = toPlanInput(p);
+		expect(input.objectives[1]).toMatchObject({ kind: 'chronicled', banner: { fatePoints: 1 } });
+		expect(input.objectives[2]).toMatchObject({ kind: 'chronicled', path: 'weapon' });
+		expect(input.objectives[2]).not.toHaveProperty('banner');
+		expect(validatePlan(input).map((i) => `${i.path}:${i.code}`)).toEqual([
+			'start.chronicled.pity:pity-range'
+		]);
+		p.start.chronicled.pity = 40;
+		expect(toPlanInput(p).start.chronicled).toEqual({ pity: 40 });
 		expect(validatePlan(toPlanInput(p))).toEqual([]);
 	});
 
@@ -141,6 +163,17 @@ describe('cards', () => {
 		]);
 	});
 
+	it('lists a Chronicled card’s milestones by its path', () => {
+		expect(milestoneChips({ ...newChronicled(), target: 1 }).map((c) => c.label)).toEqual([
+			'C0',
+			'C1'
+		]);
+		const weapon = { ...newChronicled(), path: 'weapon' as const, current: 0, target: 2 };
+		expect(milestoneChips(weapon).map((c) => c.label)).toEqual(['R1', 'R2']);
+		expect(milestoneChips({ ...weapon, current: -1 })).toEqual([]);
+		expect(milestoneChips({ ...weapon, target: 6 })).toEqual([]);
+	});
+
 	it('lists no milestones for values outside the game (shared or saved plans keep them)', () => {
 		const huge = sanitizePlan({
 			...defaultPlan(),
@@ -167,6 +200,8 @@ describe('cards', () => {
 describe('sanitizing saved and shared JSON', () => {
 	it('round-trips a valid plan', () => {
 		const p = withWeapons({ secondary: { name: 'B', current: 0, target: 1 } });
+		p.objectives.push({ ...newChronicled(), name: 'Albedo', target: 2, banner: { fatePoints: 1 } });
+		p.start.chronicled.pity = 61;
 		p.history = { results: ['featured', 'lost', 'featured'], sinceV5: true, lostBeforeV5: true };
 		p.settings = { counter2Win: 0.7, precision: 'full' };
 		expect(sanitizePlan(JSON.parse(JSON.stringify(p)))).toEqual(p);
@@ -186,6 +221,7 @@ describe('sanitizing saved and shared JSON', () => {
 		});
 		expect(s.start.character).toEqual({ pity: 120, guaranteed: false, counter: 'unknown' });
 		expect(s.start.weapon).toEqual({ pity: 0, guaranteed: false });
+		expect(s.start.chronicled).toEqual({ pity: 0 });
 		expect(s.objectives.map((o) => o.kind)).toEqual(['character', 'weapon']);
 		expect(s.objectives[0]).toMatchObject({ id: 'a', name: '', current: 2, target: 1 });
 		expect(s.objectives[1].id).not.toBe('a'); // duplicate ids are replaced
@@ -194,6 +230,23 @@ describe('sanitizing saved and shared JSON', () => {
 		expect(s.budget.currency.amounts.fates).toBe(0);
 		expect(s.settings.precision).toBe(2);
 		expect(s.history).toEqual({ results: ['featured'], sinceV5: true, lostBeforeV5: null });
+	});
+
+	it('reads a Chronicled card field by field, with levels that fit its path', () => {
+		const card = (x: object) =>
+			sanitizePlan({ objectives: [{ kind: 'chronicled', ...x }] }).objectives[0];
+		expect(card({ path: 'weapon', banner: { fatePoints: 3 } })).toMatchObject({
+			path: 'weapon',
+			current: 0,
+			target: 1,
+			banner: { fatePoints: 0 }
+		});
+		expect(card({ path: 'polearm', current: 2, target: 4 })).toMatchObject({
+			path: 'character',
+			current: 2,
+			target: 4
+		});
+		expect(card({})).toMatchObject({ banner: { fatePoints: 0 } });
 	});
 
 	it('garbage gives the default plan; an explicit empty list stays empty', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeShare, encodeShare, samePlan, shareFromHash, shareUrl } from './share';
-import { defaultPlan, newWeapon, type UiPlan } from './schema';
+import { defaultPlan, newChronicled, newWeapon, type UiPlan } from './schema';
 
 function plan(): UiPlan {
 	const p = defaultPlan();
@@ -10,7 +10,16 @@ function plan(): UiPlan {
 		secondary: { name: 'Uraku Misugiri', current: 0, target: 1 },
 		banner: { fatePoints: 1, charted: 'primary' }
 	});
+	p.objectives.push({
+		...newChronicled(),
+		path: 'weapon',
+		name: 'Absolution',
+		current: 0,
+		target: 2,
+		banner: { fatePoints: 1 }
+	});
 	p.start.character = { pity: 33, guaranteed: true, counter: 2 };
+	p.start.chronicled = { pity: 12 };
 	return p;
 }
 

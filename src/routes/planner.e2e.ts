@@ -82,6 +82,45 @@ test('invalid inputs are flagged and block the results', async ({ page }) => {
 	await expect(counter.getByRole('radio', { name: '0' })).toBeDisabled();
 });
 
+test('a Chronicled objective pulls on its own pity, with Fate Points on the live wish', async ({
+	page
+}) => {
+	await open(page);
+	await page.getByRole('button', { name: /^Remove / }).click();
+	const pity = page.getByRole('spinbutton', { name: 'Pity' });
+	await expect(pity).toHaveCount(2);
+	await page.getByRole('button', { name: '+ Chronicled' }).click();
+	await expect(pity).toHaveCount(3);
+	await page.getByRole('textbox', { name: 'Character', exact: true }).fill('Albedo');
+	await pulls(page).fill('180');
+	await expect(row(page, 'Albedo C0')).toContainText('Guaranteed');
+	await pulls(page).fill('179');
+	await expect(row(page, 'Albedo C0')).not.toContainText('Guaranteed');
+
+	// A Fate Point toward it makes the next 5★ the item; its own pity shortens the wait.
+	await page.getByRole('group', { name: 'Fate Points toward this item' }).getByText('1').click();
+	await pulls(page).fill('90');
+	await expect(row(page, 'Albedo C0')).toContainText('Guaranteed');
+	await pity.last().fill('80');
+	await pulls(page).fill('10');
+	await expect(row(page, 'Albedo C0')).toContainText('Guaranteed');
+
+	// A weapon path counts refinements.
+	await page
+		.getByRole('group', { name: 'Designated Item' })
+		.getByText('Weapon', { exact: true })
+		.click();
+	await page.getByRole('textbox', { name: 'Weapon', exact: true }).fill('Absolution');
+	await expect(row(page, 'Absolution R1')).toContainText('Guaranteed');
+
+	await page
+		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
+		.check({ force: true });
+	await expect(results(page).getByRole('alert')).toContainText(
+		"Starglitter mode doesn't cover Chronicled Wish objectives yet."
+	);
+});
+
 test('the plan autosaves and survives a reload', async ({ page }) => {
 	await open(page);
 	await page.getByRole('textbox', { name: 'Character', exact: true }).fill('Furina');

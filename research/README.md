@@ -18,6 +18,7 @@ for them.
 | `weapon_policy_worstcase.py` | Min-E vs "never abandon a Fate Point": expected 5★, worst case vs minimax, gap to `Vp`. Output in `results/weapon_policy_worstcase.txt`. | several min |
 | `weapon_policy_lex.py` | Adds a "minimax first, then min-E" policy and tests starts holding a Fate Point. Output in `results/weapon_policy_lex.txt`. | ~10 min |
 | `fate_point_tradeoff.py` | First move only (switch now vs never): where each wins and by how much. Superseded by `fate_point_switch_timing.py`. Output in `results/fate_point_tradeoff.txt`. | ~10 min |
+| `chronicled_two_target.py` | Two targets from one Chronicled Wish (PLAN.md §1.7, later): min-E over (copies of A and B, Fate Point, Designated Item) with the even split over the pool's other items. E[5★s] for A×1 + B×1 is 2.25 / 2.625 / 2.8125 at pools of 2 / 3 / 5 (two separate cards: 3), and giving up a Fate Point is min-E-optimal in some states at every pool size. Output in `results/chronicled_two_target.txt`. | instant |
 | `weapon_first_decision.py` | First decision budget-aware, then min-E, measured against `Vp`. Superseded: its "≤ 2.5e-3" bound used the weaker 5★-event reference. Output in `results/weapon_first_decision.txt`. | ~15 min |
 
 Run from this folder, e.g. `python3 fate_point_switch_timing.py`.

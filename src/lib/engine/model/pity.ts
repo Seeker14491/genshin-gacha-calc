@@ -1,9 +1,9 @@
 // 5★ pity: per-pull rates and the interval distributions between 5★s (PLAN.md §1.1).
 import type { Dist } from '../dist/pmf';
-import { PITY, type Banner } from './params';
+import { PITY, type PityBanner } from './params';
 
 /** 5★ rate on the k-th pull since the last 5★ (k ≥ 1). */
-export function rate(banner: Banner, k: number): number {
+export function rate(banner: PityBanner, k: number): number {
 	const c = PITY[banner];
 	if (k >= c.hard) return 1;
 	return Math.min(1, c.base + c.step * Math.max(0, k - c.softStart + 1));
@@ -17,7 +17,7 @@ const firstCache = new Map<string, Dist>();
  * relative precision. The support is 1 … (last pull with rate < 1) − pity, and exactly 1 once the
  * next pull is certain (weapon pity ≥ 76).
  */
-export function firstIntervalPmf(banner: Banner, pity: number): Dist {
+export function firstIntervalPmf(banner: PityBanner, pity: number): Dist {
 	const key = `${banner}:${pity}`;
 	let d = firstCache.get(key);
 	if (!d) {
@@ -36,22 +36,22 @@ export function firstIntervalPmf(banner: Banner, pity: number): Dist {
 }
 
 /** Pulls between consecutive 5★s, f_b(x). */
-export function intervalPmf(banner: Banner): Dist {
+export function intervalPmf(banner: PityBanner): Dist {
 	return firstIntervalPmf(banner, 0);
 }
 
 /** Longest possible first interval from `pity`: the largest x with f^(pity)(x) > 0. */
-export function firstIntervalMax(banner: Banner, pity: number): number {
+export function firstIntervalMax(banner: PityBanner, pity: number): number {
 	return firstIntervalPmf(banner, pity).p.length;
 }
 
-/** Longest possible interval between 5★s: 90 (character), 77 (weapon). */
-export function intervalMax(banner: Banner): number {
+/** Longest possible interval between 5★s: 90 (character, Chronicled), 77 (weapon). */
+export function intervalMax(banner: PityBanner): number {
 	return firstIntervalMax(banner, 0);
 }
 
 /** Mean pulls per 5★; its reciprocal is the consolidated rate. */
-export function meanInterval(banner: Banner): number {
+export function meanInterval(banner: PityBanner): number {
 	const f = intervalPmf(banner);
 	let m = 0;
 	for (let i = 0; i < f.p.length; i++) m += (f.start + i) * f.p[i];

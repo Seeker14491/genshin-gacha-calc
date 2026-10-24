@@ -67,10 +67,36 @@ export interface WeaponObjective {
 	banner?: { fatePoints: 0 | 1; charted: WeaponSlot };
 }
 
-export type Objective = CharacterObjective | WeaponObjective;
+export interface ChronicledStart {
+	/** Pulls since the last 5★ on the Chronicled Wish, which the Lightrace Wish shares, 0–89. */
+	pity: number;
+}
+
+/** The Designated Item's type: a character path gives only 5★ characters, a weapon path weapons. */
+export type ChronicledPath = 'character' | 'weapon';
+
+/** One Designated Item on a Chronicled Wish or a Lightrace Wish (PLAN.md §1.7). */
+export interface ChronicledObjective {
+	kind: 'chronicled';
+	id: string;
+	path: ChronicledPath;
+	name: string;
+	/** Character path: −1 = not owned, 0–6 = C0–C6. Weapon path: 0 = not owned, 1–5 = R1–R5. */
+	current: number;
+	/** C0–C6 or R1–R5, above `current`. */
+	target: number;
+	/**
+	 * Only on the first Chronicled objective, the live wish: Fate Points toward this item. One toward
+	 * another item is lost when this one is designated.
+	 */
+	banner?: { fatePoints: 0 | 1 };
+}
+
+export type Objective = CharacterObjective | WeaponObjective | ChronicledObjective;
 
 export interface PlanInput {
-	start: { character: CharacterStart; weapon: WeaponStart };
+	/** `chronicled` defaults to pity 0. */
+	start: { character: CharacterStart; weapon: WeaponStart; chronicled?: ChronicledStart };
 	/** In plan order; one shared budget, each objective starts on the pull after the previous ends. */
 	objectives: Objective[];
 	model?: {

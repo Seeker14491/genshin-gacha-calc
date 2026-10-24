@@ -1,11 +1,11 @@
 # Genshin Gacha Calc — Implementation Plan
 
-_Status: phases 0–3 implemented (engine, inputs and state), phase 4 next · 2026-10-21 · Stack: SvelteKit + Svelte 5 (runes) + Tailwind CSS v4 + TypeScript, static build_
+_Status: phases 0–7 implemented (phase 7: Chronicled Wish, one target per card) · 2026-10-24 · Stack: SvelteKit + Svelte 5 (runes) + Tailwind CSS v4 + TypeScript, static build_
 
 A web app that, from a player's banner state and an **ordered list of wish objectives**, shows the
 probability of reaching **every milestone** (each character copy / weapon copy) as a function of the
-number of pulls, for the Character Event and Weapon Event banners. v1 covers 5★ items only. The
-architecture leaves room for 4★ objectives later.
+number of pulls, for the Character Event and Weapon Event banners and the Chronicled Wish (§1.7).
+v1 covers 5★ items only. The architecture leaves room for 4★ objectives later.
 
 ---
 
@@ -236,17 +236,18 @@ any featured 5★ clears it. **Changing the chart resets fp to 0 and leaves g al
 
 ### 1.4 What carries over between objectives and banners
 
-| Carried | Character Event | Weapon Event |
-|---|---|---|
-| Pity | yes (both character event wishes share it) | yes |
-| Guarantee | yes | yes |
-| Radiance counter | yes | — |
-| Fate Points | — | **no, reset when the banner ends** |
+| Carried | Character Event | Weapon Event | Chronicled Wish (§1.7) |
+|---|---|---|---|
+| Pity | yes (both character event wishes share it) | yes | yes (the Lightrace Wish shares it) |
+| Guarantee | yes | yes | — (the Fate Point is the guarantee) |
+| Radiance counter | yes | — | — |
+| Fate Points | — | **no, reset when the banner ends** | **no, reset by getting the item** |
 
 When a 5★ objective completes, its final pull was a 5★, so pity is 0 and g = 0. A character
 objective can therefore end with only **c** varying (4 values). A weapon objective always ends in one
 fixed state: pity 0, g = 0, fp = 0, because no sensible policy charts a weapon that is already
-complete. With Starglitter off this keeps the carried state tiny (§2.5).
+complete. A Chronicled objective ends on its Designated Item, which resets the Fate Point: pity 0,
+fp = 0. With Starglitter off this keeps the carried state tiny (§2.5).
 
 With Starglitter on, some extra state also carries over:
 - ownership of standard 5★ characters
@@ -261,6 +262,8 @@ The player's starting state applies to the **first** objective on each banner:
 - Weapon: pity, guarantee.
 - Fate Points and chart are set on the **first weapon objective's card** ("This is the current
   banner: Fate Points 0/1, charted to A/B"), because they belong to that specific banner.
+- Chronicled: pity. Fate Points toward the item are set on the **first Chronicled card** ("This is
+  the current wish"); every later one starts at 0, whether on the same wish or a new one.
 
 ### 1.5 Starglitter (Masterless Starglitter, Fandom table)
 
@@ -381,6 +384,67 @@ the slider (3.7% / 4.9% at t = 0, 10.8% / 7.6% at t = 1).
 - With Starglitter feedback on, the starting Starglitter remainder (`SG mod 5`) is added to the
   refund pool, so 3 leftover Starglitter plus 2 earned make a pull.
 
+### 1.7 Chronicled Wish and Lightrace Wish (phase 7, 2026-10-24)
+
+Rules (Fandom "Chronicled Wish" and "Lightrace Wish", HoYoverse Luna VIII wish notice):
+- Pulls cost Intertwined Fates. Before pulling, the player picks a **Designated Item** among the
+  wish's 5★s (the Chronicled Path). A character makes every 5★ on the wish a character; a weapon
+  makes every 5★ a weapon.
+- Each 5★ is the Designated Item with **50%**. Any other 5★ gives a Fate Point; at the cap of 1 the
+  next 5★ is the Designated Item. Getting it, or changing the designation, resets the Fate Point to
+  0, and so does the end of the wish. There is no Capturing Radiance and no separate guarantee.
+- 5★ rates: 0.6% base, 1.6% consolidated, a 5★ within 90 pulls, for characters and weapons alike.
+  These are the Character Event's figures, so `PITY.chronicled` copies its curve (soft pity from 74,
+  +6%). Its soft pity has not been measured on its own. A weapon path's R1 is therefore guaranteed at
+  180 pulls, not the Weapon Event's 154.
+- Pity has its own counter and carries over to the next Chronicled Wish. Since 6.7 the **Lightrace
+  Wish** (same rules) shares it. Neither touches the Event banners' pity.
+- Which other 5★ a non-designated pull gives is not published. The model takes it as **uniform over
+  the other k − 1 items** of the type (decided 2026-10-24). One target's odds don't depend on it; a
+  two-target card and Starglitter mode do.
+
+Model (`model/chronicled.ts`): the state is (copies obtained, fp). Copy j comes at 5★ j + B, with
+B ~ Binomial(j, ½), or Binomial(j − 1, ½) when the objective starts with the Fate Point. Every
+weight is a dyadic rational, exact in floating point. The objective always ends with pity 0 and
+fp = 0, so the carried state gains only the Chronicled pity (§2.5).
+
+Inputs: the pity, 0–89 (`PlanInput.start.chronicled`, optional, default 0; the UI sends it only when
+the plan has a Chronicled card), and Fate Points 0/1 toward the item on the first Chronicled card.
+
+**Scope of phase 7: one target per card.**
+- Two cards from one wish ignore that a miss on the first can be a copy of the second. The odds then
+  run low, never high.
+- Starglitter mode rejects Chronicled objectives (`starglitter-chronicled`, shown under the toggle
+  and in the results).
+- The simulator (`sim/reference.ts`) checks Starglitter mode only, so it takes no Chronicled
+  objectives. The brute-force oracle covers them (§6).
+
+**Later: two targets from one wish** (`research/chronicled_two_target.py`, copies ≤ 7, even split).
+State (a, b, fp, designated); before each 5★: keep, designate the other, or designate the same one
+again (both reset the Fate Point). Without a Fate Point, the other target drops with ½/(k − 1).
+
+| Pool k (5★s of the type) | E[5★s], A×1 + B×1, no Fate Point (two cards: 3) | Fate Point states where min-E gives it up |
+|---|---|---|
+| 2 | 2.2500 | 56 |
+| 3 | 2.6250 | 22 |
+| 5 (recent wishes) | 2.8125 | 8 |
+
+At k = 5 min-E gives up a Fate Point toward a target needing 1 more copy when the other needs 4 or
+more. It saves 0.12 (A×1 + B×4) to 0.41 (A×1 + B×7) 5★s on average: while B is chased, A can drop
+for free on every 5★ without a Fate Point. The gap to the per-pull optimum is not measured yet.
+
+**Later: Starglitter mode.**
+- A weapon-path miss pays 10, exactly. A character-path miss pays by the pool character's ownership.
+- Pools overlap the standard 5★s: Jean, Diluc and Mona on the Mondstadt wish, Qiqi and Mizuki on
+  Heavenlit Prophecy.
+- Treating each pool as separate keeps "Guaranteed" conservative: more characters are new, so the
+  worst-case refunds are lower. It makes "Possible from" inexact, since an overlap can turn a miss
+  into a paying duplicate.
+- The 4★ mix is unmeasured: no featured trio, a short list of 4★ characters (4 on Dewlit
+  Tranquility) and most 4★ weapons. Paimon.moe tracks the Chronicled Wish, but audit its upload
+  validator first (the Mizuki filter, §1.2).
+- It also needs a third 4★ chain in the worst-case walk (§2.7) and in the simulator.
+
 ---
 
 ## 2. Probability engine (`src/lib/engine/`, pure TypeScript, no Svelte imports)
@@ -410,6 +474,9 @@ thousands of pulls.
   secondary B. State (a, b, fp, chart, g) under the min-E policy (§2.4). Milestones are "A
   +k-th copy" and "B +k-th copy", plus "objective complete" when B is present. Within a two-weapon
   objective, milestones can finish in any order.
+- **Chronicled objective** (§1.7): one Designated Item, character (C-levels as above) or weapon
+  (R-levels). State (k, fp). Its intervals come from the Chronicled pity, and its single end state
+  has fp = 0.
 - With Starglitter on, the character chain **branches on ownership** of standard 5★ characters.
   - State: a **copy-count histogram**, i.e. how many of the 8 standard characters are at 0, 1, …, 7,
     or 8+ copies.
@@ -537,8 +604,9 @@ Objectives run in plan order from one shared budget. Pulling on an objective sto
 completes, and the next objective starts on the very next pull. That is the single-pull assumption:
 no 10-pull overshoot. Keep an **offset distribution**
 `O_i(t, κ)`: the probability that objective *i* starts after *t* pulls with carried state κ.
-- **Carried state** is the character state (pity, g, c) and the weapon state (pity, g). After the
-  first objective on a banner only *c* varies, so with Starglitter off |κ| ≤ 4.
+- **Carried state** is the character state (pity, g, c), the weapon state (pity, g) and the
+  Chronicled pity. After the first objective on a banner only *c* varies, so with Starglitter off
+  |κ| ≤ 4. Each kernel reads its own banner's part and passes the rest through.
 - **With Starglitter on,** κ also holds the standard-5★ copy histogram and the funding headroom h
   (§2.6). Both take few values in realistic plans.
 - The benchmark plans in §2.9 include long Starglitter plans, to keep this growth honest.
@@ -769,6 +837,7 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
   - Character Event: pity (number + stepper), guaranteed (toggle), Radiance counter (0–3 / Unknown,
     or the odds from the "Find my counter" helper, shown as e.g. "1 or 2").
   - Weapon Event: pity, guaranteed.
+  - Chronicled Wish (shown only with a Chronicled card): pity, shared with the Lightrace Wish.
 - **Objectives**: an ordered list of cards. Reorder by drag handle, with ↑/↓ buttons for keyboard and
   touch.
   - *Character card*: name (free text), current (Not owned, C0…C6), target (C0…C6, must be above
@@ -783,6 +852,10 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
   - Each weapon card is one banner run, so Fate Points reset between weapon cards. If two consecutive
     weapon cards share weapons, show a hint: "Both from the same banner? Add the second weapon to
     this card."
+  - *Chronicled card*: Designated Item Character | Weapon, then a name and levels as on that card
+    type (switching the path resets the levels). The first Chronicled card has "This is the current
+    wish" with the rule in one line and Fate Points 0/1 toward the item; later ones say they start
+    at 0.
 - **Budget.** Tabs "Total pulls" | "From currency".
   - Currency: Intertwined Fates, Primogems, Genesis Crystals, Starglitter, each with an include
     toggle and a live breakdown.
@@ -860,6 +933,7 @@ genshin-gacha-calc/
 │  │  │  ├─ model/pity.ts       # rate curves → f_b, S_b, first-interval pmfs
 │  │  │  ├─ model/character.ts  # character outcome chain
 │  │  │  ├─ model/weapon.ts     # weapon chain + value-iteration policy solver + policy explainer
+│  │  │  ├─ model/chronicled.ts # Chronicled Wish chain (one Designated Item)
 │  │  │  ├─ model/starglitter.ts # Starglitter values, standard 5★ losses, 4★ refund distributions
 │  │  │  ├─ dist/pmf.ts         # Float64Array ops: convolve (direct), horner, prefix/suffix sums, quantiles
 │  │  │  ├─ dist/prob.ts        # Prob type and helpers
@@ -886,7 +960,7 @@ genshin-gacha-calc/
 │  │  ├─ state/results.ts       # chart views of a PlanResult: series, outcome chain, quantiles, x range, table rows
 │  │  └─ components/
 │  │     ├─ PlanNotices (shared plan, unreadable link, blocked storage), SiteFooter, ScrollTable
-│  │     ├─ inputs/  StartState, ObjectiveList, CharacterCard, WeaponCard, BudgetPanel, BudgetBar, CounterHelper, RadianceSetting, StarglitterControl
+│  │     ├─ inputs/  StartState, ObjectiveList, CharacterCard, WeaponCard, ChronicledCard, BudgetPanel, BudgetBar, CounterHelper, RadianceSetting, StarglitterControl
 │  │     ├─ charts/  MilestoneCurves, PullsNeeded, OutcomeBar, PityChart, palette.ts
 │  │     └─ results/ Results, AtBudget, ResultsTable, ProbText
 │  └─ routes/ layout.css (@import "tailwindcss"; theme tokens), +layout.svelte, +layout.ts (prerender), +page.svelte, +error.svelte, methodology/+page.svelte
@@ -918,13 +992,17 @@ Setup:
      - share links omit the setting when it is the default
 2. **Independent brute-force DP**: a pull-by-pull Markov chain with no decomposition, for small
    plans. It must match the engine to 1e-12 relative on both P and 1 − P, which checks the
-   convolution, Horner and composition code.
+   convolution, Horner and composition code. It runs all three banners, so Chronicled plans mixed
+   with Event objectives check that each pity carries on its own (`plan/chronicled.test.ts`).
 3. **High-precision reference**: for tiny plans, exact rational arithmetic (BigInt fractions) checks
    10⁻¹⁸-scale tails and near-1 values.
 4. **Support analysis** against hand-derived values:
    - C0 from pity 0, not guaranteed, c = 1: guaranteed at 180
    - same at c = 3: 90
    - R1 with no Fate Point: 154 (77 + 77)
+   - Chronicled: C0 or R1 from pity 0 at 180, 90 with the Fate Point; C6 from not owned at 1,260;
+     a Chronicled C0 after a character C0 from character pity 80 at 100 + 180
+   - Chronicled chain weights against the binomial closed form, exactly
    - weapon pity 76–79: the first interval is exactly 1 pull, with no zero or negative lengths
    - worst-case Radiance cycles for C6
    - plus brute-force path enumeration
@@ -980,7 +1058,8 @@ Setup:
 | 4. Visualizations ✅ | milestone curves (cumulative and per-pull, budget drag), budget panel, outcome bar, pulls-needed chart, table | e2e passes |
 | 5. Starglitter ✅ | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation | error budget met |
 | 6. Polish ✅ | methodology page from `params.ts`, accessibility pass, performance tuning, share links, empty and error states | release |
-| Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface), Chronicled Wish, primogem income planner, i18n | — |
+| 7. Chronicled Wish ✅ | Chronicled pity and chain, one Designated Item per card, brute-force oracle with a third banner, card, pity field, methodology section (§1.7) | brute force agrees to 1e-12; e2e and axe pass |
+| Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface), two Chronicled targets per card and Chronicled in Starglitter mode (§1.7), primogem income planner, i18n | — |
 
 **Phase 1 notes (2026-10-21).**
 - Some items in tests 1 and 4 depend on later phases, so they move there:
@@ -1564,6 +1643,12 @@ objective follows min-E from its first pull (§2.4, decision and reasons there).
   Starglitter-mode curves have a floor of 10⁻¹² (§2.8). The budget is in fates.
 - Applied the 2026-10-21 Codex review (GPT-6.1 Sol xhigh; `research/reviews/`). Verified findings
   were fixed. The Starglitter-funding finding was partly a wording ambiguity, now resolved in §2.6.
+
+**Decided (2026-10-24):**
+- Chronicled Wish (§1.7), phase 7: one Designated Item per card, pull mode only; Starglitter mode
+  rejects Chronicled objectives. Its curve is the Character Event's. A non-designated 5★ is taken
+  as **uniform over the other items of its type** (not published), for the two-target card and
+  Starglitter mode later.
 
 **Waiting:**
 - Per-counter Radiance data (§1.2): an existing paimon-moe-api issue asks for it, still unanswered.

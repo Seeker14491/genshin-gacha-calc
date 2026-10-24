@@ -50,6 +50,23 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			expect(await axe(page)).toEqual([]);
 		});
 
+		test('planner: Chronicled objectives on both paths', async ({ page }) => {
+			await page.goto('/');
+			await page.getByRole('button', { name: '+ Chronicled' }).click();
+			await page.getByRole('button', { name: '+ Chronicled' }).click();
+			await page
+				.getByRole('group', { name: 'Designated Item' })
+				.last()
+				.getByText('Weapon', { exact: true })
+				.click();
+			await page
+				.getByRole('group', { name: 'Fate Points toward this item' })
+				.getByText('1')
+				.click();
+			await settled(page);
+			expect(await axe(page)).toEqual([]);
+		});
+
 		test('planner: input errors', async ({ page }) => {
 			await page.goto('/');
 			await page.getByRole('spinbutton', { name: 'Pity' }).first().fill('95');

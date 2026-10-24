@@ -16,10 +16,12 @@ import {
 	defaultPlan,
 	MAX_OBJECTIVES,
 	newCharacter,
+	newChronicled,
 	newWeapon,
 	toPlanInput,
 	uiIssues,
 	type CounterHistory,
+	type UiObjective,
 	type UiPlan
 } from './schema';
 import { decodeShare, samePlan, shareFromHash, shareUrl } from './share';
@@ -184,10 +186,11 @@ export class PlanStore {
 		return this.plan.objectives.length < MAX_OBJECTIVES;
 	}
 
-	add(kind: 'character' | 'weapon'): void {
+	add(kind: UiObjective['kind']): void {
 		if (!this.canAdd) return;
 		const ids = this.plan.objectives.map((o) => o.id);
-		this.plan.objectives.push(kind === 'character' ? newCharacter(ids) : newWeapon(ids));
+		const make = { character: newCharacter, weapon: newWeapon, chronicled: newChronicled }[kind];
+		this.plan.objectives.push(make(ids));
 	}
 
 	remove(index: number): void {

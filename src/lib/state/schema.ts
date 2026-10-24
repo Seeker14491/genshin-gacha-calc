@@ -8,6 +8,7 @@ import {
 	FIVE_STAR_RESULTS,
 	MAX_HISTORY,
 	MAX_WEAPON_COPIES,
+	type ChronicledPath,
 	type ConsLevel,
 	type Counter,
 	type CounterEvidence,
@@ -45,7 +46,20 @@ export interface UiWeapon {
 	banner: { fatePoints: 0 | 1; charted: WeaponSlot };
 }
 
-export type UiObjective = UiCharacter | UiWeapon;
+/** One Designated Item on a Chronicled or Lightrace Wish. */
+export interface UiChronicled {
+	kind: 'chronicled';
+	id: string;
+	path: ChronicledPath;
+	name: string;
+	/** As on a character card (−1 = not owned) or a weapon card (0 = none), by path. */
+	current: number;
+	target: number;
+	/** Used only while this is the first Chronicled card (the live wish). */
+	banner: { fatePoints: 0 | 1 };
+}
+
+export type UiObjective = UiCharacter | UiWeapon | UiChronicled;
 
 export interface UiBudget {
 	mode: 'pulls' | 'currency';
@@ -72,6 +86,8 @@ export interface UiPlan {
 			counter: Counter | 'unknown' | CounterEvidence;
 		};
 		weapon: { pity: number | null; guaranteed: boolean };
+		/** Shared by the Chronicled and Lightrace Wishes. */
+		chronicled: { pity: number | null };
 	};
 	objectives: UiObjective[];
 	budget: UiBudget;
@@ -115,12 +131,28 @@ export function newWeapon(taken: Iterable<string> = []): UiWeapon {
 	};
 }
 
+/** The lowest current level and the target above it, by path. */
+export const chronicledLevels = (path: ChronicledPath) =>
+	path === 'character' ? { current: -1, target: 0 } : { current: 0, target: 1 };
+
+export function newChronicled(taken: Iterable<string> = []): UiChronicled {
+	return {
+		kind: 'chronicled',
+		id: newId(taken),
+		path: 'character',
+		name: '',
+		...chronicledLevels('character'),
+		banner: { fatePoints: 0 }
+	};
+}
+
 export function defaultPlan(): UiPlan {
 	return {
 		v: SCHEMA_VERSION,
 		start: {
 			character: { pity: 0, guaranteed: false, counter: 'unknown' },
-			weapon: { pity: 0, guaranteed: false }
+			weapon: { pity: 0, guaranteed: false },
+			chronicled: { pity: 0 }
 		},
 		objectives: [newCharacter()],
 		budget: {
@@ -152,8 +184,15 @@ export function weaponNames(o: UiWeapon, index: number): Record<WeaponSlot, stri
 	};
 }
 
+export function chronicledName(o: UiChronicled, index: number): string {
+	return o.name.trim() || `${o.path === 'character' ? 'Character' : 'Weapon'} ${index + 1}`;
+}
+
 export const firstWeaponIndex = (plan: UiPlan) =>
 	plan.objectives.findIndex((o) => o.kind === 'weapon');
+
+export const firstChronicledIndex = (plan: UiPlan) =>
+	plan.objectives.findIndex((o) => o.kind === 'chronicled');
 
 /**
  * The counter-2 setting as stored: in the field's 0.01% steps, so every view shows the value the
@@ -248,6 +287,7 @@ export function starglitterLeftover(plan: UiPlan): number {
 export function toPlanInput(plan: UiPlan): PlanInput {
 	const n = (x: number | null) => x ?? NaN;
 	const first = firstWeaponIndex(plan);
+	const firstChronicled = firstChronicledIndex(plan);
 	const input: PlanInput = {
 		start: {
 			character: {
@@ -261,6 +301,10 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 			if (o.kind === 'character') {
 				return { kind: 'character', id: o.id, name: o.name, current: o.current, target: o.target };
 			}
+			if (o.kind === 'chronicled') {
+				const { banner, ...rest } = o;
+				return { ...rest, ...(i === firstChronicled && { banner: { ...banner } }) };
+			}
 			return {
 				kind: 'weapon',
 				id: o.id,
@@ -270,6 +314,8 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 			};
 		})
 	};
+	// Its pity field shows only with a Chronicled card, so only then can it hold an error.
+	if (firstChronicled >= 0) input.start.chronicled = { pity: n(plan.start.chronicled.pity) };
 	if (plan.budget.starglitter.on) {
 		input.starglitter = {
 			maxedShare: plan.budget.starglitter.maxedShare,
@@ -297,8 +343,14 @@ export function milestoneChips(o: UiObjective): Chip[] {
 		Number.isInteger(from) && Number.isInteger(to) && from >= lowest && to <= highest
 			? Array.from({ length: Math.max(0, to - from) }, (_, i) => from + 1 + i)
 			: [];
-	if (o.kind === 'character') {
+	if (o.kind === 'character' || (o.kind === 'chronicled' && o.path === 'character')) {
 		return range(o.current, o.target, -1, 6).map((l) => ({ label: `C${l}`, group: null }));
+	}
+	if (o.kind === 'chronicled') {
+		return range(o.current, o.target, 0, MAX_WEAPON_COPIES).map((l) => ({
+			label: `R${l}`,
+			group: null
+		}));
 	}
 	const A = range(o.primary.current, o.primary.target, 0, MAX_WEAPON_COPIES);
 	if (!o.secondary) return A.map((l) => ({ label: `R${l}`, group: null }));
@@ -365,6 +417,20 @@ function sanitizeObjective(x: unknown): UiObjective | null {
 			target: num(x.target, 0)
 		};
 	}
+	if (x.kind === 'chronicled') {
+		const path = oneOf(x.path, ['character', 'weapon'] as const, 'character');
+		const levels = chronicledLevels(path);
+		const banner = isObj(x.banner) ? x.banner : {};
+		return {
+			kind: 'chronicled',
+			id,
+			path,
+			name: str(x.name),
+			current: num(x.current, levels.current),
+			target: num(x.target, levels.target),
+			banner: { fatePoints: oneOf(banner.fatePoints, [0, 1] as const, 0) }
+		};
+	}
 	if (x.kind === 'weapon') {
 		const banner = isObj(x.banner) ? x.banner : {};
 		return {
@@ -390,6 +456,7 @@ export function sanitizePlan(raw: unknown): UiPlan {
 	const start = isObj(raw.start) ? raw.start : {};
 	const ch = isObj(start.character) ? start.character : {};
 	const wp = isObj(start.weapon) ? start.weapon : {};
+	const rp = isObj(start.chronicled) ? start.chronicled : {};
 	const budget = isObj(raw.budget) ? raw.budget : {};
 	const currency = isObj(budget.currency) ? budget.currency : {};
 	const amounts = isObj(currency.amounts) ? currency.amounts : {};
@@ -419,7 +486,8 @@ export function sanitizePlan(raw: unknown): UiPlan {
 					? sanitizeEvidence(ch.counter)
 					: oneOf(ch.counter, [0, 1, 2, 3, 'unknown'] as const, 'unknown')
 			},
-			weapon: { pity: numOrNull(wp.pity, 0), guaranteed: bool(wp.guaranteed, false) }
+			weapon: { pity: numOrNull(wp.pity, 0), guaranteed: bool(wp.guaranteed, false) },
+			chronicled: { pity: numOrNull(rp.pity, 0) }
 		},
 		objectives: Array.isArray(raw.objectives) ? objectives : d.objectives,
 		budget: {

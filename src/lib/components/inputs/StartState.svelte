@@ -19,6 +19,8 @@
 
 	const ch = $derived(store.plan.start.character);
 	const wp = $derived(store.plan.start.weapon);
+	const rp = $derived(store.plan.start.chronicled);
+	const hasChronicled = $derived(store.plan.objectives.some((o) => o.kind === 'chronicled'));
 	const w2 = $derived(store.counter2Win);
 	/** The odds of each counter: the Unknown prior, or given the helper's 5★s (null if invalid). */
 	const odds = $derived.by(() => {
@@ -151,6 +153,23 @@
 		</div>
 		<p class="text-xs text-muted">Fate Points are set on the first weapon objective.</p>
 	</div>
+
+	{#if hasChronicled}
+		<div class="space-y-3 border-t border-line pt-4">
+			<h3 class="text-sm font-semibold text-muted">Chronicled Wish</h3>
+			<NumberField
+				label="Pity"
+				bind:value={rp.pity}
+				min={0}
+				max={MAX_PITY_INPUT.chronicled}
+				hint="Pulls since your last 5★ there or on a Lightrace Wish"
+				issues={store.issuesAt('start.chronicled.pity')}
+			/>
+			<p class="text-xs text-muted">
+				The Lightrace Wish shares this pity. Fate Points are set on the first Chronicled objective.
+			</p>
+		</div>
+	{/if}
 </section>
 
 <CounterHelper bind:open={helperOpen} />

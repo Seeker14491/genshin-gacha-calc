@@ -42,7 +42,7 @@ import {
 	type ModelSettings,
 	type ObjectiveKernel
 } from './kernels';
-import { milestoneCount, type NormObjective } from './normalize';
+import { milestoneCount, type SgObjective } from './normalize';
 import type { OffsetEntry as Offset, Offsets } from './compose';
 
 /** Plan-wide Starglitter state entering an objective. */
@@ -240,7 +240,7 @@ interface Step {
 }
 
 export function composeSgObjective(
-	o: NormObjective,
+	o: SgObjective,
 	offsets: Offsets,
 	model: ModelSettings,
 	ctx: SgContext,
@@ -404,8 +404,8 @@ export function composeSgObjective(
 				// The end state, with this member's part of the carry that the kernel passed through.
 				const next: Carry =
 					o.kind === 'character'
-						? { char: end.char, weapon: member.carry.weapon }
-						: { char: member.carry.char, weapon: end.weapon };
+						? { ...member.carry, char: end.char }
+						: { ...member.carry, weapon: end.weapon };
 				const key = carryKey(next);
 				let slot = nextAcc.get(key);
 				if (!slot) nextAcc.set(key, (slot = { carry: next, acc: new DistAccumulator() }));

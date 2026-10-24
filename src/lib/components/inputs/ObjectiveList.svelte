@@ -8,6 +8,8 @@
 	import { store } from '#lib/state/plan.svelte.js';
 	import {
 		characterName,
+		chronicledName,
+		firstChronicledIndex,
 		firstWeaponIndex,
 		MAX_OBJECTIVES,
 		sameBannerHints,
@@ -15,6 +17,7 @@
 	} from '#lib/state/schema.js';
 	import { objectiveColor } from '../charts/palette';
 	import CharacterCard from './CharacterCard.svelte';
+	import ChronicledCard from './ChronicledCard.svelte';
 	import FieldIssues from './FieldIssues.svelte';
 	import WeaponCard from './WeaponCard.svelte';
 
@@ -52,11 +55,18 @@
 
 	const objectives = $derived(store.plan.objectives);
 	const live = $derived(firstWeaponIndex(store.plan));
+	const liveWish = $derived(firstChronicledIndex(store.plan));
 	const hints = $derived(sameBannerHints(store.plan));
+	const WISH = {
+		character: 'Character Event',
+		weapon: 'Weapon Event',
+		chronicled: 'Chronicled Wish'
+	};
 
 	function title(i: number): string {
 		const o = objectives[i];
 		if (o.kind === 'character') return characterName(o, i);
+		if (o.kind === 'chronicled') return chronicledName(o, i);
 		const n = weaponNames(o, i);
 		return o.secondary ? `${n.primary} + ${n.secondary}` : n.primary;
 	}
@@ -249,9 +259,7 @@
 					<span class="text-xs font-semibold text-muted tabular-nums">{i + 1}</span>
 					<span class="min-w-0 flex-1 truncate text-sm font-medium">
 						<span class="sr-only">{`Objective ${i + 1}: `}</span>{title(i)}
-						<span class="ml-1 text-xs font-normal text-muted"
-							>{o.kind === 'character' ? 'Character Event' : 'Weapon Event'}</span
-						>
+						<span class="ml-1 text-xs font-normal text-muted">{WISH[o.kind]}</span>
 					</span>
 					<button
 						type="button"
@@ -279,6 +287,8 @@
 				<div class="p-4">
 					{#if o.kind === 'character'}
 						<CharacterCard index={i} />
+					{:else if o.kind === 'chronicled'}
+						<ChronicledCard index={i} liveWish={i === liveWish} />
 					{:else}
 						<WeaponCard index={i} liveBanner={i === live} sameBanner={hints.has(i)} />
 					{/if}
@@ -303,6 +313,12 @@
 		>
 		<button type="button" class="btn" disabled={!store.canAdd} onclick={() => store.add('weapon')}
 			>+ Weapon</button
+		>
+		<button
+			type="button"
+			class="btn"
+			disabled={!store.canAdd}
+			onclick={() => store.add('chronicled')}>+ Chronicled</button
 		>
 		{#if !store.canAdd}<span class="text-xs text-muted">Up to {MAX_OBJECTIVES} objectives.</span
 			>{/if}

@@ -1,7 +1,8 @@
 # Genshin Gacha Calc
 
 Exact odds of reaching each milestone of a Genshin Impact wish plan (every character copy and weapon
-copy) as a function of pulls, for the Character Event and Weapon Event banners. An optional
+copy) as a function of pulls, for the Character Event and Weapon Event banners and the Chronicled Wish
+(one Designated Item per objective; the Lightrace Wish shares its rules and pity). An optional
 Starglitter mode counts the Masterless Starglitter the plan's own pulls refund; it works in fates and
 is approximate, validated against a simulation to 0.2 percentage points. Design, model and
 evidence: [`PLAN.md`](PLAN.md); the app's own "How it works" page (`/methodology`) computes its
@@ -21,6 +22,7 @@ SvelteKit + Svelte 5 + Tailwind CSS v4 + TypeScript, built as a static site (`ad
 | 4. Visualizations    | milestone curves, budget panel, outcome bar, pulls-needed chart, table                 | done  |
 | 5. Starglitter       | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation   | done  |
 | 6. Polish            | methodology page, accessibility pass, performance, error and empty states              | done  |
+| 7. Chronicled Wish   | Chronicled pity and chain, one target per card (pull mode only), card and pity field   | done  |
 
 ## Engine
 
@@ -44,7 +46,8 @@ for (const m of result.milestones) {
 Pass `starglitter: { maxedShare }` (the share of other characters already at C6, 0–1, plus an
 optional `leftover` of Starglitter in hand) and the budget and every curve are in fates instead.
 
-- `model/`: rates and outcome chains, with every constant in `model/params.ts`;
+- `model/`: rates and outcome chains (`character.ts`, `weapon.ts`, `chronicled.ts`), with every
+  constant in `model/params.ts`;
   `starglitter.ts` holds the refunds (standard 5★ losses, the 4★ refund distributions).
 - `dist/`: dense distributions (sums of non-negative products only) and the `Prob` type;
   `cost.ts` has the Starglitter-mode helpers, including the FFT.
