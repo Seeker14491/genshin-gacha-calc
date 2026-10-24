@@ -28,3 +28,7 @@ playwright-report
 # Python research: bytecode and downloaded third-party data (re-fetched by the scripts)
 __pycache__/
 /research/paimon_cache/
+
+# Claude Code: per-session worktrees and personal settings
+/.claude/worktrees/
+/.claude/settings.local.json
