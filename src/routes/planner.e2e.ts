@@ -105,12 +105,20 @@ test('a Chronicled objective pulls on its own pity, with Fate Points on the live
 	await pulls(page).fill('10');
 	await expect(row(page, 'Albedo C0')).toContainText('Guaranteed');
 
-	// A weapon path counts refinements.
+	// A weapon path counts refinements. Picking another item loses the Fate Point toward Albedo.
+	// From pity 80, the 5★ within 10 pulls is the weapon half the time, and an early one leaves
+	// pulls for a second (52.38%). It is certain only after one more 5★ in 90.
+	const fatePoints = page.getByRole('group', { name: 'Fate Points toward this item' });
 	await page
 		.getByRole('group', { name: 'Designated Item' })
 		.getByText('Weapon', { exact: true })
 		.click();
+	await expect(fatePoints.getByRole('radio', { name: '0' })).toBeChecked();
 	await page.getByRole('textbox', { name: 'Weapon', exact: true }).fill('Absolution');
+	await expect(row(page, 'Absolution R1')).toContainText('52.38%');
+	await pulls(page).fill('99');
+	await expect(row(page, 'Absolution R1')).not.toContainText('Guaranteed');
+	await pulls(page).fill('100');
 	await expect(row(page, 'Absolution R1')).toContainText('Guaranteed');
 
 	await page

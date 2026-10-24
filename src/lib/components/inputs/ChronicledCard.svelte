@@ -30,10 +30,13 @@
 		...store.issuesAt(`${path}.target`)
 	]);
 
+	// Another path is another item: its levels start over, and a Fate Point toward the old one is
+	// lost, as in the game.
 	function setPath(p: ChronicledPath) {
 		if (p === o.path) return;
 		o.path = p;
 		Object.assign(o, chronicledLevels(p));
+		o.banner.fatePoints = 0;
 	}
 	// Keep the target above the current level when the current one moves past it.
 	function setCurrent(v: number) {

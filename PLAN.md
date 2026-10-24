@@ -853,9 +853,9 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
     weapon cards share weapons, show a hint: "Both from the same banner? Add the second weapon to
     this card."
   - *Chronicled card*: Designated Item Character | Weapon, then a name and levels as on that card
-    type (switching the path resets the levels). The first Chronicled card has "This is the current
-    wish" with the rule in one line and Fate Points 0/1 toward the item; later ones say they start
-    at 0.
+    type. Switching the path picks another item, so it resets the levels and the Fate Points. The
+    first Chronicled card has "This is the current wish" with the rule in one line and Fate Points
+    0/1 toward the item; later ones say they start at 0.
 - **Budget.** Tabs "Total pulls" | "From currency".
   - Currency: Intertwined Fates, Primogems, Genesis Crystals, Starglitter, each with an include
     toggle and a live breakdown.
@@ -1611,6 +1611,16 @@ objective follows min-E from its first pull (§2.4, decision and reasons there).
   and 52 Playwright tests (new: currency edits send no computation, a new Starglitter remainder
   does).
 - Second review (`research/reviews/2026-10-24-codex-min-e-fix-review-1-*`): no issues found.
+
+**Phase 7 notes (2026-10-24).** Chronicled Wish objectives, one Designated Item per card (§1.7).
+- Review (Codex, GPT-6.1 Sol xhigh; `research/reviews/2026-10-24-codex-chronicled-review-*`): no
+  issues found. It checked the rules against Fandom, HoYoLAB and the Luna VIII wish notice, ran the
+  unit tests, and matched mixed Event and Chronicled plans against the brute force to 3.8 × 10⁻¹⁴.
+- One point it set aside is fixed: switching a card's path kept its Fate Point, though a Fate
+  Point toward a character can never count toward a weapon. From pity 80 with that Fate Point, a
+  weapon R1 showed "Guaranteed" at 10 pulls instead of 52.38% (certain at 100). The switch now
+  resets it, and the card's e2e test checks that.
+- Measured: 196 unit tests and 55 Playwright tests.
 
 ---
 
