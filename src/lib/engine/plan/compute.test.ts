@@ -182,7 +182,6 @@ describe('computePlan', () => {
 				)
 			)
 		).toEqual(['target-not-above-current']);
-		expect(codes(bad((p) => (p.budget = -1)))).toEqual(['budget-range']);
 		const recent =
 			(r: unknown[], guaranteed = false) =>
 			(p: PlanInput) => {

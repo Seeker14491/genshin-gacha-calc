@@ -3,9 +3,7 @@
 // the 5★ pulls up to it (refunds arrive after their pull, so a 5★ never pays for itself).
 //
 // - Impossible below `rMin`: every pull a 5★ with the best outcomes and refunds. A pull that is not a
-//   5★ costs 5 and refunds at most 5, so it never lowers R. Where the strategy forces such pulls
-//   (the pulls before a switch pity), they are counted at a full 5 refund, which is not always
-//   reachable, so only then can the threshold err, toward "possible".
+//   5★ costs 5 and refunds at most 5, so it never lowers R.
 // - Guaranteed from `rMax`, a conservative bound: every 5★ interval at its longest, every outcome
 //   path with the cheapest refunds (new unmaxed standard characters first), and the fewest, cheapest
 //   4★s the hard pity and the pigeonhole limits allow. On each banner there are at least
@@ -16,15 +14,9 @@ import { characterOutcomes, radianceRates, type CharState } from '../model/chara
 import { COPIES_TO_C6, FOUR_STAR, POOLS, STARGLITTER, type Banner } from '../model/params';
 import { firstIntervalMax } from '../model/pity';
 import { copyTier, maxedCount, targetCopyRefund } from '../model/starglitter';
-import {
-	minEDecision,
-	weaponOutcomes,
-	weaponStep,
-	type Decision,
-	type WeaponState
-} from '../model/weapon';
-import { switchSplit, weaponStartState, type Carry, type ResolvedObjective } from './kernels';
-import { milestoneCount } from './normalize';
+import { minEDecision, weaponOutcomes, weaponStep, type WeaponState } from '../model/weapon';
+import { weaponStartState, type Carry } from './kernels';
+import { milestoneCount, type NormObjective } from './normalize';
 
 export interface SgSupport {
 	/** Smallest requirement of any path (Starglitter). */
@@ -34,9 +26,7 @@ export interface SgSupport {
 }
 
 /** Progress inside the current objective. */
-type Inner =
-	| { kind: 'character'; k: number; s: CharState }
-	| { kind: 'weapon'; s: WeaponState; first: boolean };
+type Inner = { kind: 'character'; k: number; s: CharState } | { kind: 'weapon'; s: WeaponState };
 
 interface PathState {
 	i: number;
@@ -62,16 +52,10 @@ interface Step {
 	char?: CharState;
 }
 
-/** A first-interval segment: the decision in force and its longest interval. */
-interface Segment {
-	d?: Decision;
-	xMax: number;
-}
-
 const innerKey = (x: Inner) =>
 	x.kind === 'character'
 		? `c${x.k}.${+x.s.guaranteed}.${x.s.counter}`
-		: `w${x.s.a}.${x.s.b}.${x.s.fp}${x.s.chart}.${+x.s.g}.${+x.first}`;
+		: `w${x.s.a}.${x.s.b}.${x.s.fp}${x.s.chart}.${+x.s.g}`;
 
 /** The state without the loss count, which the walks compare instead (refunds per loss only grow). */
 const stateKey = (st: PathState) =>
@@ -79,7 +63,7 @@ const stateKey = (st: PathState) =>
 
 /** Milestone indices reached when a weapon objective's state goes from `before` to `after`. */
 function weaponMilestones(
-	o: ResolvedObjective & { kind: 'weapon' },
+	o: NormObjective & { kind: 'weapon' },
 	before: WeaponState,
 	after: WeaponState
 ): number[] {
@@ -91,7 +75,7 @@ function weaponMilestones(
 }
 
 export function starglitterSupport(
-	objectives: ResolvedObjective[],
+	objectives: NormObjective[],
 	starts: Carry[],
 	counter2Win: number,
 	t: number
@@ -102,20 +86,20 @@ export function starglitterSupport(
 	);
 	if (!objectives.length) return out;
 
-	const startInner = (o: ResolvedObjective, st: Omit<PathState, 'inner' | 'i'>): Inner =>
+	const startInner = (o: NormObjective, st: Omit<PathState, 'inner' | 'i'>): Inner =>
 		o.kind === 'character'
 			? { kind: 'character', k: 0, s: st.char }
-			: { kind: 'weapon', s: weaponStartState(o, st.weaponGuaranteed), first: true };
+			: { kind: 'weapon', s: weaponStartState(o, st.weaponGuaranteed) };
 
-	/** Outcomes of the objective's next 5★ under decision `d` (the first weapon 5★ only). */
+	/** Outcomes of the objective's next 5★. */
 	const stepCache = new Map<string, Step[]>();
-	const stepsOf = (i: number, inner: Inner, d?: Decision): Step[] => {
-		const key = `${i}|${innerKey(inner)}|${d ? d.chart + d.fp : ''}`;
+	const stepsOf = (i: number, inner: Inner): Step[] => {
+		const key = `${i}|${innerKey(inner)}`;
 		let steps = stepCache.get(key);
-		if (!steps) stepCache.set(key, (steps = outcomesOf(objectives[i], inner, d)));
+		if (!steps) stepCache.set(key, (steps = outcomesOf(objectives[i], inner)));
 		return steps;
 	};
-	const outcomesOf = (o: ResolvedObjective, inner: Inner, d?: Decision): Step[] => {
+	const outcomesOf = (o: NormObjective, inner: Inner): Step[] => {
 		if (inner.kind === 'character' && o.kind === 'character') {
 			return characterOutcomes(inner.s, r2).map((x) => {
 				const k = x.featured ? inner.k + 1 : inner.k;
@@ -130,14 +114,14 @@ export function starglitterSupport(
 			});
 		}
 		if (inner.kind === 'weapon' && o.kind === 'weapon') {
-			const dec = d ?? minEDecision(inner.s);
+			const dec = minEDecision(inner.s);
 			return weaponOutcomes(dec, inner.s.g).map((x) => {
 				const s = weaponStep(inner.s, dec, x.item);
 				return {
 					p: x.p,
 					reached: weaponMilestones(o, inner.s, s),
 					refund: STARGLITTER.weapon5,
-					inner: { kind: 'weapon', s, first: false },
+					inner: { kind: 'weapon', s },
 					done: s.a === 0 && s.b === 0
 				};
 			});
@@ -145,21 +129,13 @@ export function starglitterSupport(
 		throw new Error('Objective and progress disagree');
 	};
 
-	/** The next 5★'s interval segments. */
-	const segments = (o: ResolvedObjective, st: PathState): Segment[] => {
-		if (o.kind === 'character') {
-			return [{ xMax: firstIntervalMax('character', st.charPity) }];
-		}
-		const M = firstIntervalMax('weapon', st.weaponPity);
-		if (st.inner.kind !== 'weapon' || !st.inner.first) return [{ xMax: M }];
-		const j = switchSplit(o.strategy, st.weaponPity, M);
-		const out: Segment[] = [];
-		if (j > 0) out.push({ d: o.strategy.hold, xMax: j });
-		if (j < M) out.push({ d: o.strategy.to!, xMax: M });
-		return out;
-	};
+	/** The longest wait for the objective's next 5★. */
+	const longest = (o: NormObjective, st: PathState): number =>
+		o.kind === 'character'
+			? firstIntervalMax('character', st.charPity)
+			: firstIntervalMax('weapon', st.weaponPity);
 
-	const advance = (st: PathState, o: ResolvedObjective, x: Step): PathState => {
+	const advance = (st: PathState, o: NormObjective, x: Step): PathState => {
 		const onChar = o.kind === 'character';
 		const next: PathState = {
 			...st,
@@ -195,13 +171,11 @@ export function starglitterSupport(
 		for (const [d0, R0, l0] of seen) if (d0 <= d && R0 <= R && l0 >= losses) return;
 		seen.push([d, R, losses]);
 		const o = objectives[st.i];
-		for (const seg of segments(o, st)) {
-			const R2 = Math.max(R, d + 5);
-			for (const x of stepsOf(st.i, st.inner, seg.d).slice().reverse()) {
-				const refund = x.refund === 'loss' ? bestLoss(st.losses) : x.refund;
-				for (const m of x.reached) out[st.i][m].rMin = Math.min(out[st.i][m].rMin, R2);
-				walkMin(advance(st, o, x), d + 5 - refund, R2);
-			}
+		const R2 = Math.max(R, d + 5);
+		for (const x of stepsOf(st.i, st.inner).slice().reverse()) {
+			const refund = x.refund === 'loss' ? bestLoss(st.losses) : x.refund;
+			for (const m of x.reached) out[st.i][m].rMin = Math.min(out[st.i][m].rMin, R2);
+			walkMin(advance(st, o, x), d + 5 - refund, R2);
 		}
 	};
 
@@ -287,31 +261,30 @@ export function starglitterSupport(
 		seen.push(visit);
 		const o = objectives[st.i];
 		const onChar = o.kind === 'character';
-		for (const seg of segments(o, st).reverse()) {
-			const pc = w.pc + (onChar ? seg.xMax : 0);
-			const pw = w.pw + (onChar ? 0 : seg.xMax);
-			// 4★s come from the pulls before this 5★.
-			const kc = fourStarFloor('character', onChar ? pc - 1 : pc, w.nc);
-			const kw = fourStarFloor('weapon', onChar ? pw : pw - 1, w.nw);
-			const R2 = Math.max(R, 5 * (pc + pw) - minRefund4(kc, kw, w.trios) - w.G);
-			for (const x of stepsOf(st.i, st.inner, seg.d).slice().reverse()) {
-				const refund = x.refund === 'loss' ? worstLoss(st.losses) : x.refund;
-				for (const m of x.reached) out[st.i][m].rMax = Math.max(out[st.i][m].rMax, R2);
-				const next = advance(st, o, x);
-				const newTrio = next.i !== st.i && objectives[next.i]?.kind === 'character';
-				walkMax(
-					next,
-					{
-						pc,
-						pw,
-						nc: w.nc + (onChar ? 1 : 0),
-						nw: w.nw + (onChar ? 0 : 1),
-						trios: w.trios + (newTrio ? 1 : 0),
-						G: w.G + refund
-					},
-					R2
-				);
-			}
+		const wait = longest(o, st);
+		const pc = w.pc + (onChar ? wait : 0);
+		const pw = w.pw + (onChar ? 0 : wait);
+		// 4★s come from the pulls before this 5★.
+		const kc = fourStarFloor('character', onChar ? pc - 1 : pc, w.nc);
+		const kw = fourStarFloor('weapon', onChar ? pw : pw - 1, w.nw);
+		const R2 = Math.max(R, 5 * (pc + pw) - minRefund4(kc, kw, w.trios) - w.G);
+		for (const x of stepsOf(st.i, st.inner).slice().reverse()) {
+			const refund = x.refund === 'loss' ? worstLoss(st.losses) : x.refund;
+			for (const m of x.reached) out[st.i][m].rMax = Math.max(out[st.i][m].rMax, R2);
+			const next = advance(st, o, x);
+			const newTrio = next.i !== st.i && objectives[next.i]?.kind === 'character';
+			walkMax(
+				next,
+				{
+					pc,
+					pw,
+					nc: w.nc + (onChar ? 1 : 0),
+					nw: w.nw + (onChar ? 0 : 1),
+					trios: w.trios + (newTrio ? 1 : 0),
+					G: w.G + refund
+				},
+				R2
+			);
 		}
 	};
 

@@ -39,12 +39,12 @@ const start = (
 });
 
 function compare(s: Scenario) {
-	const { result, plan, objectives } = runPlan(s.input);
+	const { result, plan } = runPlan(s.input);
 	expect(result.ok).toBe(true);
 	const sg = plan!.starglitter;
 	const runs = Math.round(s.runs * SCALE);
 	const t0 = performance.now();
-	const sim = simulate(plan!, objectives, sg?.t ?? 0, runs, 7);
+	const sim = simulate(plan!, sg?.t ?? 0, runs, 7);
 	const secs = (performance.now() - t0) / 1000;
 	let worst = { d: 0, label: '', N: 0, model: 0, sim: 0, sigma: 0, z: 0 };
 	let worstZ = worst;
@@ -91,8 +91,8 @@ describe('Starglitter off: engine within 5σ of the simulator', () => {
 			runs: 1e6
 		},
 		{
-			name: 'R1 + R1, Fate Point toward A, budget 193',
-			input: { start: start(), objectives: [weapon('w', 1, 1, 1)], budget: 193 },
+			name: 'R1 + R1, Fate Point toward A',
+			input: { start: start(), objectives: [weapon('w', 1, 1, 1)] },
 			runs: 1e6
 		},
 		{
@@ -153,8 +153,8 @@ describe(`Starglitter on: error under ${BUDGET_PP} pp beyond noise`, () => {
 		...[0, 1].map((t) => ({ name: `R1, t = ${t}`, input: sgPlan([weapon('w', 1)], t), runs: 1e6 })),
 		{ name: 'R5, t = 0', input: sgPlan([weapon('w', 5)], 0), runs: 1e6 },
 		{
-			name: 'R1 + R1, t = 0.5, budget 40',
-			input: sgPlan([weapon('w', 1, 1)], 0.5, { budget: 40 }),
+			name: 'R1 + R1, t = 0.5',
+			input: sgPlan([weapon('w', 1, 1)], 0.5),
 			runs: 1e6
 		},
 		{

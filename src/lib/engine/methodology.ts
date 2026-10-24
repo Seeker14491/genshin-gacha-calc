@@ -152,7 +152,7 @@ export const STARGLITTER_VALIDATION: {
 		{ plan: 'R1', t: 0, maxGap: 0.025, sigma: 0.013 },
 		{ plan: 'R1', t: 1, maxGap: 0.021, sigma: 0.016 },
 		{ plan: 'R5', t: 0, maxGap: 0.027, sigma: 0.011 },
-		{ plan: 'Both featured weapons at R1, 40 fates', t: 0.5, maxGap: 0.064, sigma: 0.015 },
+		{ plan: 'Both featured weapons at R1', t: 0.5, maxGap: 0.064, sigma: 0.015 },
 		{ plan: 'C1, then R1, then another C0', t: 0.25, maxGap: 0.038, sigma: 0.013 },
 		{ plan: 'C6', t: 0, maxGap: 0.049, sigma: 0.016 },
 		{ plan: 'C6', t: 0.5, maxGap: 0.023, sigma: 0.015 },

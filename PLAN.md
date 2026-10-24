@@ -15,7 +15,7 @@ architecture leaves room for 4★ objectives later.
 |---|---|
 | Computation | Exact probability distributions, not Monte Carlo. Pity timing is independent of what each 5★ turns out to be, so the engine splits into a small **outcome chain per 5★** and a **pity renewal process** in pulls, joined with direct convolutions. Runs in a Web Worker. |
 | Capturing Radiance | OneBST's **counter model** (counter 0–3, starts at 1 at v5.0, −1 on a 50/50 win, +1 on a loss, reset to 1 on Radiance, Radiance guaranteed at 3), with the official base rate of 0.018%. The uncertain counter-2 rate defaults to the value that gives the **official 55% long-run featured rate**: ≈ 9% Radiance on a would-be loss at counter 2, i.e. **54.49% featured**. Paimon.moe's higher post-5.5 rates come from an upload filter that drops Mizuki losses, so they can't calibrate it (§1.2). That one number, the **50/50 win chance at counter 2**, is an advanced UI setting. The rest of the model is fixed. All parameters live in one versioned config and are recalibrated by a script. |
-| Fate Point strategy | The game allows changing the course before **any** pull, so the reference is the true per-pull optimum. For two-weapon objectives the player picks **when to give up the Fate Point (or switch charts)**: never, now, or "if no 5★ by pity k". The k best for their budget is recommended (e.g. keep it while ≥ ~131 pulls remain). After the first 5★ the fixed min-expected-5★ policy is used. With the recommended timing this is within **0.52 pp** of the per-pull optimum on every tested case (exact in the main Fate Point case), versus 1.29 pp for "switch now or never" (§2.4). Curves always reflect one consistent strategy. |
+| Fate Point strategy | Two-weapon objectives follow the fixed **min-E** policy (fewest expected 5★s), deciding before the first pull and after every 5★. It gives up a Fate Point when the other weapon needs enough more copies. On the tested grid it is within **4.52 pp** of the true per-pull optimum, and within 1.81 pp outside A×1 + B×1 with a Fate Point and no guarantee (§2.4). A budget-dependent switch timing was built, then removed: hard to understand, complex, and it only matters with 3 or more featured weapons from one banner, where players top up rather than hold a fixed budget. |
 | Exact 0% / 100% | A separate **exact support analysis** in integer arithmetic gives, per milestone, the smallest budget at which it becomes possible and the budget from which it is guaranteed. "0%" and "100%" appear only from that analysis. In Starglitter mode, "100%" uses a conservative worst case: never early, possibly slightly late. Every other value is shown from whichever of *p* (success) or *q* (failure) is smaller. Both are computed with sums of non-negative terms only, so tiny values keep their precision. |
 | Starglitter | Optional; the budget is then in fates. 5★ Starglitter is modeled **exactly** per outcome. The current constellation of each target is known; for everyone else the slider sets the share of each group already at C6 at plan start ("owns nothing" ↔ "everything at C6"). 4★ Starglitter is a **random refund** with its distribution given the pull count, from the 4★ pity chain and Paimon.moe's measured 4★ mix. It is **pigeonhole-aware**: copies pulled during the plan become duplicates, so at low t the refund grows over a long run. Refunds fund pulls only after they arrive. The mode is approximate, **validated against a pull-by-pull simulation to 0.2 pp**. "Guaranteed" uses the **worst-case Starglitter** the mechanics allow (fewest 4★s, cheapest types under pigeonhole limits), which is usually not zero. |
 | Charts | Hand-built SVG Svelte components on `d3-scale` and `d3-shape`, with **linear axes only**. Near-0% and near-100% values are told apart in numeric labels and tooltips, never by distorting the chart. |
@@ -407,14 +407,9 @@ thousands of pulls.
   probability that milestone *m* (the k-th copy) is first reached at 5★ number n. Also records the
   joint `P_end(n, c' | s)` for chaining.
 - **Weapon objective** with primary A (targets R1–R5 from the current refinement) and optional
-  secondary B. State (a, b, fp, chart, g) under the chosen policy (§2.4). Milestones are "A
+  secondary B. State (a, b, fp, chart, g) under the min-E policy (§2.4). Milestones are "A
   +k-th copy" and "B +k-th copy", plus "objective complete" when B is present. Within a two-weapon
   objective, milestones can finish in any order.
-  - **One exception to "timing is independent of outcomes":** under a switch-timing strategy
-    (§2.4), the first 5★'s outcome depends on whether it arrives before or after the switch pity.
-  - That first interval is therefore split into two parts, "arrives before pity k" and "arrives at
-    pity k or later". Each part has its own outcome distribution, and every later interval is
-    ordinary.
 - With Starglitter on, the character chain **branches on ownership** of standard 5★ characters.
   - State: a **copy-count histogram**, i.e. how many of the 8 standard characters are at 0, 1, …, 7,
     or 8+ copies.
@@ -446,86 +441,95 @@ _Implemented_ (`plan/compose.ts`) in the equivalent forward form: `B_1 = A ∗ f
 sequence. It is the same sums of non-negative products with no stored powers, but one pass serves all
 milestones of an objective instead of one Horner pass each.
 
-### 2.4 Optimal Fate Point strategy
+### 2.4 Fate Point strategy: fixed min-E
 
-A single-weapon objective is trivial: always chart the target. With **both weapons wanted** the
-prototypes (`research/` scripts) found:
+A single-weapon objective is trivial: always chart the target. With **both weapons wanted**, every
+objective follows one fixed policy, **min-E**: the one with the fewest expected 5★s to finish the
+objective, solved by value iteration over (a, b, fp, chart, g) (≤ 288 states, a few ms). It decides
+**before the objective's first pull** and again **after every 5★**, and never changes course between
+5★s. Its rules (`explainMinE`, shown on the weapon card and the Methodology page; thresholds read
+from the solved policy, here up to 5 copies each):
 
-1. **Giving up a Fate Point can be correct.** Example: need A ×1 and B ×1, holding a Fate Point
-   toward A. Keeping it needs 2.625 5★s on average; giving it up needs 2.5625. A "never abandon a
-   Fate Point" policy is up to **4.7 percentage points** worse.
-2. **The best move depends on the pulls left, and on timing.** The game lets you change the course,
-   or cancel and re-chart it, **before any pull**, not only right after a 5★. The reference is
-   therefore the true per-budget optimum: a DP over (state × pity × remaining pulls) with a decision
-   before every pull (`research/fate_point_switch_timing.py`).
-   - Why it trades off: keeping the Fate Point makes the next 5★ a sure copy of A, but nothing more.
-     Giving it up adds upside. The other featured weapon (37.5%) is also wanted, and it creates a
-     fresh Fate Point toward the other one. This raises P(done within two 5★s) from 37.5% to 51.6%.
-     The cost is a 7.8% chance (with min-E afterwards) of needing a fourth 5★, where keeping
-     guarantees completion within three.
-   - A tight budget only "sees" the quick-finish chance; an ample one only "sees" the tail.
-   - Why timing matters: the remaining budget shrinks with every pull that isn't a 5★. So the
-     optimal rule is **"keep the Fate Point while enough pulls remain, then give it up"**. In the
-     A×1 + B×1 example the threshold is about **131 pulls remaining**, i.e. switch if there is no 5★
-     by pity (budget − 131).
-   - With one target weapon, the other featured weapon is worthless, so abandoning a Fate Point can
-     only hurt.
-3. **A single switch point captures this.** The candidate family: hold the current chart; if there
-   is no 5★ by pity k, switch (give up the Fate Point and re-chart, or chart the other weapon when
-   there is no Fate Point); use min-E after the first 5★. Choosing k for the budget:
+- Without a Fate Point, chart the weapon you need more copies of (when tied, keep the current chart).
+- Once one weapon is complete, chart the other.
+- With a Fate Point toward a weapon that needs 1 more copy: give it up and chart the other weapon.
+- … needs 2 more copies: give it up if the other weapon needs at least 3 more (2 when the next 5★ is
+  guaranteed featured).
+- … needs 3 more copies: give it up if the other needs at least 5 more (2 when guaranteed).
+- … needs 4 or 5 more copies: give it up only when the next 5★ is guaranteed featured and the other
+  needs at least 3 more copies.
+- Otherwise keep a Fate Point toward a weapon you still need.
+- When you give up a Fate Point, chart the other weapon, or the same one again if it needs more
+  copies than the other (this only happens with the guarantee).
 
-| Strategy | Largest gap to the per-pull optimum (tested grid: a ≤ 2, b ≤ 3, every fp/chart/g start, pity 0) |
-|---|---|
-| Best switch point k for the budget, then min-E | **≤ 0.52 pp**; exact in the A×1 + B×1 Fate Point case |
-| First move only (switch now or never), then min-E | ≤ 1.29 pp |
+**Giving up a Fate Point can be correct.** Example: A ×1 and B ×1, Fate Point toward A, no
+guarantee (the player already pulled B once on this banner and wants one more of each):
+- Keeping it makes the next 5★ a sure A, but nothing more. Giving it up and charting B adds upside:
+  the other featured weapon (37.5%) is also wanted, and pulling it creates a fresh Fate Point toward
+  the other one. P(done within two 5★s) rises from 37.5% to 51.6%.
+- On average giving up needs 2.5625 5★s, keeping 2.625: **136.454 vs 139.782 pulls** (× μ = 53.2504).
+  min-E gives it up.
+- The cost is the tail: a 7.8% chance of needing a fourth 5★, where keeping finishes within three.
+  Guaranteed from 308 pulls instead of 231.
+- With one target weapon the other featured weapon is worthless, so giving up a Fate Point can only
+  hurt.
 
-Example: A×1 + B×1, Fate Point toward A, weapon pity 0. Every "best" value below equals the
-per-pull optimum.
+**Re-charting the same weapon can be correct too.** Cancelling the course and charting the same
+weapon again also gives up the Fate Point. With the guarantee, that turns a sure copy of A into a
+50/50 between A and B, both wanted, and B leaves a fresh Fate Point toward A. Example: A ×3 and
+B ×2, Fate Point toward A, guaranteed: re-charting A needs 5.893 more 5★s on average, keeping
+5.949, charting B 6.039. min-E chooses among all three moves (keep, chart the other weapon,
+re-chart the same one). An earlier version left out the third, which cost up to 0.078 5★s on
+average (A×3 + B×4 with a Fate Point toward B, guaranteed) and 0.40 pp of the gap below
+(A×2 + B×3 without a Fate Point).
 
-| Budget | Best strategy | P(both) | Keeping throughout |
+**The optimum for a fixed budget depends on the budget.** The game allows changing the course, or
+cancelling and re-charting it, **before any pull**. So the true optimum for a budget is a DP over
+(state × pity × remaining pulls) with a decision before every pull
+(`research/fate_point_switch_timing.py`). A tight budget only "sees" the quick-finish chance, an
+ample one only "sees" the tail. In the example the optimum keeps the Fate Point while about 131 or
+more pulls remain, then gives it up:
+
+| Budget | Per-pull optimum | Keep throughout | min-E (give up now) |
 |---|---|---|---|
-| 137 | give up the Fate Point if no 5★ by pity 6 | 60.71% | 51.92% |
-| 160 | … by pity 29 | 72.93% | 67.65% |
-| 193 | … by pity 62 | 84.82% | 83.24% (giving up now: 83.53%) |
-| 206 | keep (switch point past 76) | 99.55% | 99.55% |
+| 137 | 60.7121% | 51.9157% | 60.5870% |
+| 160 | 72.9306% | 67.6470% | 72.0943% |
+| 193 | 84.8189% | 83.2422% | 83.5265% |
+| 206 | 99.5452% | 99.5452% | 95.0288% |
 
-**v1: the player chooses the switch timing when it matters.**
-- Solve min-E by value iteration (≤ 288 states, a few ms).
-- **Candidates** for the objective's start state:
-  - hold the current chart and Fate Point
-  - give up the Fate Point and chart A or B, or chart the other weapon when there is no Fate Point,
-    at switch pity k, from the start pity ("now") to 76
-  - "never" = keep throughout
-  
-  Each candidate is a fixed kernel: the first interval is split at pity k (§2.2), then min-E. The
-  weapon to chart after switching is picked automatically (the better one at the player's budget)
-  and shown.
-- **Recommendation:** for every candidate, compute P(objective complete at the player's budget)
-  from the composed result, earlier objectives included. There is no median-pulls proxy. It is
-  cheap: build the offset-convolved CDF of each post-first-5★ branch once; then every switch point
-  costs O(77) via prefix sums over the first interval. The best becomes the default ("recommended
-  for your budget"). Ties prefer "never", then later switch points.
-- **When to show the control:** if candidates cross, i.e. one is better at some budgets and
-  another at others, by at least 0.1 pp on each side. Otherwise the dominant one is used and the
-  card says so.
-- **The control:**
-  - Labelled "Give up the Fate Point toward A: Never · Now · If no 5★ by pity [k]". On a new banner
-    it reads "Chart B, switch to A: Never · Now · If no 5★ by pity [k]".
-  - The recommended k is preselected and its effect shown. For example: "84.82% at your 193 pulls
-    (keeping: 83.24%; giving up now: 83.53%)".
-  - It also shows the rule of thumb, e.g. "keep it while at least ~131 pulls remain".
-- **Default and stickiness:** the recommendation follows the committed budget (typing, or
-  releasing the budget line, not during a drag) until the player picks explicitly. A "use
-  recommendation" link restores it.
-- **Consistency:** curves, Impossible/Guaranteed flags and the budget panel always reflect the
-  selected strategy (one fixed k). The budget panel shows the completion chance at the player's
-  budget for Never, Now and the recommended timing.
-- **After the first 5★:** min-E, stated in words ("chart the weapon you need more copies of…").
-  Its remaining gap to the true optimum is within the 0.52 pp bound above.
+**Gap from min-E to the per-pull optimum** (tested grid: a ≤ 2, b ≤ 3; starts without a Fate Point
+at g = 0 and g = 1, with a Fate Point toward A at g = 0 and g = 1, with one toward B at g = 0; pity
+0; every budget up to 2 × 77 × (a + b); `plan/weapon.test.ts`):
 
-**v1.x (optional):** the full per-pull optimal policy for later decisions too. It depends on the
-budget, so it needs backward evaluation over (state × pity × remaining budget). It gains at most
-0.52 pp on the tested grid and needs a cost-grid DP in Starglitter mode.
+| Start | Largest gap |
+|---|---|
+| A×1 + B×1, Fate Point, g = 0 | **4.516 pp** at 206 pulls |
+| A×2 + B×1, Fate Point toward A, g = 1 | 1.803 pp at 272 |
+| A×2 + B×3, Fate Point toward A, g = 0 | 0.730 pp at 470 |
+| A×1 + B×2 with a Fate Point toward A, A×2 + B×1 with one toward B (g = 0) | 0.649 pp |
+| A×1 + B×2 or A×2 + B×1, no Fate Point, g = 0 | 0.356 pp |
+| A×1 + B×1 without a Fate Point, or with one and g = 1 | 0 |
+| every other start | ≤ 0.28 pp (0 for five of them) |
+
+min-E never exceeds the optimum (smallest difference −2.6 × 10⁻¹⁵, rounding). Outside A×1 + B×1
+with a Fate Point and no guarantee the gap is ≤ 1.81 pp. It is non-zero only when the player wants
+**at least three featured weapons from one banner**, counting any already pulled on it (a Fate
+Point without the guarantee means one was). With two or fewer, min-E is the per-pull optimum on the
+grid, so the best move does not depend on the budget.
+
+**Decision (2026-10-24): fixed min-E, no budget-dependent strategy.** v1 first shipped switch
+timing: the player picked "give up the Fate Point (or switch charts): never, now, or if no 5★ by
+pity k", with the best k for the budget recommended, then min-E after the first 5★ (within 0.52 pp
+of the optimum on the grid). It was removed:
+- It was hard to understand: the right move changed with the budget, and a pity threshold had to be
+  explained on the card.
+- It added complexity throughout: a split first interval and its own kernel and thresholds per
+  candidate, a recommendation pass at the budget, and sticky choice state.
+- It only matters with three or more featured weapons from one banner. Players chasing that many
+  top up rather than hold a fixed budget, so the fewest pulls on average is the right target.
+
+The budget is therefore not an engine input: curves, flags and the strategy shown never depend on
+it. A per-pull optimal policy (v1.x) is not planned, since it would bring the budget dependence back.
 
 ### 2.5 Sequential composition across objectives
 
@@ -549,11 +553,6 @@ The Horner pass in §2.3 takes `O_i ∗ f^(p)` directly as its `A`, so each mile
 
 **Cache** kernels per (objective spec, start state), so editing objective 3 does not recompute
 objectives 1–2.
-
-**Two-weapon objectives with switch timing.** Each candidate strategy (switch pity k, §2.4) is a
-fixed kernel, so the composer simply uses the selected one; nothing depends on the remaining budget.
-The Never / Now / recommended figures at the player's budget come from the cheap single-budget
-evaluation in §2.4, not from extra full compositions.
 
 **Interface boundary for 4★ later:** the composer only needs, per objective, a function
 `(carried state) → { milestone pmfs, joint end-state pmf }` over pulls. A future 4★ objective can
@@ -608,8 +607,6 @@ at the end.
   previous 5★ was either a loss (weighted by the outcome chain) or a known target copy. Headroom
   from two refunds back, and across objectives, is ignored.
 - Offsets and local deficits are convolved; products above 4 × 10⁶ terms use the FFT (§2.8).
-- Two-weapon strategies are still chosen in pull mode, at the budget's rough equivalent in pulls
-  (the fates plus their average refunds). Their option chances stay in pulls.
 
 **Documented approximations** (Starglitter mode only):
 - The off-banner 4★ pool pays by its expected ownership after the 4★s so far, carried between
@@ -642,20 +639,15 @@ Pulls rise monotonically with each interval, so these extremes are exact. The mi
 the outcome chain plus objective index. "Unknown" counters take the min and max over all c with
 positive prior.
 
-Weapon objectives use the modeled strategy: the selected switch timing (§2.4), then min-E.
-- With a switch pity k, the first interval has two segments with different outcome sets: arrival
-  before k under the held chart, and arrival at k or later after the switch.
-- Pulls are monotone within each segment, so the extremes are checked at each segment's ends.
-- Each candidate kernel gets its own exact thresholds, so the flags always match the strategy the
-  curves show. They also feed the "guaranteed by" figure in the control's labels.
+Weapon objectives use the modeled strategy, min-E (§2.4). It decides only at the objective's start
+and at 5★s, so every interval, the first included, is an ordinary one and the flags match the
+curves.
 
 In Starglitter mode a whole-plan walk (`plan/support-sg.ts`) runs over the same outcome chains in
 Starglitter and gives two requirements per milestone:
 - **Impossible below** `rMin`: every pull a 5★ with the best outcomes and refunds. A pull that is
   not a 5★ costs 5 and refunds at most 5, so it never lowers the requirement, and the threshold is
-  exact. The one exception is the pulls a switch strategy forces before its switch pity: they are
-  counted at a full 5 refund, which is not always reachable, so the threshold can only err toward
-  "possible".
+  exact.
 - **Guaranteed from** `rMax`, a **conservative bound** (never early, possibly a little late):
   - every 5★ interval at its maximum, and every outcome path with its exact 5★ Starglitter, taking
     the cheapest (unowned, unmaxed standard 5★s first: at t = 0 the first 8 losses can all be new)
@@ -706,9 +698,8 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
   detach them. Input validation also runs on the main thread, so errors show without a round trip.
 - The client wrapper debounces input by ~120 ms, tags each request with a generation number, and
   keeps only the latest response.
-- Curves cover the whole budget range, so **dragging the budget never recomputes** the curves.
-  Committing a new budget may re-pick the recommended switch timing (§2.4); that costs one
-  composition.
+- Curves cover the whole budget range and the budget is not an engine input (§2.4), so **changing
+  the budget never recomputes**. Its validation runs on the main thread only.
 - Targets: typical plan (≤ 4 objectives, ≤ 20 milestones) < 50 ms; extreme plan (C6 + R5 + C6 + R5,
   two-weapon R5/R5, Starglitter on) < 500 ms.
 - **Starglitter mode** keeps κ as in pull mode: the standard-5★ histogram is carried as a marginal
@@ -783,15 +774,10 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
   - *Weapon card*: primary weapon (name as free text, current None/R1–R5, target R1–R5). "+ Also want the other
     featured weapon" adds secondary fields. On the first weapon card: "This is the current banner"
     with Fate Points 0/1 and which weapon is charted.
-  - Each card lists its milestones as chips in the objective's color, and shows the modeled strategy
-    for two-weapon objectives.
-  - When a two-weapon objective has a switch-timing tradeoff (§2.4), the card shows the **"Give up
-    the Fate Point toward A"** control: Never · Now · If no 5★ by pity [k]. A new banner shows
-    "Chart B, switch to A" instead. The control includes:
-    - the recommended k preselected with a "recommended for your budget" badge
-    - the completion chance at the budget for Never, Now and the recommendation
-    - the rule of thumb ("keep it while at least ~131 pulls remain")
-    - a "use recommendation" link
+  - Each card lists its milestones as chips in the objective's color. A two-weapon card states the
+    modeled strategy (§2.4): "Strategy: {first move}, then chart for the fewest 5★s on average.",
+    e.g. "Give up the Fate Point toward A and chart B", with a "How it charts" disclosure listing
+    the min-E rules for its copies.
   - Each weapon card is one banner run, so Fate Points reset between weapon cards. If two consecutive
     weapon cards share weapons, show a hint: "Both from the same banner? Add the second weapon to
     this card."
@@ -818,8 +804,7 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
      counts without changing the budget, which stays as a dashed line. Going back: clicking the
      dashed line in either chart, or the panel's gold "Back to budget" button, which takes the
      place of its "your budget" badge so nothing on the page moves. A direct budget can take the
-     count ("Use N from the charts", beside the budget field). The engine keeps choosing
-     strategies at the budget.
+     count ("Use N from the charts", beside the budget field).
    - stacked above pulls needed on one x frame (the same margins and range), so the gold and
      budget lines continue from one chart into the other
    - **linear axes only**; no logit or other distorted scale. Tooltips and labels use the §3
@@ -830,8 +815,6 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
 2. **At your budget** panel:
    - big-number probability per milestone, with Guaranteed / Impossible badges, read down two
      columns when the panel is wide enough
-   - for objectives with switch timing: the chance at your budget for Never, Now and the
-     recommended timing
    - **"Where you'll end up"**: a stacked bar of the distribution over the furthest milestone
      reached. Two-weapon objectives show their completion step, and their A/B copy odds appear in a
      small sub-table. Its list also reads down its columns.
@@ -888,7 +871,6 @@ genshin-gacha-calc/
 │  │  │  ├─ plan/support-sg.ts  # Starglitter-mode support walks
 │  │  │  ├─ plan/compute.ts     # computePlan(input) → PlanResult
 │  │  │  ├─ model/history.ts    # "Find my counter": replay the latest 5★ results
-│  │  │  ├─ plan/strategy.ts    # Fate Point switch-timing candidates and recommendation
 │  │  │  ├─ testing/            # test oracles: pull-by-pull brute force, BigInt rational chain, path enumeration, per-pull Fate Point optimum, Starglitter support search
 │  │  │  ├─ methodology.ts      # the methodology page's figures, computed from params.ts
 │  │  │  ├─ index.ts            # public engine API
@@ -897,12 +879,12 @@ genshin-gacha-calc/
 │  │  ├─ sim/reference.ts       # pull-by-pull Monte Carlo of the real mechanics (tests only); *.validate.ts for npm run validate
 │  │  ├─ worker/engine.worker.ts, worker/client.ts, worker/protocol.ts
 │  │  ├─ state/schema.ts        # UiPlan (editable state), defaults, sanitizing, → PlanInput
-│  │  ├─ state/share.ts, state/storage.ts, state/fatepoint.ts (Fate Point control view model)
+│  │  ├─ state/share.ts, state/storage.ts, state/strategy.ts (a weapon card's first move in words)
 │  │  ├─ state/plan.svelte.ts   # $state store: validation, autosave, share links, engine results
 │  │  ├─ state/results.ts       # chart views of a PlanResult: series, outcome chain, quantiles, x range, table rows
 │  │  └─ components/
 │  │     ├─ PlanNotices (shared plan, unreadable link, blocked storage), SiteFooter, ScrollTable
-│  │     ├─ inputs/  StartState, ObjectiveList, CharacterCard, WeaponCard, FatePointControl, BudgetPanel, BudgetBar, CounterHelper, RadianceSetting, StarglitterControl
+│  │     ├─ inputs/  StartState, ObjectiveList, CharacterCard, WeaponCard, BudgetPanel, BudgetBar, CounterHelper, RadianceSetting, StarglitterControl
 │  │     ├─ charts/  MilestoneCurves, PullsNeeded, OutcomeBar, PityChart, palette.ts
 │  │     └─ results/ Results, AtBudget, ResultsTable, ProbText
 │  └─ routes/ layout.css (@import "tailwindcss"; theme tokens), +layout.svelte, +layout.ts (prerender), +page.svelte, +error.svelte, methodology/+page.svelte
@@ -959,17 +941,15 @@ Setup:
    - standard-5★ ownership: Starglitter per loss is exactly 0, 10 or 25 per branch, with
      `round(8t)` characters maxed, including copies beyond C6
 5. **Weapon policy**:
-   - value-iteration min-E equals brute-force minimum expected 5★s
+   - value-iteration min-E equals brute-force minimum expected 5★s, over every move the game
+     allows: keep, chart the other weapon, or re-chart the same one
    - a TypeScript port of the **per-pull** optimum DP (test-only; decisions before every pull,
-     including cancel-and-re-chart) checks the timing family:
-     - it stays within 0.52 pp on the Appendix A grid
-     - it is exact for A×1 + B×1 with a Fate Point toward A, e.g. 84.8189% at 193 pulls with switch
-       pity 62, versus 83.5265% for switching now or never
-   - the recommended k is computed from the composed result, with earlier objectives included. The
-     review's case is a guaranteed C0 first, then A×1 + B×1 with a Fate Point toward A, at 269
-     total pulls: keeping (88.40%) must beat switching now (87.84%), where a median-pulls proxy
-     picked wrong.
-   - the recommendation follows the committed budget, and an explicit choice survives budget changes
+     including cancel-and-re-chart) measures min-E's gap on the §2.4 grid: never above the optimum,
+     at most 4.52 pp, and at most 1.81 pp outside A×1 + B×1 with a Fate Point and no guarantee
+   - A×1 + B×1 with a Fate Point toward A takes 2.5625 μ pulls on average (keeping it: 2.625 μ)
+   - the first move uses the guarantee the objective starts with: A×2 + B×2 with a Fate Point
+     toward A keeps it after a character objective that leaves no guarantee, and gives it up when
+     the next 5★ is guaranteed featured
 6. **Monte Carlo reference simulator** (`sim/reference.ts`): pull-by-pull, joint 4★/5★ pity,
    per-item Starglitter with real ownership, and a running fate balance with conversion (Starglitter
    spent only once it has arrived). A separate `npm run validate` script, 1–2 × 10⁶ runs per
@@ -993,12 +973,12 @@ Setup:
 |---|---|---|
 | 0. Scaffold ✅ | sv project, Tailwind v4, Vitest, Playwright, adapter-static, CI (lint, check, test, build) | empty app deploys |
 | 1. Engine core ✅ | pity, character chain, Horner and composition, support analysis, Prob and format, brute-force and rational test oracles | tests 1–4 and 7 pass; `computePlan` works headless |
-| 2. Weapon objectives ✅ | weapon chain, both-weapon objectives, min-E solver, switch-timing kernels and recommendation, explainer | tests 5 pass |
+| 2. Weapon objectives ✅ | weapon chain, both-weapon objectives, min-E solver, switch-timing kernels and recommendation (removed 2026-10-24, §2.4), explainer | tests 5 pass |
 | 3. Inputs and state ✅ | starting state, objective cards with reorder, counter helper, counter-2 setting, currency panel, persistence | plans are editable, saved and validated |
 | 4. Visualizations ✅ | milestone curves (cumulative and per-pull, budget drag), budget panel, outcome bar, pulls-needed chart, table | e2e passes |
 | 5. Starglitter ✅ | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation | error budget met |
 | 6. Polish ✅ | methodology page from `params.ts`, accessibility pass, performance tuning, share links, empty and error states | release |
-| Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface), full per-pull Fate Point policy for later decisions, Chronicled Wish, primogem income planner, i18n | — |
+| Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface), Chronicled Wish, primogem income planner, i18n | — |
 
 **Phase 1 notes (2026-10-21).**
 - Some items in tests 1 and 4 depend on later phases, so they move there:
@@ -1516,6 +1496,33 @@ fails without its fix.
   tests.
 - Seventh review (`research/reviews/2026-10-22-codex-helper-fix-review-6-*`): no issues found.
 
+**Fixed min-E for two-weapon objectives (2026-10-24).** Switch timing is gone; every two-weapon
+objective follows min-E from its first pull (§2.4, decision and reasons there).
+- Removed: `plan/strategy.ts` (candidates, recommendation), `state/fatepoint.ts` and the
+  `FatePointControl` card control, the per-objective `fatePoint` choice in saved plans and share
+  links (dropped by sanitizing; there are no saved plans to migrate), and the "Assumes…" line in the
+  budget panel.
+- Engine: one kernel per objective again, with an ordinary first interval, so the split first
+  interval and its support segments are gone and Starglitter `rMin` is exact. Starglitter mode no
+  longer runs the pull-mode stages that only fed the recommendation.
+- The budget left `PlanInput`: the strategy was its only engine use. Its validation (`budget-range`)
+  moved to the main thread's input issues, and budget edits never recompute.
+- `PlanResult.strategies` keeps each two-weapon objective's start, first move and rules; the card
+  words the first move (`state/strategy.ts`).
+- Measured on the §2.4 grid: min-E is never above the per-pull optimum, at most 4.516 pp below it
+  (A×1 + B×1, Fate Point, 206 pulls) and at most 1.803 pp elsewhere. A×1 + B×1 with a Fate Point
+  takes 2.5625 μ = 136.454 pulls on average. The simulator's "R1 + R1, Fate Point toward A"
+  scenario, now under min-E, still agrees.
+- min-E now also considers re-charting the same weapon (cancelling the course gives up its Fate
+  Point), which the per-pull optimum always allowed but the solver and its brute-force check left
+  out. It helps only with the guarantee and at least 3 copies of one weapon wanted (§2.4): E for
+  fresh A×5 + B×5 drops from 11.9913 to 11.9667, by up to 0.078 5★s in any state, and the A×2 + B×3
+  gaps from 0.539 / 1.043 pp to 0.139 / 0.730 pp. Worst cases are unchanged. The card words that
+  first move as "Give up the Fate Point toward A and chart A again".
+- 178 unit tests (the switch-timing and control tests went; the min-E gap, mean-pulls, first-move
+  and re-charting tests are new; the brute force covers all three moves) and 51 Playwright tests
+  (the control's test now checks the card's strategy line).
+
 ---
 
 ## 8. Decisions and open questions
@@ -1533,9 +1540,11 @@ fails without its fix.
   Paimon.moe data drops every upload containing a Mizuki loss.
 - Radiance: the only UI-configurable part is the **50/50 win chance at counter 2** (advanced
   setting, default 54.49%). The rest of the model is fixed.
-- Fate Point strategy: for two-weapon objectives the player picks **when to give up the Fate Point
-  or switch charts** (never / now / if no 5★ by pity k), with the k best for their budget
-  recommended (§2.4). After the first 5★, the min-E policy is used.
+- Fate Point strategy (revised 2026-10-24): two-weapon objectives follow the fixed **min-E** policy
+  from the first pull (§2.4). The budget-dependent switch timing first shipped (never / now / if no
+  5★ by pity k, the k best for the budget recommended) was removed: hard to understand, complex,
+  and only relevant to players chasing 3 or more featured weapons from one banner, who top up
+  rather than hold a fixed budget. The budget is no longer an engine input.
 - Share links that replace a different saved plan back it up, with a "Restore my plan" banner
   (phase 3).
 - Starglitter mode: Impossible is exact. Guaranteed is a conservative bound (it ignores the 4★
@@ -1563,12 +1572,13 @@ fails without its fix.
 | Paimon.moe 50/50 rate: pre-5.0 / 5.2–5.4 / 5.5–7.1 | 51.66% / 55.09% / 58.71%. Post-5.5 is biased by the Mizuki upload filter |
 | Paimon.moe guaranteed wins ÷ losses: pre-5.0 / 5.2–5.4 / 5.5–7.1 | 0.970 / 0.997 / 1.050, the filter's signature |
 | E[5★] for A×1 + B×1 (fresh): min-expected vs never-abandon-Fate-Point | 2.5625 vs 2.6406 |
-| E[5★] for A×5 + B×5 (fresh): min-expected vs never-abandon-Fate-Point | 11.9913 vs 12.1405 |
+| E[5★] for A×5 + B×5 (fresh): min-expected vs never-abandon-Fate-Point | 11.9667 vs 12.1405 (11.9913 without re-charting the same weapon) |
 | Worst-case 5★ from fresh A×a + B×b, min-expected policy | equals minimax: 4, 6, 8, 8, 10, 12, 20 for (1,1), (1,2), (2,2), (1,3), (2,3), (1,5), (5,5) |
 | Earlier gaps against a reference that only decided at 5★ events (superseded) | min-E 3.2 × 10⁻³ fresh / 4.5 × 10⁻² with a Fate Point; minimax-first up to 2.1 × 10⁻¹; never-abandon up to 4.7 × 10⁻² |
-| Gap to the **per-pull** optimum, first move only (switch now or never) then min-E | up to 1.29 × 10⁻² (A×1 + B×1, Fate Point, 193 pulls) |
-| Gap to the per-pull optimum, **best switch pity k** then min-E | **≤ 5.2 × 10⁻³** over the tested grid; 0 for A×1 + B×1 with a Fate Point |
-| Best switch pity, A×1 + B×1, Fate Point toward A | k ≈ budget − 131 (137 → 6, 160 → 29, 193 → 62); keep from about 206 |
+| Gap to the **per-pull** optimum, **min-E from the first pull** (the app, §2.4) | **≤ 4.52 × 10⁻²** over the tested grid (A×1 + B×1, Fate Point, 206 pulls); ≤ 1.81 × 10⁻² elsewhere; 0 when at most two featured weapons are wanted from the banner, counting any already pulled |
+| Historical (switch timing, removed): first move only (switch now or never), then min-E | up to 1.29 × 10⁻² (A×1 + B×1, Fate Point, 193 pulls) |
+| Historical (switch timing, removed): **best switch pity k**, then min-E | ≤ 5.2 × 10⁻³ over the tested grid; 0 for A×1 + B×1 with a Fate Point |
+| Per-pull optimum, A×1 + B×1, Fate Point toward A | gives it up if no 5★ by pity ≈ budget − 131 (137 → 6, 160 → 29, 193 → 62); keeps it from about 206 |
 | P(needs a 4th 5★) after giving up the Fate Point now, A×1 + B×1, then min-E | 7.8% (P(done within 3) = 92.2%) |
 
 Sources:

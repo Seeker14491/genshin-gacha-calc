@@ -13,7 +13,6 @@ import {
 	type CounterEvidence,
 	type CurrencyBreakdown,
 	type CurrencySource,
-	type FatePointChoice,
 	type FiveStarResult,
 	type Issue,
 	type PlanInput,
@@ -44,8 +43,6 @@ export interface UiWeapon {
 	secondary: WeaponTarget | null;
 	/** Used only while this is the first weapon card (the live banner). */
 	banner: { fatePoints: 0 | 1; charted: WeaponSlot };
-	/** Explicit Fate Point timing; null follows the recommendation for the budget. */
-	fatePoint: FatePointChoice | null;
 }
 
 export type UiObjective = UiCharacter | UiWeapon;
@@ -114,8 +111,7 @@ export function newWeapon(taken: Iterable<string> = []): UiWeapon {
 		id: newId(taken),
 		primary: { name: '', current: 0, target: 1 },
 		secondary: null,
-		banner: { fatePoints: 0, charted: 'primary' },
-		fatePoint: null
+		banner: { fatePoints: 0, charted: 'primary' }
 	};
 }
 
@@ -209,9 +205,24 @@ function currencyIssues(plan: UiPlan): Issue[] {
 	});
 }
 
-/** Input checks the engine can't see (it only gets pulls). */
+/** A direct budget must be a whole number. */
+function budgetIssues(plan: UiPlan): Issue[] {
+	const { mode, pulls, starglitter } = plan.budget;
+	if (mode !== 'pulls' || pulls === null || (Number.isInteger(pulls) && pulls >= 0)) return [];
+	const unit = starglitter.on ? 'fates' : 'pulls';
+	return [
+		{
+			severity: 'error',
+			path: 'budget',
+			code: 'budget-range',
+			message: `The budget must be a whole number of ${unit}.`
+		}
+	];
+}
+
+/** Input checks the engine can't see: it gets neither the budget nor the currency. */
 export function uiIssues(plan: UiPlan): Issue[] {
-	const issues = currencyIssues(plan);
+	const issues = [...budgetIssues(plan), ...currencyIssues(plan)];
 	if (plan.objectives.length > MAX_OBJECTIVES) {
 		issues.push({
 			severity: 'error',
@@ -237,7 +248,6 @@ export function starglitterLeftover(plan: UiPlan): number {
 export function toPlanInput(plan: UiPlan): PlanInput {
 	const n = (x: number | null) => x ?? NaN;
 	const first = firstWeaponIndex(plan);
-	const budget = budgetView(plan).pulls;
 	const input: PlanInput = {
 		start: {
 			character: {
@@ -256,12 +266,10 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 				id: o.id,
 				primary: { ...o.primary },
 				...(o.secondary && { secondary: { ...o.secondary } }),
-				...(i === first && { banner: { ...o.banner } }),
-				...(o.secondary && o.fatePoint && { fatePoint: { ...o.fatePoint } })
+				...(i === first && { banner: { ...o.banner } })
 			};
 		})
 	};
-	if (budget !== null) input.budget = budget;
 	if (plan.budget.starglitter.on) {
 		input.starglitter = {
 			maxedShare: plan.budget.starglitter.maxedShare,
@@ -345,16 +353,6 @@ function sanitizeTarget(x: unknown, fallback: WeaponTarget): WeaponTarget {
 	};
 }
 
-function sanitizeChoice(x: unknown): FatePointChoice | null {
-	if (!isObj(x)) return null;
-	const k = x.switchAt;
-	if (k !== 'never' && k !== 'now' && !(typeof k === 'number' && Number.isFinite(k))) return null;
-	const out: FatePointChoice = { switchAt: k };
-	if (SLOTS.includes(x.hold as WeaponSlot)) out.hold = x.hold as WeaponSlot;
-	if (SLOTS.includes(x.to as WeaponSlot)) out.to = x.to as WeaponSlot;
-	return out;
-}
-
 function sanitizeObjective(x: unknown): UiObjective | null {
 	if (!isObj(x)) return null;
 	const id = typeof x.id === 'string' && /^[\w-]{1,32}$/.test(x.id) ? x.id : '';
@@ -379,8 +377,7 @@ function sanitizeObjective(x: unknown): UiObjective | null {
 			banner: {
 				fatePoints: oneOf(banner.fatePoints, [0, 1] as const, 0),
 				charted: oneOf(banner.charted, SLOTS, 'primary')
-			},
-			fatePoint: sanitizeChoice(x.fatePoint)
+			}
 		};
 	}
 	return null;

@@ -4,14 +4,13 @@
 // largest "5 × pulls so far − refunds received before the pull" up to it.
 //
 // The engine's own pieces it reuses are the per-pull rates, the 4★ stationary start (the player
-// does not enter 4★ pity, so both share that prior) and the weapon policy (the resolved strategy,
-// then min-E). Everything that composes them is independent.
+// does not enter 4★ pity, so both share that prior) and the weapon policy (min-E). Everything that
+// composes them is independent.
 import { radianceRates, type Counter } from '../engine/model/character';
 import { COPIES_TO_C6, FOUR_STAR, POOLS, STARGLITTER, type Banner } from '../engine/model/params';
 import { rate } from '../engine/model/pity';
 import { maxedCount, rate4, stationary4 } from '../engine/model/starglitter';
-import { minEDecision, type Decision, type Item, type WeaponState } from '../engine/model/weapon';
-import type { ResolvedObjective } from '../engine/plan/kernels';
+import { minEDecision, type Item, type WeaponState } from '../engine/model/weapon';
 import { milestoneCount, type NormalizedPlan } from '../engine/plan/normalize';
 
 export interface SimResult {
@@ -56,14 +55,9 @@ const MAXED = 1000;
 const copyRefund = (table: readonly number[], copies: number) =>
 	table[copies === 0 ? 0 : copies < COPIES_TO_C6 ? 1 : 2];
 
-export function simulate(
-	plan: NormalizedPlan,
-	objectives: ResolvedObjective[],
-	t: number,
-	runs: number,
-	seed = 1
-): SimResult {
+export function simulate(plan: NormalizedPlan, t: number, runs: number, seed = 1): SimResult {
 	const R = rng(seed);
+	const { objectives } = plan;
 	const counts = objectives.map(milestoneCount);
 	// Every interval is at most 90 pulls and a character objective needs at most 2 × copies 5★s.
 	let bound = 100;
@@ -180,12 +174,8 @@ export function simulate(
 				return;
 			}
 			let s: WeaponState = { a: o.a, b: o.b, fp: o.start.fp, chart: o.start.chart, g: weaponG };
-			let d: Decision | null = null;
+			let dec = minEDecision(s);
 			while (s.a > 0 || s.b > 0) {
-				// Before the objective's first 5★: the held chart until the switch pity, then the switch.
-				const dec =
-					d ??
-					(o.strategy.to && weaponPity >= o.strategy.switchAt ? o.strategy.to : o.strategy.hold);
 				weaponPity++;
 				if (!pull('weapon', weaponPity)) continue;
 				weaponPity = 0;
@@ -209,7 +199,7 @@ export function simulate(
 				if (o.b > 0 && next.a === 0 && next.b === 0) record(oi, o.a + o.b);
 				received += STARGLITTER.weapon5;
 				s = next;
-				d = minEDecision(s);
+				dec = minEDecision(s);
 			}
 			weaponG = s.g;
 		});

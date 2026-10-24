@@ -2,8 +2,8 @@
 //
 // State at a 5★: copies of A and B still needed, Fate Points (0/1), charted weapon and the featured
 // guarantee g. A decision (fp, chart) can be taken before any pull; changing the chart, or
-// cancelling and re-charting, resets fp to 0 and leaves g alone. After an objective's first 5★ the
-// fixed min-expected-5★ policy (min-E) decides at every 5★.
+// cancelling and re-charting, resets fp to 0 and leaves g alone. The fixed min-expected-5★ policy
+// (min-E) decides before an objective's first pull and again after every 5★.
 
 export type Slot = 'A' | 'B';
 export type Item = Slot | 'S';
@@ -68,26 +68,31 @@ export function stateAt(i: number): WeaponState {
 	};
 }
 
-/** Decisions available at a 5★ under the min-E policy: keep, or chart the other weapon. */
+/**
+ * Decisions available before a 5★, in tie-break order: keep, chart the other weapon, or re-chart
+ * the same one (giving up its Fate Point; the same as keeping without one).
+ */
 function minEActions(s: WeaponState): Decision[] {
 	return [
 		{ fp: s.fp, chart: s.chart },
-		{ fp: 0, chart: other(s.chart) }
+		{ fp: 0, chart: other(s.chart) },
+		{ fp: 0, chart: s.chart }
 	];
 }
 
 interface MinE {
 	/** Expected further 5★s from each state (at a 5★ decision point). */
 	E: Float64Array;
-	/** 1 when min-E switches charts in this state. */
-	switches: Uint8Array;
+	/** The min-E decision in each state, as an index into `minEActions`. */
+	action: Uint8Array;
 }
 
 let minE: MinE | null = null;
 
 /**
  * Min-expected-5★ stationary policy by value iteration over all ≤ 288 states. Ties (within 1e-12)
- * keep the current chart; exact ties only occur between the two symmetric charts.
+ * take the first action in `minEActions` order; exact ties only occur between the two symmetric
+ * charts.
  */
 export function minExpectedPolicy(): MinE {
 	if (minE) return minE;
@@ -111,22 +116,21 @@ export function minExpectedPolicy(): MinE {
 		}
 		if (delta < 1e-15) break;
 	}
-	const switches = new Uint8Array(STATE_COUNT);
+	const action = new Uint8Array(STATE_COUNT);
 	for (let i = 0; i < STATE_COUNT; i++) {
 		const s = stateAt(i);
 		if (s.a === 0 && s.b === 0) continue;
-		const [keep, sw] = minEActions(s).map((d) => q(s, d, E));
-		switches[i] = sw < keep - 1e-12 ? 1 : 0;
+		const qs = minEActions(s).map((d) => q(s, d, E));
+		const best = Math.min(...qs);
+		action[i] = qs.findIndex((v) => v <= best + 1e-12);
 	}
-	minE = { E, switches };
+	minE = { E, action };
 	return minE;
 }
 
 /** The min-E decision at a 5★ in state s. */
 export function minEDecision(s: WeaponState): Decision {
-	return minExpectedPolicy().switches[stateIndex(s)]
-		? { fp: 0, chart: other(s.chart) }
-		: { fp: s.fp, chart: s.chart };
+	return minEActions(s)[minExpectedPolicy().action[stateIndex(s)]];
 }
 
 export interface WeaponChainResult {
@@ -140,10 +144,10 @@ export interface WeaponChainResult {
 }
 
 /**
- * Steps the chain once per 5★ from `start` (copies still needed, fp, chart, g). The first 5★ uses
- * decision `first`; every later one uses min-E. Reachability is tracked alongside probabilities.
+ * Steps the chain once per 5★ from `start` (copies still needed, fp, chart, g), with min-E deciding
+ * before every 5★. Reachability is tracked alongside probabilities.
  */
-export function runWeaponChain(start: WeaponState, first: Decision): WeaponChainResult {
+export function runWeaponChain(start: WeaponState): WeaponChainResult {
 	const a0 = start.a;
 	const b0 = start.b;
 	const count = a0 + b0 + (b0 > 0 ? 1 : 0);
@@ -165,7 +169,7 @@ export function runWeaponChain(start: WeaponState, first: Decision): WeaponChain
 		for (let i = 0; i < STATE_COUNT; i++) {
 			if (!reach[i]) continue;
 			const s = stateAt(i);
-			const d = n === 1 ? first : minEDecision(s);
+			const d = minEDecision(s);
 			for (const o of weaponOutcomes(d, s.g)) {
 				const w = mass[i] * o.p;
 				const t = weaponStep(s, d, o.item);
@@ -216,7 +220,8 @@ export function runWeaponChain(start: WeaponState, first: Decision): WeaponChain
 /**
  * The min-E policy for a two-weapon objective, in words. Without a Fate Point it charts the
  * weapon with more copies left; with one, it keeps it unless the other weapon needs enough more
- * copies. The thresholds are read from the solved policy over the objective's reachable states.
+ * copies, then charts the other weapon or, with the guarantee, sometimes the same one again. The
+ * thresholds are read from the solved policy over the objective's reachable states.
  */
 export function explainMinE(aMax: number, bMax: number, names: { A: string; B: string }): string[] {
 	if (bMax === 0) return [`Keep ${names.A} charted.`];
@@ -243,10 +248,15 @@ export function explainMinE(aMax: number, bMax: number, names: { A: string; B: s
 			: 'Without a Fate Point, chart the weapon the solved policy picks for your copies left.'
 	);
 	out.push('Once one weapon is complete, chart the other.');
-	// With a Fate Point toward a weapon with x copies left and y left of the other weapon.
+	// With a Fate Point toward a weapon with x copies left and y left of the other weapon. Giving it
+	// up charts the other weapon, or the same one again when x > y: check that over the states.
 	const xMax = Math.max(aMax, bMax);
 	const rules: string[] = [];
+	let sameAgain = false;
+	let chartRule = true;
+	let unnamed = false;
 	for (let x = 1; x <= xMax; x++) {
+		let otherOnly = true;
 		const ys = (g: boolean) => {
 			const set: number[] = [];
 			const all: number[] = [];
@@ -258,39 +268,46 @@ export function explainMinE(aMax: number, bMax: number, names: { A: string; B: s
 					const s: WeaponState =
 						chart === 'A' ? { a: x, b: y, fp: 1, chart, g } : { a: y, b: x, fp: 1, chart, g };
 					all.push(y);
-					if (decide(s).fp === 0) set.push(y);
+					const d = decide(s);
+					if (d.fp === 1) continue;
+					set.push(y);
+					const same = d.chart === chart;
+					if (same) sameAgain = true;
+					if (same) otherOnly = false;
+					if (same !== x > y) chartRule = false;
 				}
 			}
-			return { switchAt: [...new Set(set)].sort((p, q) => p - q), all: [...new Set(all)] };
+			return { giveUp: [...new Set(set)].sort((p, q) => p - q), all: [...new Set(all)] };
 		};
 		const g0 = ys(false);
 		const g1 = ys(true);
-		if (g0.all.length === 0 || (g0.switchAt.length === 0 && g1.switchAt.length === 0)) continue;
-		const threshold = (r: { switchAt: number[]; all: number[] }) => {
-			if (r.switchAt.length === 0) return Infinity;
-			const t = r.switchAt[0];
-			const upward = r.all.every((y) => y >= t === r.switchAt.includes(y));
+		if (g0.all.length === 0 || (g0.giveUp.length === 0 && g1.giveUp.length === 0)) continue;
+		const threshold = (r: { giveUp: number[]; all: number[] }) => {
+			if (r.giveUp.length === 0) return Infinity;
+			const t = r.giveUp[0];
+			const upward = r.all.every((y) => y >= t === r.giveUp.includes(y));
 			return upward ? t : NaN;
 		};
 		const t0 = threshold(g0);
 		const t1 = threshold(g1);
 		const more = (n: number) => `${n} more ${n === 1 ? 'copy' : 'copies'}`;
 		const head = `With a Fate Point toward a weapon that needs ${more(x)}`;
+		if (t0 === 1 && t1 === 1 && otherOnly) {
+			rules.push(`${head}: give it up and chart the other weapon.`);
+			continue;
+		}
+		unnamed = true;
 		if (Number.isNaN(t0) || Number.isNaN(t1)) {
 			rules.push(`${head}, the choice depends on the exact copies left; follow the policy table.`);
-		} else if (t0 === 1 && t1 === 1) {
-			rules.push(`${head}: give it up and chart the other weapon.`);
 		} else if (t0 === t1) {
-			rules.push(
-				`${head}: give it up for the other weapon if that one needs at least ${more(t0)}.`
-			);
+			rules.push(`${head}: give it up if the other weapon needs at least ${more(t0)}.`);
 		} else if (t0 === Infinity) {
 			rules.push(
-				`${head}: give it up for the other weapon only when your next 5★ is guaranteed featured and the other needs at least ${more(t1)}.`
+				`${head}: give it up only when your next 5★ is guaranteed featured and the other weapon needs at least ${more(t1)}.`
 			);
 		} else {
 			rules.push(
-				`${head}: give it up for the other weapon if that one needs at least ${more(t0)} (${t1} when your next 5★ is guaranteed featured).`
+				`${head}: give it up if the other weapon needs at least ${more(t0)} (${t1} when your next 5★ is guaranteed featured).`
 			);
 		}
 	}
@@ -298,5 +315,14 @@ export function explainMinE(aMax: number, bMax: number, names: { A: string; B: s
 		...(rules.length ? rules : ['With a Fate Point toward a weapon you still need, keep it.'])
 	);
 	if (rules.length) out.push('Otherwise keep a Fate Point toward a weapon you still need.');
+	if (unnamed) {
+		out.push(
+			!chartRule
+				? 'When you give up a Fate Point, chart the weapon the solved policy picks for your copies left.'
+				: sameAgain
+					? 'When you give up a Fate Point, chart the other weapon, or the same one again if it needs more copies than the other.'
+					: 'When you give up a Fate Point, chart the other weapon.'
+		);
+	}
 	return out;
 }

@@ -22,15 +22,14 @@ const weapon = (a: number, id = 'w'): Objective => ({
 const plan = (
 	objectives: Objective[],
 	maxedShare: number,
-	o: { pity?: number; guaranteed?: boolean; leftover?: number; budget?: number } = {}
+	o: { pity?: number; guaranteed?: boolean; leftover?: number } = {}
 ): PlanInput => ({
 	start: {
 		character: { pity: o.pity ?? 0, guaranteed: o.guaranteed ?? false, counter: 1 },
 		weapon: { pity: 0, guaranteed: false }
 	},
 	objectives,
-	starglitter: { maxedShare, leftover: o.leftover },
-	budget: o.budget
+	starglitter: { maxedShare, leftover: o.leftover }
 });
 
 describe('Starglitter mode (PLAN.md §2.6)', () => {
@@ -92,13 +91,10 @@ describe('Starglitter mode (PLAN.md §2.6)', () => {
 		}
 	});
 
-	it('validates the slider and the leftover, and names the budget unit', () => {
+	it('validates the slider and the leftover', () => {
 		const codes = (input: PlanInput) => computePlan(input).issues.map((i) => i.code);
 		expect(codes(plan([char(-1, 0)], 1.5))).toContain('maxed-share');
 		expect(codes(plan([char(-1, 0)], 0.5, { leftover: -1 }))).toContain('leftover-range');
-		const bad = computePlan(plan([char(-1, 0)], 0.5, { budget: 2.5 }));
-		expect(bad.ok).toBe(false);
-		expect(bad.issues[0].message).toBe('The budget must be a whole number of fates.');
 	});
 
 	it('shows the floor instead of digits it cannot resolve', () => {

@@ -1,14 +1,11 @@
 <script lang="ts">
 	// "At your budget" (PLAN.md §4.3, item 2): every milestone's chance within the budget as a big
-	// number with exact Impossible / Guaranteed badges, the Fate Point options for two-weapon
-	// objectives, and where you'll end up. Or at another pull count picked on the charts, with a way
-	// back that takes the place of the "your budget" badge, so nothing moves. Milestones run down two
-	// columns when the panel is wide enough.
+	// number with exact Impossible / Guaranteed badges, and where you'll end up. Or at another pull
+	// count picked on the charts, with a way back that takes the place of the "your budget" badge, so
+	// nothing moves. Milestones run down two columns when the panel is wide enough.
 	import { DEFAULT_COUNTER2_WIN, probAt, type PlanResult } from '#lib/engine/index.js';
-	import { describeOption } from '#lib/state/fatepoint.js';
 	import { store } from '#lib/state/plan.svelte.js';
 	import { unitWords, type Series } from '#lib/state/results.js';
-	import { weaponNames } from '#lib/state/schema.js';
 	import OutcomeBar from '../charts/OutcomeBar.svelte';
 	import Segmented from '../inputs/Segmented.svelte';
 	import ProbText from './ProbText.svelte';
@@ -29,20 +26,6 @@
 		return out;
 	});
 	const fmt = (n: number) => n.toLocaleString('en-US');
-
-	const SOURCE = {
-		explicit: 'your choice',
-		budget: 'best at your budget',
-		dominant: 'best at every budget',
-		'no-budget': 'recommended'
-	} as const;
-
-	function strategyLine(objectiveId: string, index: number) {
-		const info = result.strategies.find((s) => s.objectiveId === objectiveId);
-		const o = store.plan.objectives[index];
-		if (!info || !info.showControl || o?.kind !== 'weapon') return null;
-		return { info, names: weaponNames(o, index) };
-	}
 </script>
 
 <section class="@container space-y-4 card" aria-labelledby="results-title">
@@ -101,7 +84,6 @@
 		<!-- ARIA tables of divs, so their rows can flow down columns. -->
 		<div class="gap-x-8 {series.length > 1 ? '@xl:columns-2' : ''}" aria-live="polite">
 			{#each groups as g, gi (g.index)}
-				{@const strategy = strategyLine(g.items[0].m.objectiveId, g.index)}
 				<div role="table" class={gi > 0 ? 'mt-4' : ''}>
 					<div role="row" class="sr-only">
 						<span role="columnheader">Milestone</span>
@@ -134,20 +116,6 @@
 						</div>
 					{/each}
 				</div>
-				{#if strategy}
-					{@const { info, names } = strategy}
-					{@const rec = info.options[info.recommended]}
-					<p class="mt-1 break-before-avoid break-inside-avoid text-xs text-muted">
-						Assumes: {describeOption(info.options[info.selected], info, names)}
-						({SOURCE[info.source]}).
-						<!-- The options' own chances are in pulls; next to Starglitter-mode chances they
-						     mislead. They are at the budget, whatever the pull count shown. -->
-						{#if info.selected !== info.recommended && rec.atBudget && result.unit === 'pulls'}
-							The recommended choice gives
-							<ProbText prob={rec.atBudget} {precision} badges={false} /> for both weapons at your budget.
-						{/if}
-					</p>
-				{/if}
 			{/each}
 		</div>
 		{#if series.length}

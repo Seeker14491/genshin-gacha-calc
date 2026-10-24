@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { WeaponSlot, WeaponTarget } from '#lib/engine/index.js';
-	import { describeOption } from '#lib/state/fatepoint.js';
 	import { store } from '#lib/state/plan.svelte.js';
 	import {
 		defaultWeaponName,
@@ -8,8 +7,8 @@
 		weaponNames,
 		type UiWeapon
 	} from '#lib/state/schema.js';
+	import { firstMove } from '#lib/state/strategy.js';
 	import Chips from './Chips.svelte';
-	import FatePointControl from './FatePointControl.svelte';
 	import FieldIssues from './FieldIssues.svelte';
 	import Segmented from './Segmented.svelte';
 	import Toggle from './Toggle.svelte';
@@ -37,17 +36,7 @@
 	}
 	function setBoth(want: boolean) {
 		o.secondary = want ? { name: '', current: 0, target: 1 } : null;
-		o.fatePoint = null;
 		if (!want) o.banner.charted = 'primary';
-	}
-	// A different banner state invalidates an explicit timing choice.
-	function setFatePoints(v: 0 | 1) {
-		o.banner.fatePoints = v;
-		o.fatePoint = null;
-	}
-	function setCharted(v: WeaponSlot) {
-		o.banner.charted = v;
-		o.fatePoint = null;
 	}
 </script>
 
@@ -113,7 +102,7 @@
 				<Segmented
 					legend="Fate Points"
 					size="sm"
-					bind:value={() => o.banner.fatePoints, setFatePoints}
+					bind:value={o.banner.fatePoints}
 					options={[
 						{ value: 0, label: '0' },
 						{ value: 1, label: '1' }
@@ -122,7 +111,7 @@
 				<Segmented
 					legend="Epitomized Path charted to"
 					size="sm"
-					bind:value={() => o.banner.charted, setCharted}
+					bind:value={o.banner.charted}
 					options={[
 						{ value: 'primary', label: names.primary },
 						{ value: 'secondary', label: o.secondary ? names.secondary : 'the other weapon' }
@@ -145,20 +134,15 @@
 	<Chips {o} {index} {names} />
 
 	{#if info}
-		{#if info.showControl}
-			<FatePointControl {o} {info} {names} />
-		{:else}
-			<p class="text-sm">
-				<span class="font-medium">Strategy:</span>
-				{describeOption(info.options[info.selected], info, names)}. It is the best at every budget.
-			</p>
-		{/if}
+		<p class="text-sm">
+			<span class="font-medium">Strategy:</span>
+			{firstMove(info, names)}, then chart for the fewest 5★s on average.
+		</p>
 		<details class="text-sm">
-			<summary class="cursor-pointer text-muted select-none">After the first 5★</summary>
+			<summary class="cursor-pointer text-muted select-none">How it charts</summary>
 			<ul class="mt-1 list-disc space-y-0.5 pl-5 text-xs text-muted">
-				{#each info.afterFirst as line, i (i)}<li>{line}</li>{/each}
+				{#each info.rules as line, i (i)}<li>{line}</li>{/each}
 			</ul>
 		</details>
 	{/if}
-	<FieldIssues issues={store.issuesAt(`${path}.fatePoint.switchAt`)} />
 </div>

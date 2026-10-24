@@ -62,8 +62,9 @@ function solve(A: number[][], rhs: number[]): number[] | null {
 }
 
 /**
- * Brute-force minimum expected 5★s: level by level in (a, b), every one of the 2⁸ stationary local
- * policies over (fp, chart, g) is solved exactly, and the pointwise minimum is taken.
+ * Brute-force minimum expected 5★s: level by level in (a, b), every stationary local policy over
+ * (fp, chart, g) is solved exactly, and the pointwise minimum is taken. Each state keeps or charts
+ * the other weapon, and with a Fate Point may also re-chart the same one: 2⁴ · 3⁴ policies.
  */
 function bruteForceMinE(aMax: number, bMax: number): Map<number, number> {
 	const best = new Map<number, number>();
@@ -74,12 +75,17 @@ function bruteForceMinE(aMax: number, bMax: number): Map<number, number> {
 			const lIdx = (s: WeaponState) =>
 				local.findIndex((l) => l.fp === s.fp && l.chart === s.chart && l.g === s.g);
 			const mins = local.map(() => Infinity);
-			for (let mask = 0; mask < 256; mask++) {
+			const choices = local.map((s) => (s.fp === 1 ? 3 : 2));
+			const total = choices.reduce((x, y) => x * y, 1);
+			for (let code = 0; code < total; code++) {
 				const A = local.map(() => local.map(() => 0));
 				const rhs = local.map(() => 1);
+				let rest = code;
 				local.forEach((s, i) => {
+					const c = rest % choices[i];
+					rest = Math.floor(rest / choices[i]);
 					A[i][i] += 1;
-					const d: Decision = (mask >> i) & 1 ? { fp: 0, chart: other(s.chart) } : s;
+					const d: Decision = c === 0 ? s : { fp: 0, chart: c === 1 ? other(s.chart) : s.chart };
 					for (const o of weaponOutcomes(d, s.g)) {
 						const t = weaponStep(s, d, o.item);
 						if (t.a === 0 && t.b === 0) continue;
@@ -124,7 +130,7 @@ describe('min-expected-5★ policy (PLAN.md §2.4, §6.5)', () => {
 		const { E } = minExpectedPolicy();
 		const fresh = (a: number, b: number) => stateIndex({ a, b, fp: 0, chart: 'A', g: false });
 		expect(E[fresh(1, 1)]).toBeCloseTo(2.5625, 12);
-		expect(E[fresh(5, 5)].toFixed(4)).toBe('11.9913');
+		expect(E[fresh(5, 5)].toFixed(4)).toBe('11.9667'); // 11.9913 without re-charting the same weapon
 		expect(E[stateIndex({ a: 1, b: 1, fp: 1, chart: 'A', g: false })]).toBeCloseTo(2.5625, 12);
 		// "Never abandon a Fate Point": keep it; without one, chart the weapon with more copies left.
 		const never = evaluatePolicy((s) => {
@@ -141,7 +147,7 @@ describe('min-expected-5★ policy (PLAN.md §2.4, §6.5)', () => {
 	it('worst case 5★s under min-E equals minimax', () => {
 		const worst = (a: number, b: number) => {
 			const s0: WeaponState = { a, b, fp: 0, chart: 'A', g: false };
-			return runWeaponChain(s0, minEDecision(s0)).endN.max;
+			return runWeaponChain(s0).endN.max;
 		};
 		const cases: [number, number, number][] = [
 			[1, 1, 4],
@@ -156,18 +162,19 @@ describe('min-expected-5★ policy (PLAN.md §2.4, §6.5)', () => {
 	});
 
 	it('the Fate Point tradeoff: A×1 + B×1 holding a Fate Point toward A', () => {
-		const s0: WeaponState = { a: 1, b: 1, fp: 1, chart: 'A', g: false };
-		const cum = (d: Decision, n: number) =>
-			runWeaponChain(s0, d)
+		const cum = (s0: WeaponState, n: number) =>
+			runWeaponChain(s0)
 				.end.slice(0, n)
 				.reduce((x, y) => x + y, 0);
-		// Keeping: done within two 5★s 37.5%, always within three.
-		expect(cum(s0, 2)).toBeCloseTo(0.375, 15);
-		expect(cum(s0, 3)).toBeCloseTo(1, 15);
-		// Giving it up: 51.6% within two, 7.8% need a fourth.
-		const give: Decision = { fp: 0, chart: 'B' };
-		expect((cum(give, 2) * 100).toFixed(1)).toBe('51.6');
-		expect(((1 - cum(give, 3)) * 100).toFixed(1)).toBe('7.8');
+		// Keeping it: A, then B from a fresh chart. Done within two 5★s 37.5%, always within three.
+		const afterA: WeaponState = { a: 0, b: 1, fp: 0, chart: 'A', g: false };
+		expect(cum(afterA, 1)).toBeCloseTo(0.375, 15);
+		expect(cum(afterA, 2)).toBeCloseTo(1, 15);
+		// min-E gives it up: 51.6% within two, 7.8% need a fourth.
+		const s0: WeaponState = { a: 1, b: 1, fp: 1, chart: 'A', g: false };
+		expect(minEDecision(s0)).toEqual({ fp: 0, chart: 'B' });
+		expect((cum(s0, 2) * 100).toFixed(1)).toBe('51.6');
+		expect(((1 - cum(s0, 3)) * 100).toFixed(1)).toBe('7.8');
 	});
 
 	it('chains: milestones and completion are complete distributions', () => {
@@ -182,7 +189,7 @@ describe('min-expected-5★ policy (PLAN.md §2.4, §6.5)', () => {
 				{ a, b, fp: 0, chart: 'A', g: false },
 				{ a, b, fp: 1, chart: 'B', g: true }
 			] as WeaponState[]) {
-				const c = runWeaponChain(s0, minEDecision(s0));
+				const c = runWeaponChain(s0);
 				for (const m of [...c.milestone, c.end]) {
 					expect(Math.abs(m.reduce((x, y) => x + y, 0) - 1)).toBeLessThan(1e-14);
 				}
@@ -202,16 +209,45 @@ describe('min-expected-5★ policy (PLAN.md §2.4, §6.5)', () => {
 		]);
 		const big = explainMinE(5, 5, names);
 		expect(big).toContain(
-			'With a Fate Point toward a weapon that needs 2 more copies: give it up for the other weapon if that one needs at least 3 more copies (2 when your next 5★ is guaranteed featured).'
+			'With a Fate Point toward a weapon that needs 2 more copies: give it up if the other weapon needs at least 3 more copies (2 when your next 5★ is guaranteed featured).'
 		);
 		expect(big).toContain(
-			'With a Fate Point toward a weapon that needs 5 more copies: give it up for the other weapon only when your next 5★ is guaranteed featured and the other needs at least 4 more copies.'
+			'With a Fate Point toward a weapon that needs 5 more copies: give it up only when your next 5★ is guaranteed featured and the other weapon needs at least 3 more copies.'
+		);
+		expect(big.at(-1)).toBe(
+			'When you give up a Fate Point, chart the other weapon, or the same one again if it needs more copies than the other.'
+		);
+		expect(explainMinE(2, 2, names).at(-1)).toBe(
+			'When you give up a Fate Point, chart the other weapon.'
 		);
 		// Every sentence agrees with the solved policy: spot-check the thresholds it states.
-		expect(minEDecision({ a: 2, b: 3, fp: 1, chart: 'A', g: false }).fp).toBe(0);
-		expect(minEDecision({ a: 2, b: 2, fp: 1, chart: 'A', g: false }).fp).toBe(1);
-		expect(minEDecision({ a: 2, b: 2, fp: 1, chart: 'A', g: true }).fp).toBe(0);
-		expect(minEDecision({ a: 5, b: 3, fp: 1, chart: 'A', g: true }).fp).toBe(1);
-		expect(minEDecision({ a: 5, b: 4, fp: 1, chart: 'A', g: true }).fp).toBe(0);
+		const at = (a: number, b: number, g: boolean) => minEDecision({ a, b, fp: 1, chart: 'A', g });
+		expect(at(2, 3, false)).toEqual({ fp: 0, chart: 'B' });
+		expect(at(2, 2, false)).toEqual({ fp: 1, chart: 'A' });
+		expect(at(2, 2, true)).toEqual({ fp: 0, chart: 'B' });
+		expect(at(5, 2, true)).toEqual({ fp: 1, chart: 'A' });
+		expect(at(5, 3, true)).toEqual({ fp: 0, chart: 'A' });
+		expect(at(5, 4, true)).toEqual({ fp: 0, chart: 'A' });
+		expect(at(5, 5, true)).toEqual({ fp: 0, chart: 'B' });
+	});
+
+	it('re-charting the same weapon can beat keeping its Fate Point and charting the other', () => {
+		// A×3 + B×2, Fate Point toward A, next 5★ guaranteed featured. Keeping makes it a sure A;
+		// giving it up makes it A or B, both wanted, and B leaves a fresh Fate Point toward A.
+		const s: WeaponState = { a: 3, b: 2, fp: 1, chart: 'A', g: true };
+		const { E } = minExpectedPolicy();
+		const value = (d: Decision) =>
+			1 +
+			weaponOutcomes(d, s.g).reduce((sum, o) => {
+				const t = weaponStep(s, d, o.item);
+				return sum + o.p * E[stateIndex(t)];
+			}, 0);
+		const keep = value({ fp: 1, chart: 'A' });
+		const switchB = value({ fp: 0, chart: 'B' });
+		const again = value({ fp: 0, chart: 'A' });
+		expect(minEDecision(s)).toEqual({ fp: 0, chart: 'A' });
+		expect(E[stateIndex(s)]).toBeCloseTo(again, 13);
+		expect(keep - again).toBeGreaterThan(0.05);
+		expect(switchB - again).toBeGreaterThan(0.1);
 	});
 });

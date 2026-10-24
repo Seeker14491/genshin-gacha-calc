@@ -1,23 +1,16 @@
 // Test oracle: a pull-by-pull Markov chain over the full state (objective, progress, both banners'
 // pity and guarantee, Radiance counter, Fate Points and chart) with no timing/outcome decomposition
-// (PLAN.md §6.2). It re-implements the rates, the outcome tables and the switch rule from the raw
-// constants. It shares only `params.ts`, the starting counter odds and the min-E policy table with
-// the engine; the policy table is checked separately against a brute-force minimization.
+// (PLAN.md §6.2). It re-implements the rates and the outcome tables from the raw constants. It
+// shares only `params.ts`, the starting counter odds and the min-E policy table with the engine; the
+// policy table is checked separately against a brute-force minimization.
 import { PITY, RADIANCE, type Banner } from '../model/params';
-import { minEDecision, type Decision, type Slot } from '../model/weapon';
+import { minEDecision, type Slot } from '../model/weapon';
 import type { NormalizedPlan } from '../plan/normalize';
 
 function rate(banner: Banner, k: number): number {
 	const c = PITY[banner];
 	if (k >= c.hard) return 1;
 	return Math.min(1, c.base + c.step * Math.max(0, k - c.softStart + 1));
-}
-
-/** A weapon objective's strategy: hold while pity < k, then `to`; min-E after the first 5★. */
-export interface OracleStrategy {
-	hold: Decision;
-	to: Decision | null;
-	k: number;
 }
 
 interface S {
@@ -29,18 +22,17 @@ interface S {
 	// Weapon banner.
 	wp: number;
 	wg: number;
-	// Progress in objective i: character copies, or weapon copies left / Fate Point / chart.
+	// Progress in objective i: character copies, or weapon copies left and min-E's decision for the
+	// next 5★ (Fate Point, chart).
 	k: number;
 	a: number;
 	b: number;
 	fp: 0 | 1;
 	chart: Slot;
-	/** 1 before the objective's first 5★ (the switch rule applies), 0 after. */
-	first: number;
 }
 
 const keyOf = (s: S) =>
-	`${s.i},${s.cp},${s.cg},${s.c},${s.wp},${s.wg},${s.k},${s.a},${s.b},${s.fp},${s.chart},${s.first}`;
+	`${s.i},${s.cp},${s.cg},${s.c},${s.wp},${s.wg},${s.k},${s.a},${s.b},${s.fp},${s.chart}`;
 
 /**
  * P and 1 − P of every milestone (plan order: per objective, its copies, then "complete" for
@@ -48,8 +40,7 @@ const keyOf = (s: S) =>
  */
 export function bruteForcePlan(
 	plan: NormalizedPlan,
-	maxN: number,
-	strategies: Map<number, OracleStrategy> = new Map()
+	maxN: number
 ): { p: Float64Array[]; q: Float64Array[] } {
 	const objs = plan.objectives;
 	const r2 = 2 * plan.counter2Win - 1;
@@ -69,12 +60,13 @@ export function bruteForcePlan(
 	const enter = (s: S, i: number): S | null => {
 		if (i === objs.length) return null;
 		const o = objs[i];
-		const t: S = { ...s, i, k: 0, a: 0, b: 0, fp: 0, chart: 'A', first: 1 };
+		const t: S = { ...s, i, k: 0, a: 0, b: 0, fp: 0, chart: 'A' };
 		if (o.kind === 'weapon') {
+			const d = minEDecision({ a: o.a, b: o.b, fp: o.start.fp, chart: o.start.chart, g: !!s.wg });
 			t.a = o.a;
 			t.b = o.b;
-			t.fp = o.start.fp;
-			t.chart = o.start.chart;
+			t.fp = d.fp;
+			t.chart = d.chart;
 		}
 		return t;
 	};
@@ -96,8 +88,7 @@ export function bruteForcePlan(
 				a: 0,
 				b: 0,
 				fp: 0,
-				chart: 'A',
-				first: 1
+				chart: 'A'
 			},
 			0
 		);
@@ -154,16 +145,8 @@ export function bruteForcePlan(
 				}
 				continue;
 			}
-			// Weapon objective. Before the first 5★ the strategy fixes the decision by pity.
-			let d: Decision = { fp: s.fp, chart: s.chart };
-			if (s.first) {
-				const st = strategies.get(s.i) ?? {
-					hold: minEDecision({ a: o.a, b: o.b, fp: o.start.fp, chart: o.start.chart, g: !!s.wg }),
-					to: null,
-					k: Infinity
-				};
-				d = st.to && s.wp >= st.k ? st.to : st.hold;
-			}
+			// Weapon objective: the decision min-E took after the previous 5★ (or before the first).
+			const d = { fp: s.fp, chart: s.chart };
 			const r = rate('weapon', s.wp + 1);
 			if (r < 1) add({ ...s, wp: s.wp + 1 }, m * (1 - r));
 			const hit = m * r;
@@ -200,7 +183,7 @@ export function bruteForcePlan(
 					continue;
 				}
 				const nd = minEDecision({ a, b, fp, chart: d.chart, g: wg === 1 });
-				add({ ...s, wp: 0, wg, a, b, fp: nd.fp, chart: nd.chart, first: 0 }, w);
+				add({ ...s, wp: 0, wg, a, b, fp: nd.fp, chart: nd.chart }, w);
 			}
 		}
 		states = next;

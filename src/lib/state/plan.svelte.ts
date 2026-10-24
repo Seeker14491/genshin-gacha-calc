@@ -51,8 +51,8 @@ export class PlanStore {
 	});
 	/**
 	 * A pull count picked on the chart or the phone slider to read the results at, apart from the
-	 * budget; null follows the budget. Views recompute from the existing result, and the engine
-	 * keeps choosing strategies at the budget (PLAN.md §4.3). Cleared whenever the budget changes.
+	 * budget; null follows the budget. Views recompute from the existing result, which doesn't depend
+	 * on the budget (PLAN.md §4.3). Cleared whenever the budget changes.
 	 */
 	explore = $state<number | null>(null);
 	/** The pull count every results view reads at. */

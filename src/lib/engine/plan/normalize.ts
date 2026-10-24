@@ -23,12 +23,6 @@ export interface NormCharacterObjective {
 	copies: number;
 }
 
-export interface NormWeaponChoice {
-	switchAt: 'never' | 'now' | number;
-	hold?: Slot;
-	to?: Slot;
-}
-
 /** A = the primary weapon, B = the other featured weapon (wanted only when `b` > 0). */
 export interface NormWeaponObjective {
 	kind: 'weapon';
@@ -41,8 +35,6 @@ export interface NormWeaponObjective {
 	b: number;
 	/** Fate Points and chart when the objective starts (the live banner for the first one). */
 	start: Decision;
-	/** Explicit Fate Point choice; null = recommended. Two-weapon objectives only. */
-	choice: NormWeaponChoice | null;
 }
 
 export type NormObjective = NormCharacterObjective | NormWeaponObjective;
@@ -57,8 +49,6 @@ export function milestoneCount(o: NormObjective): number {
 
 export interface NormalizedPlan {
 	counter2Win: number;
-	/** Committed budget in pulls (fates in Starglitter mode), if any. */
-	budget: number | null;
 	/** Starglitter mode: the slider t and the Starglitter in hand. */
 	starglitter: { t: number; leftover: number } | null;
 	start: {
@@ -192,12 +182,6 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 		} else starglitter = { t, leftover };
 	}
 
-	const budget = input.budget ?? null;
-	if (budget !== null && (!isInt(budget) || budget < 0)) {
-		const unit = input.starglitter ? 'fates' : 'pulls';
-		error('budget', 'budget-range', `The budget must be a whole number of ${unit}.`);
-	}
-
 	const objectives: NormObjective[] = [];
 	const seen = new Set<string>();
 	let firstWeapon = true;
@@ -248,25 +232,6 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				}
 			}
 			firstWeapon = false;
-			let choice: NormWeaponChoice | null = null;
-			if (o.fatePoint) {
-				const k = o.fatePoint.switchAt;
-				if (!o.secondary) {
-					warn(
-						`${path}.fatePoint`,
-						'fate-point-single',
-						'A Fate Point choice only applies when both featured weapons are wanted.'
-					);
-				} else if (k !== 'never' && k !== 'now' && !(isInt(k) && k >= 0 && k <= 79)) {
-					error(`${path}.fatePoint.switchAt`, 'switch-pity', 'The switch pity must be 0–79.');
-				} else {
-					choice = {
-						switchAt: k,
-						hold: o.fatePoint.hold && slotOf(o.fatePoint.hold),
-						to: o.fatePoint.to && slotOf(o.fatePoint.to)
-					};
-				}
-			}
 			if (!A || !B) return;
 			objectives.push({
 				kind: 'weapon',
@@ -278,8 +243,7 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				current: { A: A[0], B: B[0] },
 				a: A[1],
 				b: B[1],
-				start,
-				choice
+				start
 			});
 			return;
 		}
@@ -315,7 +279,6 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 	return {
 		plan: {
 			counter2Win,
-			budget,
 			starglitter,
 			start: {
 				character: { pity: ch.pity, guaranteed: ch.guaranteed, counter: counter! },

@@ -34,39 +34,29 @@ test('the default plan computes, with exact Guaranteed flags', async ({ page }) 
 	await expect(row(page, 'Character 1 C0')).not.toContainText('Guaranteed');
 });
 
-test('two-weapon objective: the Fate Point timing control follows the budget', async ({ page }) => {
+test('two-weapon objective: the card states the fewest-5★s strategy', async ({ page }) => {
 	await open(page);
 	await weaponPlan(page, 193);
-	const control = page.getByRole('group', { name: 'Give up the Fate Point toward Splendor' });
-	await expect(control.getByLabel('Switch pity')).toHaveValue('62');
-	await expect(control.locator('label', { hasText: 'If no 5★ by pity' })).toContainText('84.82%');
-	await expect(control.locator('label', { hasText: 'If no 5★ by pity' })).toContainText(
-		'Recommended for your budget'
+	const strategy = page.locator('p', { hasText: 'Strategy:' });
+	await expect(strategy).toHaveText(
+		'Strategy: Give up the Fate Point toward Splendor and chart Uraku, then chart for the fewest 5★s on average.'
 	);
-	await expect(control.locator('label', { hasText: 'Never' })).toContainText('83.24%');
-	await expect(control.locator('label', { hasText: 'Now' })).toContainText('83.53%');
-	await expect(control).toContainText('at least ~131 pulls remain');
-	await expect(row(page, 'Splendor \\+ Uraku')).toContainText('84.82%');
-	await expect(results(page)).toContainText(
-		'Assumes: Keep the Fate Point toward Splendor; if no 5★ by pity 62, give it up and chart Uraku (best at your budget).'
+	await expect(row(page, 'Splendor \\+ Uraku')).toContainText('83.53%');
+	await page.getByText('How it charts').click();
+	await expect(page.getByText('How it charts').locator('..')).toContainText(
+		'With a Fate Point toward a weapon that needs 1 more copy: give it up and chart the other weapon.'
 	);
 
-	// The recommendation follows the budget…
-	await pulls(page).fill('137');
-	await expect(control.getByLabel('Switch pity')).toHaveValue('6');
-	// …until the player picks; the pick survives budget changes and reloads.
-	await control.getByRole('radio', { name: 'Never' }).check();
-	await pulls(page).fill('193');
-	await expect(control.getByRole('radio', { name: 'Never' })).toBeChecked();
-	await expect(row(page, 'Splendor \\+ Uraku')).toContainText('83.24%');
-	await expect(results(page)).toContainText(
-		'Assumes: Keep the Fate Point toward Splendor (your choice). The recommended choice gives 84.82% for both weapons at your budget.'
+	// The budget doesn't change it: keeping would give 99.55% at 206 pulls.
+	await pulls(page).fill('206');
+	await expect(row(page, 'Splendor \\+ Uraku')).toContainText('95.03%');
+	await expect(strategy).toContainText('Give up the Fate Point toward Splendor and chart Uraku');
+
+	// Without a Fate Point it keeps the charted weapon (tied copies).
+	await page.getByRole('group', { name: 'Fate Points' }).getByText('0', { exact: true }).click();
+	await expect(strategy).toHaveText(
+		'Strategy: Chart Splendor, then chart for the fewest 5★s on average.'
 	);
-	await page.reload();
-	await expect(control.getByRole('radio', { name: 'Never' })).toBeChecked();
-	await control.getByRole('button', { name: 'Use recommendation' }).click();
-	await expect(control.getByLabel('Switch pity')).toHaveValue('62');
-	await expect(row(page, 'Splendor \\+ Uraku')).toContainText('84.82%');
 });
 
 test('invalid inputs are flagged and block the results', async ({ page }) => {

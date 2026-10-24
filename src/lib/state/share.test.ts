@@ -8,8 +8,7 @@ function plan(): UiPlan {
 		...newWeapon(),
 		primary: { name: 'Splendor of Tranquil Waters ✨', current: 0, target: 1 },
 		secondary: { name: 'Uraku Misugiri', current: 0, target: 1 },
-		banner: { fatePoints: 1, charted: 'primary' },
-		fatePoint: { switchAt: 62 }
+		banner: { fatePoints: 1, charted: 'primary' }
 	});
 	p.start.character = { pity: 33, guaranteed: true, counter: 2 };
 	return p;

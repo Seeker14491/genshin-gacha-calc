@@ -26,7 +26,7 @@ describe('plan state → engine input', () => {
 	it('the default plan is valid', () => {
 		const input = toPlanInput(defaultPlan());
 		expect(validatePlan(input)).toEqual([]);
-		expect(input.budget).toBe(100);
+		expect(input).not.toHaveProperty('budget');
 		expect(input.model).toBeUndefined();
 	});
 
@@ -42,16 +42,6 @@ describe('plan state → engine input', () => {
 		expect(validatePlan(toPlanInput(p))).toEqual([]);
 	});
 
-	it('sends a Fate Point choice only with a second weapon', () => {
-		const choice = { switchAt: 40 as const };
-		const single = toPlanInput(withWeapons({ fatePoint: choice })).objectives[1];
-		expect(single).not.toHaveProperty('fatePoint');
-		const both = toPlanInput(
-			withWeapons({ fatePoint: choice, secondary: { name: '', current: 0, target: 1 } })
-		).objectives[1];
-		expect(both).toMatchObject({ fatePoint: choice, secondary: { target: 1 } });
-	});
-
 	it('empty number fields become engine range errors on the right path', () => {
 		const p = defaultPlan();
 		p.start.character.pity = null;
@@ -60,10 +50,17 @@ describe('plan state → engine input', () => {
 		expect(codes).toEqual(['start.character.pity:pity-range', 'start.weapon.pity:pity-range']);
 	});
 
-	it('an empty budget means no budget, not an error', () => {
+	it('an empty budget means no budget, not an error; a fractional one is a UI error', () => {
 		const p = defaultPlan();
 		p.budget.pulls = null;
-		expect(toPlanInput(p)).not.toHaveProperty('budget');
+		expect(uiIssues(p)).toEqual([]);
+		p.budget.pulls = 2.5;
+		expect(uiIssues(p).map((i) => `${i.path}:${i.code}`)).toEqual(['budget:budget-range']);
+		p.budget.starglitter.on = true;
+		expect(uiIssues(p)[0].message).toBe('The budget must be a whole number of fates.');
+		p.budget.pulls = -1;
+		p.budget.starglitter.on = false;
+		expect(uiIssues(p)[0].message).toBe('The budget must be a whole number of pulls.');
 	});
 
 	it('the counter-2 setting goes in only when non-default', () => {
@@ -91,9 +88,8 @@ describe('budget from currency', () => {
 		p.budget.mode = 'currency';
 		p.budget.currency.amounts = { fates: 10, primogems: 1700, crystals: null, starglitter: 7 };
 		expect(budgetView(p).pulls).toBe(10 + 10 + 1);
-		expect(toPlanInput(p).budget).toBe(21);
 		p.budget.currency.include.fates = false;
-		expect(toPlanInput(p).budget).toBe(11);
+		expect(budgetView(p).pulls).toBe(11);
 	});
 
 	it('counts Starglitter in fates, with the starting remainder as leftover', () => {
@@ -104,8 +100,8 @@ describe('budget from currency', () => {
 		p.budget.mode = 'currency';
 		p.budget.currency.amounts = { fates: 10, primogems: 0, crystals: 0, starglitter: 13 };
 		p.budget.starglitter.maxedShare = 0.25;
+		expect(budgetView(p).pulls).toBe(12);
 		const input = toPlanInput(p);
-		expect(input.budget).toBe(12);
 		expect(input.starglitter).toEqual({ maxedShare: 0.25, leftover: 3 });
 		expect(validatePlan(input)).toEqual([]);
 		p.budget.currency.include.starglitter = false;
@@ -170,10 +166,7 @@ describe('cards', () => {
 
 describe('sanitizing saved and shared JSON', () => {
 	it('round-trips a valid plan', () => {
-		const p = withWeapons({
-			secondary: { name: 'B', current: 0, target: 1 },
-			fatePoint: { switchAt: 'now', hold: 'secondary' }
-		});
+		const p = withWeapons({ secondary: { name: 'B', current: 0, target: 1 } });
 		p.history = { results: ['featured', 'lost', 'featured'], sinceV5: true, lostBeforeV5: true };
 		p.settings = { counter2Win: 0.7, precision: 'full' };
 		expect(sanitizePlan(JSON.parse(JSON.stringify(p)))).toEqual(p);

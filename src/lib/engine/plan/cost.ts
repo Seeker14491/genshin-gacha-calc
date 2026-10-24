@@ -40,10 +40,9 @@ import {
 	objectiveKernel,
 	type Carry,
 	type ModelSettings,
-	type ObjectiveKernel,
-	type ResolvedObjective
+	type ObjectiveKernel
 } from './kernels';
-import { milestoneCount } from './normalize';
+import { milestoneCount, type NormObjective } from './normalize';
 import type { OffsetEntry as Offset, Offsets } from './compose';
 
 /** Plan-wide Starglitter state entering an objective. */
@@ -241,7 +240,7 @@ interface Step {
 }
 
 export function composeSgObjective(
-	o: ResolvedObjective,
+	o: NormObjective,
 	offsets: Offsets,
 	model: ModelSettings,
 	ctx: SgContext,
@@ -269,7 +268,7 @@ export function composeSgObjective(
 		let g = groups.get(key);
 		if (!g) {
 			const kernel = objectiveKernel(o, member.carry, model);
-			for (const b of kernel.branches) maxN = Math.max(maxN, b.nMax);
+			maxN = Math.max(maxN, kernel.nMax);
 			groups.set(key, (g = { carry: member.carry, kernel, members: [] }));
 		}
 		g.members.push(member);
@@ -309,7 +308,7 @@ export function composeSgObjective(
 	const nextAcc = new Map<string, { carry: Carry; acc: DistAccumulator }>();
 	const lossesAcc = new Float64Array(maxN + 1);
 	let pulls = 0;
-	// Steps by first-interval piece and n: the same for every κ with that piece.
+	// Steps by first interval and n: the same for every κ with that first interval.
 	const steps = new Map<Dist, Step[]>();
 
 	for (const { carry, kernel, members } of groups.values()) {
@@ -317,71 +316,69 @@ export function composeSgObjective(
 		const local = Array.from({ length: count }, () => new DistAccumulator());
 		const ends = new Map<string, { carry: Carry; acc: DistAccumulator }>();
 		const fromLoss = o.kind === 'character' ? lossBefore(o.copies, carry.char, model) : null;
-		for (const b of kernel.branches) {
-			const short = { start: 1, p: b.interval.p.slice(0, SHORT) };
-			const long = { start: SHORT + 1, p: b.interval.p.slice(SHORT) };
-			shortInterval ??= short;
-			let cache = steps.get(b.first);
-			if (!cache) steps.set(b.first, (cache = []));
-			for (let n = 1; n <= b.nMax; n++) {
-				if (!cache[n]) {
-					if (n === 1) {
-						const all = deficitOf(b.first, Q, 1, skip);
-						cache[n] = { B: b.first, all, long: all, short: null };
-					} else {
-						const prev = cache[n - 1].B;
-						const BS = convolve(prev, short);
-						const BL = convolve(prev, long);
-						const acc = new DistAccumulator();
-						acc.add(BS, 1);
-						acc.add(BL, 1);
-						const s = deficitOf(BS, Q, n, skip);
-						const l = deficitOf(BL, Q, n, skip);
-						const all = new DistAccumulator();
-						all.add(s, 1);
-						all.add(l, 1);
-						cache[n] = { B: acc.toDist(), all: all.toDist(), long: l, short: s };
-					}
+		const short = { start: 1, p: kernel.interval.p.slice(0, SHORT) };
+		const long = { start: SHORT + 1, p: kernel.interval.p.slice(SHORT) };
+		shortInterval ??= short;
+		let cache = steps.get(kernel.first);
+		if (!cache) steps.set(kernel.first, (cache = []));
+		for (let n = 1; n <= kernel.nMax; n++) {
+			if (!cache[n]) {
+				if (n === 1) {
+					const all = deficitOf(kernel.first, Q, 1, skip);
+					cache[n] = { B: kernel.first, all, long: all, short: null };
+				} else {
+					const prev = cache[n - 1].B;
+					const BS = convolve(prev, short);
+					const BL = convolve(prev, long);
+					const acc = new DistAccumulator();
+					acc.add(BS, 1);
+					acc.add(BL, 1);
+					const s = deficitOf(BS, Q, n, skip);
+					const l = deficitOf(BL, Q, n, skip);
+					const all = new DistAccumulator();
+					all.add(s, 1);
+					all.add(l, 1);
+					cache[n] = { B: acc.toDist(), all: all.toDist(), long: l, short: s };
 				}
-				const step = cache[n];
-				for (let m = 0; m < count; m++) {
-					const w = b.milestone[m][n - 1];
-					if (!w) continue;
-					// Refunds before this 5★: the copies before milestone m (characters), n − 1 weapons.
-					const before = o.kind === 'character' ? refunds(n - 1, m) : refunds(n - 1, 0);
-					if (!step.short) {
-						local[m].add(convolve(before, step.all), w);
-						continue;
-					}
-					// Long last interval: D_n. Short: D_{n−1} (before its refund h) + max(0, Δ − h).
-					const prev = cache[n - 1];
-					local[m].add(convolve(before, step.long), w);
-					if (o.kind === 'character') {
-						// The previous 5★ was the objective's ℓ-th loss, or copy m with a known refund.
-						const wl = m === 0 ? w : Math.min(w, fromLoss![m][n - 1] ?? 0);
-						if (wl > 0) {
-							const D = afterShort(prev, lossKernel(n - 1 - m));
-							local[m].add(convolve(refunds(n - 2, m), D), wl);
-						}
-						if (w - wl > 0) {
-							const D = afterShort(prev, K(T[m] - T[m - 1]));
-							local[m].add(convolve(refunds(n - 2, m - 1), D), w - wl);
-						}
-					} else {
-						const D = afterShort(prev, K(STARGLITTER.weapon5));
-						local[m].add(convolve(refunds(n - 2, 0), D), w);
-					}
+			}
+			const step = cache[n];
+			for (let m = 0; m < count; m++) {
+				const w = kernel.milestone[m][n - 1];
+				if (!w) continue;
+				// Refunds before this 5★: the copies before milestone m (characters), n − 1 weapons.
+				const before = o.kind === 'character' ? refunds(n - 1, m) : refunds(n - 1, 0);
+				if (!step.short) {
+					local[m].add(convolve(before, step.all), w);
+					continue;
 				}
-				for (const e of b.ends) {
-					const w = e.byN[n - 1];
-					if (!w) continue;
-					let slot = ends.get(e.key);
-					if (!slot) ends.set(e.key, (slot = { carry: e.carry, acc: new DistAccumulator() }));
-					const after = o.kind === 'character' ? refunds(n, o.copies) : refunds(n, 0);
-					slot.acc.add(convolve(after, step.all), w);
-					if (o.kind === 'character') lossesAcc[n - o.copies] += mass * w;
-					pulls += mass * w * pullSum(b, n);
+				// Long last interval: D_n. Short: D_{n−1} (before its refund h) + max(0, Δ − h).
+				const prev = cache[n - 1];
+				local[m].add(convolve(before, step.long), w);
+				if (o.kind === 'character') {
+					// The previous 5★ was the objective's ℓ-th loss, or copy m with a known refund.
+					const wl = m === 0 ? w : Math.min(w, fromLoss![m][n - 1] ?? 0);
+					if (wl > 0) {
+						const D = afterShort(prev, lossKernel(n - 1 - m));
+						local[m].add(convolve(refunds(n - 2, m), D), wl);
+					}
+					if (w - wl > 0) {
+						const D = afterShort(prev, K(T[m] - T[m - 1]));
+						local[m].add(convolve(refunds(n - 2, m - 1), D), w - wl);
+					}
+				} else {
+					const D = afterShort(prev, K(STARGLITTER.weapon5));
+					local[m].add(convolve(refunds(n - 2, 0), D), w);
 				}
+			}
+			for (const e of kernel.ends) {
+				const w = e.byN[n - 1];
+				if (!w) continue;
+				let slot = ends.get(e.key);
+				if (!slot) ends.set(e.key, (slot = { carry: e.carry, acc: new DistAccumulator() }));
+				const after = o.kind === 'character' ? refunds(n, o.copies) : refunds(n, 0);
+				slot.acc.add(convolve(after, step.all), w);
+				if (o.kind === 'character') lossesAcc[n - o.copies] += mass * w;
+				pulls += mass * w * pullSum(kernel, n);
 			}
 		}
 		const endList = [...ends.values()];
@@ -437,9 +434,9 @@ export function composeSgObjective(
 	};
 }
 
-/** Σ_J J·B_n(J) for B_n = first ∗ interval^{∗(n−1)} (first may be a sub-distribution). */
-function pullSum(b: { first: Dist; interval: Dist }, n: number): number {
-	return mean(b.first) + (n - 1) * total(b.first) * mean(b.interval);
+/** Σ_J J·B_n(J) for B_n = first ∗ interval^{∗(n−1)}. */
+function pullSum(k: { first: Dist; interval: Dist }, n: number): number {
+	return mean(k.first) + (n - 1) * mean(k.interval);
 }
 
 /** Loss counts with negligible probability are dropped (they only feed the refund mixture). */

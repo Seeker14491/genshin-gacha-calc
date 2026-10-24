@@ -408,29 +408,23 @@
 			</p>
 			<h3>Which weapon to chart</h3>
 			<p>
-				With one target weapon, the plan always charts it. With both featured weapons wanted, the
-				best course depends on your budget. Giving up a Fate Point can be right, because the other
-				weapon is also wanted and losing it gives a fresh Fate Point.
+				With one target weapon, the plan always charts it. With both featured weapons wanted, it
+				follows the policy with the fewest 5★s on average, deciding before the first pull and again
+				after every 5★. Giving up a Fate Point can be right, because the other weapon is also wanted
+				and losing it gives a fresh Fate Point.
 			</p>
 			<ul>
-				<li>
-					<strong>Before the first 5★</strong>, the weapon card asks when to give up the Fate Point
-					(or switch charts): never, now, or if no 5★ has dropped by pity k. The calculator
-					recommends the k with the best chance at your budget, from the full plan.
-				</li>
-				<li>
-					<strong>After it</strong>, the plan follows the policy with the fewest 5★s on average:
-					<ul>
-						{#each weaponRules as rule (rule)}<li>{rule}</li>{/each}
-					</ul>
-				</li>
+				{#each weaponRules as rule (rule)}<li>{rule}</li>{/each}
 			</ul>
 			<p>
-				The game lets you change the chart before any pull, so the true optimum decides before every
-				pull. On every tested case (up to 2 copies of one weapon and 3 of the other, every starting
-				state), the recommended timing comes within 0.52 percentage points of it, and matches it
-				exactly for one copy of each with a Fate Point. "Now or never" alone can be 1.29 points
-				worse.
+				The game lets you change the chart before any pull, so the best chance at a fixed budget can
+				come from changing course mid-way, at a point that depends on the budget. On every tested
+				case (up to 2 copies of one weapon and 3 of the other, with and without a Fate Point or the
+				guarantee), the fewest-5★s policy comes within 4.52 percentage points of that optimum, and
+				within 1.81 points except for one more copy of each with a Fate Point and no guarantee. When
+				you want at most two featured weapons from a banner, counting any already pulled, it is the
+				optimum. A budget-dependent choice only helps when chasing three or more, and then most
+				players top up rather than stop at a fixed budget.
 			</p>
 		</section>
 
@@ -627,9 +621,6 @@
 					Chances closer than {sci(FFT_FLOOR * 100, 1)}&#8239;% to 0% or 100% are not resolved; they
 					show as the floor, with a note.
 				</li>
-				<li>
-					Fate Point options are compared without Starglitter, at about the same budget in pulls.
-				</li>
 			</ul>
 			<p>
 				<strong>Impossible and Guaranteed stay certain.</strong> "Impossible" uses the luckiest pulls
@@ -690,8 +681,8 @@
 					Starglitter off; no simulated run ever falls outside the Impossible and Guaranteed points.
 				</li>
 				<li>
-					The weapon policy is checked against brute-force searches, and the switch timing against
-					the per-pull optimum.
+					The weapon policy is checked against brute-force searches, and its gap to the per-pull
+					optimum is measured on every tested case.
 				</li>
 			</ul>
 		</section>

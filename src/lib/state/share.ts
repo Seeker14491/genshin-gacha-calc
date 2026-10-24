@@ -13,8 +13,8 @@ function shareable(plan: UiPlan): unknown {
 		start: plan.start,
 		objectives: plan.objectives.map((o) => {
 			if (o.kind === 'character') return o;
-			const { secondary, fatePoint, ...rest } = o;
-			return { ...rest, ...(secondary && { secondary }), ...(fatePoint && { fatePoint }) };
+			const { secondary, ...rest } = o;
+			return { ...rest, ...(secondary && { secondary }) };
 		}),
 		budget: {
 			...(plan.budget.mode === 'pulls'

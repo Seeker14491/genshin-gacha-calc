@@ -11,10 +11,9 @@ import {
 	initialCarries,
 	objectiveKernel,
 	type Carry,
-	type ModelSettings,
-	type ResolvedObjective
+	type ModelSettings
 } from './kernels';
-import { milestoneCount, type NormalizedPlan } from './normalize';
+import { milestoneCount, type NormalizedPlan, type NormObjective } from './normalize';
 
 export interface Support {
 	/** P(reached within N pulls) = 0 exactly for N < possibleFrom, and > 0 from it. */
@@ -40,7 +39,7 @@ export function initialSpans(plan: NormalizedPlan): Spans {
 
 /** Support of one objective's milestones from the incoming spans, and the spans after it. */
 export function supportStep(
-	o: ResolvedObjective,
+	o: NormObjective,
 	spans: Spans,
 	model: ModelSettings
 ): { milestones: Support[]; next: Spans } {
@@ -50,25 +49,23 @@ export function supportStep(
 	}));
 	const next: Spans = new Map();
 	for (const s of spans.values()) {
-		for (const b of objectiveKernel(o, s.carry, model).branches) {
-			// Fewest / most pulls when the objective's n-th 5★ arrives (n ≥ 1). Later intervals can
-			// always be a single pull.
-			const lo = (n: number) => s.min + b.firstMin + (n - 1);
-			const hi = (n: number) => s.max + b.firstMax + (n - 1) * b.intervalMax;
-			b.milestoneN.forEach((r, m) => {
-				if (!r) return;
-				ms[m].possibleFrom = Math.min(ms[m].possibleFrom, lo(r.min));
-				ms[m].guaranteedFrom = Math.max(ms[m].guaranteedFrom, hi(r.max));
-			});
-			for (const e of b.ends) {
-				const cur = next.get(e.key);
-				const min = lo(e.n.min);
-				const max = hi(e.n.max);
-				if (!cur) next.set(e.key, { carry: e.carry, min, max });
-				else {
-					cur.min = Math.min(cur.min, min);
-					cur.max = Math.max(cur.max, max);
-				}
+		const k = objectiveKernel(o, s.carry, model);
+		// Fewest / most pulls when the objective's n-th 5★ arrives (n ≥ 1). Every interval can be a
+		// single pull.
+		const lo = (n: number) => s.min + n;
+		const hi = (n: number) => s.max + k.firstMax + (n - 1) * k.intervalMax;
+		k.milestoneN.forEach((r, m) => {
+			ms[m].possibleFrom = Math.min(ms[m].possibleFrom, lo(r.min));
+			ms[m].guaranteedFrom = Math.max(ms[m].guaranteedFrom, hi(r.max));
+		});
+		for (const e of k.ends) {
+			const cur = next.get(e.key);
+			const min = lo(e.n.min);
+			const max = hi(e.n.max);
+			if (!cur) next.set(e.key, { carry: e.carry, min, max });
+			else {
+				cur.min = Math.min(cur.min, min);
+				cur.max = Math.max(cur.max, max);
 			}
 		}
 	}

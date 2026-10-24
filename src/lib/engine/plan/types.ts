@@ -1,7 +1,7 @@
 // Engine input and output. The input is plain JSON (share links, worker messages); the output carries
 // typed arrays that the worker transfers rather than copies.
 import type { Dist } from '../dist/pmf';
-import type { Curve, Prob } from '../dist/prob';
+import type { Curve } from '../dist/prob';
 import type { Counter } from '../model/character';
 import type { FiveStarResult } from '../model/history';
 
@@ -57,19 +57,6 @@ export interface WeaponTarget {
 
 export type WeaponSlot = 'primary' | 'secondary';
 
-/**
- * When to give up the Fate Point (or, without one, switch charts) on a two-weapon objective
- * (PLAN.md §2.4). Omitted on the objective: the option recommended for the budget.
- */
-export interface FatePointChoice {
-	/** Switch before the pull at this pity if no 5★ has dropped yet; 'now' = before the next pull. */
-	switchAt: 'never' | 'now' | number;
-	/** Without a Fate Point: the chart held until the switch. Omitted: the better one. */
-	hold?: WeaponSlot;
-	/** The chart after the switch. Omitted: the better one at the budget. */
-	to?: WeaponSlot;
-}
-
 /** One Weapon Event banner run: the primary weapon and optionally the other featured weapon. */
 export interface WeaponObjective {
 	kind: 'weapon';
@@ -78,8 +65,6 @@ export interface WeaponObjective {
 	secondary?: WeaponTarget;
 	/** Only on the first weapon objective, the live banner's Epitomized Path. Later banners start fresh. */
 	banner?: { fatePoints: 0 | 1; charted: WeaponSlot };
-	/** Two-weapon objectives only. */
-	fatePoint?: FatePointChoice;
 }
 
 export type Objective = CharacterObjective | WeaponObjective;
@@ -92,11 +77,6 @@ export interface PlanInput {
 		/** Advanced setting: featured chance of a 50/50 at Radiance counter 2, in [0.5, 1]. */
 		radianceCounter2Win?: number;
 	};
-	/**
-	 * The committed budget in pulls (fates in Starglitter mode). Only picks recommended strategies;
-	 * curves cover every budget.
-	 */
-	budget?: number;
 	/**
 	 * Count the Starglitter refunded by the plan's own pulls (PLAN.md §2.6). Budgets and curves are
 	 * then in fates, with `leftover` Starglitter in hand on top.
@@ -134,53 +114,19 @@ export interface MilestoneResult extends Curve {
 	pmf: Dist;
 }
 
-/** One candidate strategy for a two-weapon objective. Slots are 'primary' (A) / 'secondary' (B). */
-export interface StrategyOption {
-	/** Chart held from the start (with the Fate Point, if there is one). */
-	hold: WeaponSlot;
-	/** Chart after the switch; null = never switch. */
-	to: WeaponSlot | null;
-	/** Switch before the pull at this pity if no 5★ yet; null = never. Equal to the start pity = now. */
-	switchAt: number | null;
-	/** Objective completion under this option, composed with the earlier objectives (pulls). */
-	possibleFrom: number;
-	guaranteedFrom: number;
-	/**
-	 * P(objective complete within the budget); null without a budget. In Starglitter mode, at the
-	 * budget's equivalent in pulls.
-	 */
-	atBudget: Prob | null;
-}
-
+/**
+ * How a two-weapon objective is pulled: the fixed min-E policy (PLAN.md §2.4), for display. Slots
+ * are 'primary' (A) and 'secondary' (B).
+ */
 export interface WeaponStrategyResult {
 	objectiveId: string;
 	objectiveIndex: number;
-	/** Weapon pity when the objective starts. */
-	startPity: number;
-	/** Whether the objective starts holding a Fate Point. */
-	fatePoint: boolean;
-	options: StrategyOption[];
-	/** Indices into `options`. `never` keeps the start chart; `now` switches before the first pull. */
-	selected: number;
-	recommended: number;
-	never: number;
-	now: number;
-	/**
-	 * Why `selected` was chosen: the player's explicit choice, the best at the budget, the one option
-	 * within 0.1 pp of the best at every budget, or min-E's first move when there is no budget.
-	 */
-	source: 'explicit' | 'budget' | 'dominant' | 'no-budget';
-	/**
-	 * Budget in pulls the options are compared at: the budget, or in Starglitter mode its rough
-	 * equivalent in pulls (the options themselves are always in pulls). Null without a budget.
-	 */
-	comparedAt: number | null;
-	/** True when options cross by at least 0.1 pp each way, so the choice matters. */
-	showControl: boolean;
-	/** Rule of thumb: keep holding while at least this many pulls remain (null when it doesn't apply). */
-	keepWhileRemaining: number | null;
-	/** The min-E policy used after the first 5★, in words. */
-	afterFirst: string[];
+	/** The Fate Point and chart the objective starts with. */
+	start: { fatePoint: boolean; charted: WeaponSlot };
+	/** The policy's chart before the first pull; `fatePoint` is false when it gives one up. */
+	first: { fatePoint: boolean; charted: WeaponSlot };
+	/** The policy in words. */
+	rules: string[];
 }
 
 export interface PlanResult {

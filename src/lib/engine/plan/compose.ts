@@ -12,13 +12,10 @@ import {
 	initialCarries,
 	objectiveKernel,
 	type Carry,
-	type ModelSettings,
-	type ResolvedObjective,
-	type ResolvedStrategy
+	type ModelSettings
 } from './kernels';
 import type { SgStage } from './cost';
-import { milestoneCount, type NormalizedPlan } from './normalize';
-import type { WeaponStrategyResult } from './types';
+import { milestoneCount, type NormalizedPlan, type NormObjective } from './normalize';
 
 export interface OffsetEntry {
 	carry: Carry;
@@ -43,27 +40,22 @@ export function initialOffsets(plan: NormalizedPlan): Offsets {
 	return out;
 }
 
-export function composeObjective(
-	o: ResolvedObjective,
-	offsets: Offsets,
-	model: ModelSettings
-): Stage {
+export function composeObjective(o: NormObjective, offsets: Offsets, model: ModelSettings): Stage {
 	const milestoneAcc = Array.from({ length: milestoneCount(o) }, () => new DistAccumulator());
 	const nextAcc = new Map<string, { carry: Carry; acc: DistAccumulator }>();
 	for (const { carry, dist } of offsets.values()) {
 		const kernel = objectiveKernel(o, carry, model);
-		for (const b of kernel.branches) {
-			const ends = b.ends.map((e) => {
-				let slot = nextAcc.get(e.key);
-				if (!slot) nextAcc.set(e.key, (slot = { carry: e.carry, acc: new DistAccumulator() }));
-				return { byN: e.byN, acc: slot.acc };
-			});
-			let B = convolve(dist, b.first);
-			for (let n = 1; n <= b.nMax; n++) {
-				if (n > 1) B = convolve(B, b.interval);
-				for (let m = 0; m < milestoneAcc.length; m++) milestoneAcc[m].add(B, b.milestone[m][n - 1]);
-				for (const e of ends) e.acc.add(B, e.byN[n - 1]);
-			}
+		const ends = kernel.ends.map((e) => {
+			let slot = nextAcc.get(e.key);
+			if (!slot) nextAcc.set(e.key, (slot = { carry: e.carry, acc: new DistAccumulator() }));
+			return { byN: e.byN, acc: slot.acc };
+		});
+		let B = convolve(dist, kernel.first);
+		for (let n = 1; n <= kernel.nMax; n++) {
+			if (n > 1) B = convolve(B, kernel.interval);
+			for (let m = 0; m < milestoneAcc.length; m++)
+				milestoneAcc[m].add(B, kernel.milestone[m][n - 1]);
+			for (const e of ends) e.acc.add(B, e.byN[n - 1]);
 		}
 	}
 	const next: Offsets = new Map();
@@ -99,19 +91,9 @@ class Lru<V> {
 export class PlanCache {
 	private stages: Lru<Stage>;
 	private sgStages: Lru<SgStage>;
-	private resolutions: Lru<{ strategy: ResolvedStrategy; info: WeaponStrategyResult }>;
 	constructor(max = 64) {
 		this.stages = new Lru(max);
 		this.sgStages = new Lru(max);
-		this.resolutions = new Lru(max);
-	}
-
-	getResolution(key: string) {
-		return this.resolutions.get(key);
-	}
-
-	setResolution(key: string, r: { strategy: ResolvedStrategy; info: WeaponStrategyResult }): void {
-		this.resolutions.set(key, r);
 	}
 
 	get(key: string): Stage | undefined {
