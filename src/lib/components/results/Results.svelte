@@ -83,9 +83,11 @@
 		{#if result.unit === 'fates'}
 			<p class="text-xs text-muted @min-[68rem]:col-span-2">
 				Starglitter mode is approximate: checked against a pull-by-pull simulation, its chances stay
-				within 0.2 percentage points, and it does not resolve chances within
-				{sci(FFT_FLOOR * 100, 1)}&#8239;% of 0% or 100%. Impossible and Guaranteed stay certain;
-				Guaranteed assumes the least Starglitter the pulls could give.
+				within 0.2 percentage points when the objectives share no characters (a phase's featured
+				4★s, a Chronicled Wish), several points otherwise, and it does not resolve chances within
+				{sci(FFT_FLOOR * 100, 1)}&#8239;% of 0% or 100%. Impossible and Guaranteed stay certain
+				whichever wishes and banners your targets share, so a chance can still be 0% at "Possible
+				from"; Guaranteed assumes the least Starglitter the pulls could give.
 			</p>
 		{/if}
 		<p class="text-xs text-muted @min-[68rem]:col-span-2">

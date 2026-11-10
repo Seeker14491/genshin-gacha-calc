@@ -1,7 +1,8 @@
 // Share links (PLAN.md §4.4): the plan as compact JSON → base64url in the URL hash, so the app
-// never needs a server. Display settings and the counter helper's history stay local. The counter-2
-// setting is included only when it differs from the default, so a link made with the default follows
-// future recalibrations.
+// never needs a server. Display settings and the counter helper's history stay local, and so do
+// the settings the shared plan doesn't use: the currency amounts in pulls mode, the Starglitter
+// slider and pools with Starglitter mode off. The counter-2 setting and the Event pools are included
+// only when set, so a link made with the defaults follows future recalibrations and new characters.
 import { sanitizePlan, type UiPlan } from './schema';
 
 export const SHARE_PARAM = 'p';
@@ -20,12 +21,18 @@ function shareable(plan: UiPlan): unknown {
 			...(plan.budget.mode === 'pulls'
 				? { mode: 'pulls', pulls: plan.budget.pulls }
 				: { mode: 'currency', currency: plan.budget.currency }),
-			...(plan.budget.starglitter.on && { starglitter: plan.budget.starglitter })
+			...(plan.budget.starglitter.on && { starglitter: shareableStarglitter(plan) })
 		},
 		...(plan.settings.counter2Win !== null && {
 			settings: { counter2Win: plan.settings.counter2Win }
 		})
 	};
+}
+
+/** Starglitter mode, with the Event pools only when they are set, so a link follows the defaults. */
+function shareableStarglitter(plan: UiPlan): unknown {
+	const { pool, ...rest } = plan.budget.starglitter;
+	return { ...rest, ...(pool && { pool }) };
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -65,6 +72,9 @@ export function decodeShare(payload: string, keep: UiPlan): UiPlan | null {
 	plan.settings.precision = keep.settings.precision;
 	plan.history = structuredClone(keep.history);
 	if (plan.budget.mode === 'pulls') plan.budget.currency = structuredClone(keep.budget.currency);
+	// A link without Starglitter mode doesn't carry its slider and pools: the reader's stay, off.
+	if (!plan.budget.starglitter.on)
+		plan.budget.starglitter = { ...structuredClone(keep.budget.starglitter), on: false };
 	return plan;
 }
 

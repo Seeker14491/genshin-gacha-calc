@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { end, total, type Dist } from '../dist/pmf';
 import { probAt } from '../dist/prob';
 import { bruteForcePlan } from '../testing/bruteforce';
+import { PlanCache } from './compose';
 import { computePlan } from './compute';
 import { normalizePlan } from './normalize';
 import type { ChronicledObjective, ChronicledPath, Objective, PlanInput } from './types';
@@ -47,6 +49,17 @@ function expectRelClose(a: number, b: number, tol: number, what: string) {
 	if (a === 0 || b === 0) return expect(a, what).toBe(b);
 	expect(Math.abs(a - b) / Math.max(a, b), what).toBeLessThanOrEqual(tol);
 }
+
+const sg = (input: PlanInput, t: number): PlanInput => ({
+	...input,
+	starglitter: { maxedShare: t }
+});
+const withPool = (
+	o: ChronicledObjective,
+	characters5: number,
+	characters4: number
+): ChronicledObjective => ({ ...o, pool: { characters5, characters4 } });
+const meanOf = (d: Dist) => d.p.reduce((s, p, i) => s + (d.start + i) * p, 0);
 
 const support = (input: PlanInput) =>
 	computePlan(input).milestones.map((m) => [m.label, m.possibleFrom, m.guaranteedFrom]);
@@ -216,15 +229,76 @@ describe('Chronicled input checks', () => {
 		]);
 	});
 
-	it('Starglitter mode rejects Chronicled objectives', () => {
-		const input = {
-			...plan([chronicled('r', 'character', -1, 0)]),
-			starglitter: { maxedShare: 0 }
-		};
-		const res = computePlan(input);
-		expect(res.ok).toBe(false);
-		expect(res.issues.map((i) => [i.path, i.code])).toEqual([
-			['starglitter', 'starglitter-chronicled']
+	it("checks the wish's pools only in Starglitter mode, the 5★ ones only on a character path", () => {
+		const char = withPool(chronicled('r', 'character', -1, 0), 1, 2.5);
+		expect(codes(plan([char]))).toEqual([]);
+		expect(codes(sg(plan([char]), 0))).toEqual([
+			['objectives.0.pool.characters5', 'pool-range'],
+			['objectives.0.pool.characters4', 'pool-range']
 		]);
+		expect(codes(sg(plan([withPool(char, 20, 99)]), 0))).toEqual([]);
+		const weapon = withPool(chronicled('r', 'weapon', 0, 1), 1, 100);
+		expect(codes(sg(plan([weapon]), 0))).toEqual([['objectives.0.pool.characters4', 'pool-range']]);
+		const { plan: norm } = normalizePlan(sg(plan([chronicled('r', 'character', -1, 0)]), 0));
+		const [o] = norm!.objectives;
+		expect(o.kind === 'chronicled' && o.pool).toEqual({ characters5: 5, characters4: 4 });
+	});
+});
+
+describe('Chronicled objectives in Starglitter mode', () => {
+	const last = (input: PlanInput) => computePlan(input).milestones.at(-1)!;
+
+	it('gives fates curves of total 1 inside the support', () => {
+		for (const t of [0, 0.5, 1]) {
+			const input = sg(
+				plan(
+					[
+						character('c', -1, 0),
+						withPool(chronicled('r', 'character', -1, 1, 1), 6, 13),
+						chronicled('w', 'weapon', 0, 2)
+					],
+					{ rp: 30 }
+				),
+				t
+			);
+			const res = computePlan(input);
+			expect(res.unit).toBe('fates');
+			expect(res.issues).toEqual([]);
+			for (const m of res.milestones) {
+				const what = `${m.label}, t = ${t}`;
+				expect(total(m.pmf), what).toBeCloseTo(1, 12);
+				expect(m.pmf.start, what).toBeGreaterThanOrEqual(m.possibleFrom);
+				expect(end(m.pmf), what).toBeLessThanOrEqual(m.guaranteedFrom);
+			}
+		}
+	});
+
+	it('pays less on a bigger wish when nothing is maxed, and the same when everything is', () => {
+		const card = (path: ChronicledPath, c5: number, c4: number, t: number) =>
+			last(
+				sg(plan([withPool(chronicled('r', path, path === 'character' ? -1 : 0, 2), c5, c4)]), t)
+			);
+		// More characters: more of the misses and 4★s are first copies, which pay nothing.
+		expect(meanOf(card('character', 8, 13, 0).pmf)).toBeGreaterThan(
+			meanOf(card('character', 5, 4, 0).pmf)
+		);
+		expect(meanOf(card('weapon', 5, 50, 0).pmf)).toBeGreaterThan(
+			meanOf(card('weapon', 5, 4, 0).pmf)
+		);
+		const cdf = (m: { cdf: Float64Array }) => Array.from(m.cdf);
+		expect(cdf(card('character', 8, 13, 1))).toEqual(cdf(card('character', 5, 4, 1)));
+		// A weapon path's misses are weapons: its 5★ characters don't count.
+		expect(cdf(card('weapon', 20, 4, 0))).toEqual(cdf(card('weapon', 5, 4, 0)));
+	});
+
+	it('recomputes when a pool changes', () => {
+		const cache = new PlanCache();
+		const input = (c4: number) =>
+			sg(plan([character('c', -1, 0), withPool(chronicled('r', 'character', -1, 0), 5, c4)]), 0);
+		const a = computePlan(input(4), cache);
+		const b = computePlan(input(13), cache);
+		const fresh = computePlan(input(13));
+		expect(Array.from(b.milestones[1].cdf)).toEqual(Array.from(fresh.milestones[1].cdf));
+		expect(Array.from(b.milestones[1].cdf)).not.toEqual(Array.from(a.milestones[1].cdf));
 	});
 });

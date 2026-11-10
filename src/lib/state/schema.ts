@@ -2,7 +2,9 @@
 // holds the budget inputs, display settings and the counter helper's history. Plain JSON, so it
 // autosaves, goes into share links and survives schema changes through `sanitizePlan`.
 import {
+	CHRONICLED_POOL,
 	CURRENCY_SOURCES,
+	EVENT_POOL,
 	currencyToPulls,
 	DEFAULT_COUNTER2_WIN,
 	FIVE_STAR_RESULTS,
@@ -57,6 +59,11 @@ export interface UiChronicled {
 	target: number;
 	/** Used only while this is the first Chronicled card (the live wish). */
 	banner: { fatePoints: 0 | 1 };
+	/**
+	 * The wish's 5★ characters (the Designated Item among them; character path only) and 4★
+	 * characters. Only Starglitter mode reads them; null while a field is empty.
+	 */
+	pool: { characters5: number | null; characters4: number | null };
 }
 
 export type UiObjective = UiCharacter | UiWeapon | UiChronicled;
@@ -74,7 +81,17 @@ export interface UiBudget {
 		on: boolean;
 		/** Share of each group of non-target characters taken as already at C6 (the slider, 0–1). */
 		maxedShare: number;
+		/**
+		 * The Event Wishes' pools (an advanced setting); null follows the defaults (`EVENT_POOL`), so
+		 * a saved plan or a link keeps up with them. A field is null while empty.
+		 */
+		pool: UiEventPool | null;
 	};
+}
+
+export interface UiEventPool {
+	standard5: number | null;
+	characters4: number | null;
 }
 
 export interface UiPlan {
@@ -142,7 +159,8 @@ export function newChronicled(taken: Iterable<string> = []): UiChronicled {
 		path: 'character',
 		name: '',
 		...chronicledLevels('character'),
-		banner: { fatePoints: 0 }
+		banner: { fatePoints: 0 },
+		pool: { ...CHRONICLED_POOL.default }
 	};
 }
 
@@ -162,7 +180,7 @@ export function defaultPlan(): UiPlan {
 				amounts: { fates: 0, primogems: 0, crystals: 0, starglitter: 0 },
 				include: { fates: true, primogems: true, crystals: true, starglitter: true }
 			},
-			starglitter: { on: false, maxedShare: DEFAULT_MAXED_SHARE }
+			starglitter: { on: false, maxedShare: DEFAULT_MAXED_SHARE, pool: null }
 		},
 		settings: { counter2Win: null, precision: 2 },
 		history: { results: [], sinceV5: false, lostBeforeV5: null }
@@ -302,8 +320,15 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 				return { kind: 'character', id: o.id, name: o.name, current: o.current, target: o.target };
 			}
 			if (o.kind === 'chronicled') {
-				const { banner, ...rest } = o;
-				return { ...rest, ...(i === firstChronicled && { banner: { ...banner } }) };
+				const { banner, pool, ...rest } = o;
+				return {
+					...rest,
+					...(i === firstChronicled && { banner: { ...banner } }),
+					// Its fields show only in Starglitter mode, so only then can they hold an error.
+					...(plan.budget.starglitter.on && {
+						pool: { characters5: n(pool.characters5), characters4: n(pool.characters4) }
+					})
+				};
 			}
 			return {
 				kind: 'weapon',
@@ -317,9 +342,11 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 	// Its pity field shows only with a Chronicled card, so only then can it hold an error.
 	if (firstChronicled >= 0) input.start.chronicled = { pity: n(plan.start.chronicled.pity) };
 	if (plan.budget.starglitter.on) {
+		const { maxedShare, pool } = plan.budget.starglitter;
 		input.starglitter = {
-			maxedShare: plan.budget.starglitter.maxedShare,
-			leftover: starglitterLeftover(plan)
+			maxedShare,
+			leftover: starglitterLeftover(plan),
+			...(pool && { pool: { standard5: n(pool.standard5), characters4: n(pool.characters4) } })
 		};
 	}
 	if (plan.settings.counter2Win !== null) {
@@ -421,6 +448,8 @@ function sanitizeObjective(x: unknown): UiObjective | null {
 		const path = oneOf(x.path, ['character', 'weapon'] as const, 'character');
 		const levels = chronicledLevels(path);
 		const banner = isObj(x.banner) ? x.banner : {};
+		const pool = isObj(x.pool) ? x.pool : {};
+		const { characters5, characters4 } = CHRONICLED_POOL.default;
 		return {
 			kind: 'chronicled',
 			id,
@@ -428,7 +457,11 @@ function sanitizeObjective(x: unknown): UiObjective | null {
 			name: str(x.name),
 			current: num(x.current, levels.current),
 			target: num(x.target, levels.target),
-			banner: { fatePoints: oneOf(banner.fatePoints, [0, 1] as const, 0) }
+			banner: { fatePoints: oneOf(banner.fatePoints, [0, 1] as const, 0) },
+			pool: {
+				characters5: numOrNull(pool.characters5, characters5),
+				characters4: numOrNull(pool.characters4, characters4)
+			}
 		};
 	}
 	if (x.kind === 'weapon') {
@@ -463,6 +496,7 @@ export function sanitizePlan(raw: unknown): UiPlan {
 	const include = isObj(currency.include) ? currency.include : {};
 	const settings = isObj(raw.settings) ? raw.settings : {};
 	const sg = isObj(budget.starglitter) ? budget.starglitter : {};
+	const sgPool = isObj(sg.pool) ? sg.pool : null;
 
 	const objectives: UiObjective[] = [];
 	const ids = new Set<string>();
@@ -503,7 +537,11 @@ export function sanitizePlan(raw: unknown): UiPlan {
 			},
 			starglitter: {
 				on: bool(sg.on, false),
-				maxedShare: num(sg.maxedShare, DEFAULT_MAXED_SHARE)
+				maxedShare: num(sg.maxedShare, DEFAULT_MAXED_SHARE),
+				pool: sgPool && {
+					standard5: numOrNull(sgPool.standard5, EVENT_POOL.default.standard5),
+					characters4: numOrNull(sgPool.characters4, EVENT_POOL.default.characters4)
+				}
 			}
 		},
 		settings: {

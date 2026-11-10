@@ -180,10 +180,16 @@ function weaponKernel(o: NormWeaponObjective, carry: Carry): ObjectiveKernel {
 
 const chronicledCache = new Map<string, ChronicledChainResult>();
 
-function chronicledKernel(o: NormChronicledObjective, carry: Carry): ObjectiveKernel {
+/** The Chronicled chain for an objective's copies and starting Fate Point, memoized. */
+export function chronicledChain(o: NormChronicledObjective): ChronicledChainResult {
 	const chainKey = `${o.copies}:${o.fp}`;
 	let chain = chronicledCache.get(chainKey);
 	if (!chain) chronicledCache.set(chainKey, (chain = runChronicledChain(o.copies, o.fp)));
+	return chain;
+}
+
+function chronicledKernel(o: NormChronicledObjective, carry: Carry): ObjectiveKernel {
+	const chain = chronicledChain(o);
 	const first = firstIntervalPmf('chronicled', carry.chron.pity);
 	const next: Carry = { ...carry, chron: { pity: 0 } };
 	return {

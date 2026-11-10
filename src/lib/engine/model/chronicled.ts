@@ -24,6 +24,11 @@ export interface ChronicledChainResult {
 	nMax: number;
 	/** milestone[k][n − 1] = P(copy k + 1 obtained at the n-th 5★). */
 	milestone: Float64Array[];
+	/**
+	 * afterMiss[k][n − 1] = P(copy k + 1 obtained at the n-th 5★ with the Fate Point): the 5★ before
+	 * it was a miss (for n = 1, one before the objective).
+	 */
+	afterMiss: Float64Array[];
 	/** Fewest and most 5★s with which copy k + 1 can be obtained. */
 	milestoneN: { min: number; max: number }[];
 	/** Completion (the single end state, without a Fate Point) by 5★ count: the last copy. */
@@ -39,6 +44,7 @@ export interface ChronicledChainResult {
 export function runChronicledChain(copies: number, fp: 0 | 1): ChronicledChainResult {
 	const bound = 2 * copies;
 	const milestone = Array.from({ length: copies }, () => new Float64Array(bound));
+	const afterMiss = Array.from({ length: copies }, () => new Float64Array(bound));
 	// State index k·2 + fp, for k copies obtained so far.
 	let mass = new Float64Array(2 * copies);
 	mass[fp] = 1;
@@ -56,6 +62,7 @@ export function runChronicledChain(copies: number, fp: 0 | 1): ChronicledChainRe
 					live = true;
 				} else {
 					milestone[k][n - 1] += w;
+					if (i & 1) afterMiss[k][n - 1] += w;
 					if (k + 1 < copies) {
 						next[(k + 1) * 2] += w;
 						live = true;
@@ -82,6 +89,7 @@ export function runChronicledChain(copies: number, fp: 0 | 1): ChronicledChainRe
 	return {
 		nMax,
 		milestone,
+		afterMiss,
 		milestoneN,
 		end: milestone[copies - 1],
 		endN: milestoneN[copies - 1]

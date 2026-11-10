@@ -1,13 +1,16 @@
 // The engine against the reference simulator. Starglitter off: within 5σ everywhere. Starglitter
 // on: the approximation error stays under 0.2 pp beyond 2σ of simulation noise, and the simulated
-// requirements stay inside the exact support. VALIDATE_SCALE multiplies the run counts.
+// requirements stay inside the exact support. VALIDATE_SCALE multiplies the run counts; every
+// scenario simulates from seed VALIDATE_SEED (default 7), so a pattern shared by scenarios that pull
+// alike can be shared noise: rerun with another seed to tell.
 import { describe, expect, test } from 'vitest';
 import { probAt } from '../engine/dist/prob';
 import { runPlan } from '../engine/plan/compute';
 import type { Objective, PlanInput } from '../engine/plan/types';
-import { cdfOf, fateCdfOf, simulate } from './reference';
+import { cdfOf, fateCdfOf, simulate, type SimOptions } from './reference';
 
 const SCALE = Number(process.env.VALIDATE_SCALE ?? 1);
+const SEED = Number(process.env.VALIDATE_SEED ?? 7);
 const BUDGET_PP = 0.2;
 
 const char = (id: string, current: number, target: number): Objective => ({
@@ -25,17 +28,48 @@ const weapon = (id: string, a: number, b = 0, fatePoints: 0 | 1 = 0): Objective 
 	...(fatePoints ? { banner: { fatePoints, charted: 'primary' as const } } : {})
 });
 
+/** A Chronicled card: a character (C-levels) or weapon (R-levels) path on a wish of the given pools. */
+const chron = (
+	id: string,
+	path: 'character' | 'weapon',
+	current: number,
+	target: number,
+	o: { fp?: 0 | 1; characters5?: number; characters4?: number } = {}
+): Objective => ({
+	kind: 'chronicled',
+	id,
+	path,
+	name: id,
+	current,
+	target,
+	...(o.fp ? { banner: { fatePoints: o.fp } } : {}),
+	pool: { characters5: o.characters5 ?? 5, characters4: o.characters4 ?? 4 }
+});
+
 interface Scenario {
 	name: string;
 	input: PlanInput;
 	runs: number;
+	sim?: SimOptions;
 }
 
 const start = (
-	o: { pity?: number; g?: boolean; c?: 0 | 1 | 2 | 3 | 'unknown'; wp?: number } = {}
+	o: { pity?: number; g?: boolean; c?: 0 | 1 | 2 | 3 | 'unknown'; wp?: number; rp?: number } = {}
 ) => ({
 	character: { pity: o.pity ?? 0, guaranteed: o.g ?? false, counter: o.c ?? 1 },
-	weapon: { pity: o.wp ?? 0, guaranteed: false }
+	weapon: { pity: o.wp ?? 0, guaranteed: false },
+	chronicled: { pity: o.rp ?? 0 }
+});
+
+const sgPlan = (
+	objectives: Objective[],
+	maxedShare: number,
+	more: Partial<PlanInput> = {}
+): PlanInput => ({
+	start: start(),
+	objectives,
+	starglitter: { maxedShare },
+	...more
 });
 
 function compare(s: Scenario) {
@@ -44,7 +78,7 @@ function compare(s: Scenario) {
 	const sg = plan!.starglitter;
 	const runs = Math.round(s.runs * SCALE);
 	const t0 = performance.now();
-	const sim = simulate(plan!, sg?.t ?? 0, runs, 7);
+	const sim = simulate(plan!, sg?.t ?? 0, runs, SEED, s.sim);
 	const secs = (performance.now() - t0) / 1000;
 	let worst = { d: 0, label: '', N: 0, model: 0, sim: 0, sigma: 0, z: 0 };
 	let worstZ = worst;
@@ -114,16 +148,6 @@ describe('Starglitter off: engine within 5σ of the simulator', () => {
 });
 
 describe(`Starglitter on: error under ${BUDGET_PP} pp beyond noise`, () => {
-	const sgPlan = (
-		objectives: Objective[],
-		maxedShare: number,
-		more: Partial<PlanInput> = {}
-	): PlanInput => ({
-		start: start(),
-		objectives,
-		starglitter: { maxedShare },
-		...more
-	});
 	const scenarios: Scenario[] = [
 		{
 			name: 'Pinned: pity 73, guaranteed, C0 → C1, t = 0',
@@ -167,13 +191,135 @@ describe(`Starglitter on: error under ${BUDGET_PP} pp beyond noise`, () => {
 			input: sgPlan([char('c', -1, 6)], t),
 			runs: 1e6
 		})),
-		{ name: 'C6 + R5, t = 0', input: sgPlan([char('c', -1, 6), weapon('w', 5)], 0), runs: 1e6 }
+		{ name: 'C6 + R5, t = 0', input: sgPlan([char('c', -1, 6), weapon('w', 5)], 0), runs: 1e6 },
+		// Event pools other than the defaults: the fewest 4★ characters allowed, where the off-banner
+		// pool's expected ownership is weakest, and the most of both.
+		{
+			name: 'C6 + R5, 40 4★ characters, t = 0',
+			input: sgPlan([char('c', -1, 6), weapon('w', 5)], 0, {
+				starglitter: { maxedShare: 0, pool: { characters4: 40 } }
+			}),
+			runs: 1e6
+		},
+		{
+			name: 'C2 + R1, 20 standard 5★s and 99 4★ characters, t = 0.5',
+			input: sgPlan([char('c', -1, 2), weapon('w', 1)], 0.5, {
+				starglitter: { maxedShare: 0.5, pool: { standard5: 20, characters4: 99 } }
+			}),
+			runs: 1e6
+		},
+		// Chronicled Wish: misses from the wish's other 5★ characters, 4★s from its list (5 and 4 by
+		// default, Dewlit Tranquility).
+		...[0, 1].map((t) => ({
+			name: `Chronicled C0, t = ${t}`,
+			input: sgPlan([chron('r', 'character', -1, 0)], t),
+			runs: 2e6
+		})),
+		{
+			name: 'Chronicled C2 with a Fate Point, pity 80, t = 0.25',
+			input: sgPlan([chron('r', 'character', -1, 2, { fp: 1 })], 0.25, {
+				start: start({ rp: 80 })
+			}),
+			runs: 1e6
+		},
+		...[0, 0.5].map((t) => ({
+			name: `Chronicled C6, t = ${t}`,
+			input: sgPlan([chron('r', 'character', -1, 6)], t),
+			runs: 1e6
+		})),
+		{
+			name: 'Chronicled C6, 8 and 13 characters, t = 0',
+			input: sgPlan([chron('r', 'character', -1, 6, { characters5: 8, characters4: 13 })], 0),
+			runs: 1e6
+		},
+		{
+			name: 'Lightrace C6, 50 4★ characters, t = 0',
+			input: sgPlan([chron('r', 'character', -1, 6, { characters4: 50 })], 0),
+			runs: 1e6
+		},
+		...[0, 1].map((t) => ({
+			name: `Chronicled R1, t = ${t}`,
+			input: sgPlan([chron('r', 'weapon', 0, 1)], t),
+			runs: 1e6
+		})),
+		{
+			name: 'Chronicled R5, t = 0',
+			input: sgPlan([chron('r', 'weapon', 0, 5)], 0),
+			runs: 1e6
+		},
+		{
+			name: 'Chronicled C0 + R1, t = 0',
+			input: sgPlan([chron('r', 'character', -1, 0), chron('s', 'weapon', 0, 1)], 0),
+			runs: 1e6
+		},
+		{
+			name: 'C1, Chronicled C0, R1, t = 0.25',
+			input: sgPlan([char('c', -1, 1), chron('r', 'character', -1, 0), weapon('w', 1)], 0.25, {
+				start: start({ pity: 20, wp: 30, rp: 40 })
+			}),
+			runs: 1.5e6
+		}
 	];
 	for (const s of scenarios) {
 		test(s.name, () => {
 			const r = compare(s);
 			expect(r.excess * 100).toBeLessThan(BUDGET_PP);
 			expect(r.outside).toBe(0);
+		});
+	}
+});
+
+// Objectives that share characters, which the curves leave out (PLAN.md §1.7, "Overlapping
+// objectives"): examples measured with the overlap in the simulation. The gap is reported, not held
+// to the budget; Impossible and Guaranteed allow for overlaps, so no run may fall outside them.
+describe('Known limit: overlapping objectives', () => {
+	const scenarios: Scenario[] = [
+		...[1, 0.75, 0.5].map((t) => ({
+			name: `Two Chronicled C0 cards on one wish (5 and 4), t = ${t}`,
+			input: sgPlan([chron('r', 'character', -1, 0), chron('s', 'character', -1, 0)], t),
+			runs: 5e5,
+			sim: { sharedWish: true }
+		})),
+		{
+			name: 'Two Chronicled C0 cards on one wish (2 and 4), t = 1',
+			input: sgPlan(
+				[
+					chron('r', 'character', -1, 0, { characters5: 2 }),
+					chron('s', 'character', -1, 0, { characters5: 2 })
+				],
+				1
+			),
+			runs: 5e5,
+			sim: { sharedWish: true }
+		},
+		{
+			name: 'Two Chronicled C6 cards on one wish (5 and 4), t = 0',
+			input: sgPlan([chron('r', 'character', -1, 6), chron('s', 'character', -1, 6)], 0),
+			runs: 2e5,
+			sim: { sharedWish: true }
+		},
+		{
+			name: 'C6 then C6 on one phase (shared trio), counter 0, t = 0',
+			input: sgPlan([char('c', -1, 6), char('d', -1, 6)], 0, { start: start({ c: 0 }) }),
+			runs: 2e5,
+			sim: { samePhase: true }
+		},
+		{
+			name: 'R5 then C6 on one phase (shared trio), t = 0',
+			input: sgPlan([weapon('w', 5), char('c', -1, 6)], 0),
+			runs: 5e5,
+			sim: { samePhase: true }
+		},
+		{
+			name: 'C0, then a Chronicled C0 that is a standard 5★, t = 1',
+			input: sgPlan([char('c', -1, 0), chron('r', 'character', -1, 0)], 1),
+			runs: 5e5,
+			sim: { standardTargets: true }
+		}
+	];
+	for (const s of scenarios) {
+		test(s.name, () => {
+			expect(compare(s).outside).toBe(0);
 		});
 	}
 });

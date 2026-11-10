@@ -1,22 +1,46 @@
 // Test oracle for the Starglitter support (PLAN.md §6.4): a pull-by-pull search over every outcome
-// with positive probability, for short plans of character objectives and single weapons (R1). Unlike
-// `support-sg.ts` it bounds nothing. 5★ and 4★ pity, the 4★ guarantee, the 4★/5★ collision (a 5★
-// pushes a due 4★ to the next pull) and the copies owned in every pool are tracked pull by pull,
-// across objectives and banners, and each 4★ may be any character or weapon its type allows. Only
-// the outcome tables and rates come from the model.
+// with positive probability, for short plans of character objectives, single weapons (R1) and
+// Chronicled items. Unlike `support-sg.ts` it bounds nothing. 5★ and 4★ pity, the 4★ guarantee, the
+// 4★/5★ collision (a 5★ pushes a due 4★ to the next pull) and the copies owned in every pool are
+// tracked pull by pull, across objectives and banners, and each 4★ may be any character or weapon
+// its type allows. Only the outcome tables and rates come from the model. Its pools are the model's:
+// each Chronicled objective's wish has its own 5★ and 4★ characters, fresh, and the weapon banner's
+// 4★ characters are the character banner's off-banner ones and the current trio, fresh with each
+// character objective (its copies there are kept apart, which only lowers refunds). The worst case
+// puts the plan's other character targets in every 5★ pool as unowned members, in place of
+// non-target ones (the support's world; see `support-sg.ts`), the best case none.
 //
 // A milestone's requirement R is the largest (5 × pulls so far − refunds received) over the 5★ pulls
 // up to it. R = max(R so far, d + rise) where the rise ahead does not depend on the deficit d, so the
 // worst case is a max-plus recursion over states alone. The best case takes every 5★ on its first
 // pull: any other pull costs 5 and refunds at most 5, so it never lowers R.
 import { characterOutcomes, radianceRates, type Counter } from '../model/character';
-import { COPIES_TO_C6, FOUR_STAR, POOLS, STARGLITTER, type Banner } from '../model/params';
+import { chronicledOutcomes } from '../model/chronicled';
+import {
+	COPIES_TO_C6,
+	eventPools,
+	FEATURED_4,
+	FOUR_STAR,
+	STARGLITTER,
+	type EventPools,
+	type PityBanner
+} from '../model/params';
 import { rate } from '../model/pity';
 import { maxedCount, rate4, targetCopyRefund } from '../model/starglitter';
 import { weaponOutcomes } from '../model/weapon';
 
 export type OracleObjective =
-	{ kind: 'character'; current: number; target: number } | { kind: 'weapon'; fatePoint: boolean };
+	| { kind: 'character'; current: number; target: number }
+	| { kind: 'weapon'; fatePoint: boolean }
+	| {
+			kind: 'chronicled';
+			path: 'character' | 'weapon';
+			current: number;
+			target: number;
+			fatePoint: boolean;
+			characters5: number;
+			characters4: number;
+	  };
 
 export interface OracleSpec {
 	start: {
@@ -25,33 +49,46 @@ export interface OracleSpec {
 		counter: Counter;
 		weaponPity: number;
 		weaponGuaranteed: boolean;
+		chronicledPity?: number;
 	};
 	objectives: OracleObjective[];
 	t: number;
 	counter2Win: number;
+	/** The Event pools; the defaults when left out. */
+	pools?: EventPools;
 }
 
-const BANNERS: Banner[] = ['character', 'weapon'];
+const BANNERS: PityBanner[] = ['character', 'weapon', 'chronicled'];
+type Triple<T> = [T, T, T];
 
 interface State {
-	/** Objective, and copies so far in it (characters). */
+	/** Objective, and copies so far in it (characters, Chronicled items). */
 	i: number;
 	k: number;
 	g: boolean;
 	c: Counter;
-	/** Weapon objective: Fate Point; the weapon banner's featured guarantee. */
+	/** Weapon or Chronicled objective: Fate Point; the weapon banner's featured guarantee. */
 	fp: 0 | 1;
 	wg: boolean;
-	/** By banner: pulls since the last 5★ and since the last 4★, and the 4★ guarantee. */
-	pity: [number, number];
-	k4: [number, number];
-	g4: [boolean, boolean];
+	/**
+	 * By banner: pulls since the last 5★ and since the last 4★ (−1 until the plan first pulls there:
+	 * then the 4★ process starts anywhere in its stationary state), and the 4★ guarantee.
+	 */
+	pity: Triple<number>;
+	k4: Triple<number>;
+	g4: Triple<boolean>;
 	/** Copies of each unmaxed featured 4★ of the current character banner, sorted. */
 	trio: number[];
-	/** Unowned unmaxed off-banner 4★ characters. */
+	/** Unowned unmaxed off-banner 4★ characters, and those only the weapon banner gives: the
+	 * current trio's, apart from the character banner's copies of them. */
 	pool: number;
+	extra: number;
 	/** Copies of each unmaxed standard 5★, sorted. */
 	std: number[];
+	/** The current Chronicled wish: copies of each unmaxed other 5★ character, sorted, and its
+	 * unowned unmaxed 4★ characters. */
+	others: number[];
+	list: number;
 }
 
 /** A pull's outcome: its refund, the state after it, and the milestone it reaches, if any. */
@@ -75,40 +112,127 @@ const choices = (list: number[]) => list.flatMap((c, j) => (j > 0 && list[j - 1]
 
 /** rMin and rMax (Starglitter) of every milestone, in plan order. */
 export function sgSupportOracle(spec: OracleSpec): { rMin: number; rMax: number }[] {
-	const { objectives, t } = spec;
-	const r = radianceRates(spec.counter2Win);
-	const unmaxedTrio = POOLS.featured4 - maxedCount(POOLS.featured4, t);
-	const maxedTrio = unmaxedTrio < POOLS.featured4;
-	const maxedStd = maxedCount(POOLS.standard5, t) > 0;
-	const milestoneBase: number[] = [];
-	let total = 0;
-	for (const o of objectives) {
-		milestoneBase.push(total);
-		total += o.kind === 'character' ? o.target - o.current : 1;
-	}
+	const { objectives } = spec;
+	const total = objectives.reduce(
+		(a, o) => a + (o.kind === 'weapon' ? 1 : o.target - o.current),
+		0
+	);
+	const targets = objectives.filter(
+		(o) => o.kind === 'character' || (o.kind === 'chronicled' && o.path === 'character')
+	).length;
+	const fresh = search(spec, 0);
+	const relaxed = targets > 1 ? search(spec, targets - 1) : fresh;
+	return Array.from({ length: total }, (_, m) => ({
+		rMin: fresh.bestCase(fresh.s0, m),
+		rMax: relaxed.worst(relaxed.s0, m)
+	}));
+}
 
+/**
+ * The search with `others` unowned members in place of non-target ones in every 5★ pool, which the
+ * slider's share then covers the rest of: the plan's other character targets, in the worst case.
+ */
+function search(spec: OracleSpec, others: number) {
+	const { objectives, t, pools = eventPools() } = spec;
+	const r = radianceRates(spec.counter2Win);
+	const unmaxedTrio = FEATURED_4 - maxedCount(FEATURED_4, t);
+	const maxedTrio = unmaxedTrio < FEATURED_4;
+	/** Maxed members of a 5★ pool of `size`. */
+	const maxed5 = (size: number) => maxedCount(Math.max(0, size - others), t);
+	const maxedStd = maxed5(pools.standard5) > 0;
+	const milestoneBase: number[] = [];
+	objectives.reduce((base, o) => {
+		milestoneBase.push(base);
+		return base + (o.kind === 'weapon' ? 1 : o.target - o.current);
+	}, 0);
+
+	/**
+	 * The state at the start of objective i. What no objective from i on reads (a banner's pity, the
+	 * pools of banners left behind) is reset, so states that differ only there are searched once.
+	 */
 	const enter = (s: State, i: number): State => {
+		const ahead = objectives.slice(i);
+		const later = (b: PityBanner) => ahead.some((o) => o.kind === b);
+		const event = later('character') || later('weapon');
+		const used = BANNERS.map(later);
+		const clean: State = {
+			...s,
+			i,
+			k: 0,
+			g: later('character') && s.g,
+			c: later('character') ? s.c : spec.start.counter,
+			fp: 0,
+			wg: later('weapon') && s.wg,
+			pity: s.pity.map((v, b) => (used[b] ? v : 0)) as Triple<number>,
+			k4: s.k4.map((v, b) => (used[b] ? v : -1)) as Triple<number>,
+			g4: s.g4.map((v, b) => used[b] && v) as Triple<boolean>,
+			trio: [],
+			pool: event ? s.pool : 0,
+			extra: event ? s.extra : 0,
+			std: later('character') ? s.std : [],
+			others: [],
+			list: 0
+		};
 		const o = objectives[i];
-		if (!o) return { ...s, i, k: 0 };
-		return o.kind === 'character'
-			? { ...s, i, k: 0, trio: Array(unmaxedTrio).fill(0) }
-			: { ...s, i, k: 0, fp: o.fatePoint ? 1 : 0 };
+		if (!o) return clean;
+		// A new trio, which the weapon banner gives too.
+		if (o.kind === 'character')
+			return { ...clean, trio: Array(unmaxedTrio).fill(0), extra: unmaxedTrio };
+		if (o.kind === 'weapon') return { ...clean, fp: o.fatePoint ? 1 : 0 };
+		const size = o.characters5 - 1;
+		return {
+			...clean,
+			fp: o.fatePoint ? 1 : 0,
+			others: Array(size - maxed5(size)).fill(0),
+			list: o.characters4 - maxedCount(o.characters4, t)
+		};
+	};
+	const bannerOf = (s: State) => BANNERS.indexOf(objectives[s.i].kind);
+	/** A copy of the pair with banner b's entry replaced. */
+	const set = <T>(triple: Triple<T>, b: number, v: T): Triple<T> => {
+		const out: Triple<T> = [...triple];
+		out[b] = v;
+		return out;
 	};
 
 	const fiveStars = (s: State): Move[] => {
 		const o = objectives[s.i];
-		const b = o.kind === 'character' ? 0 : 1;
+		const b = bannerOf(s);
 		const banner = BANNERS[b];
 		const base: State = {
 			...s,
-			pity: b === 0 ? [0, s.pity[1]] : [s.pity[0], 0],
-			k4:
-				b === 0
-					? [Math.min(s.k4[0] + 1, FOUR_STAR[banner].hard), s.k4[1]]
-					: [s.k4[0], Math.min(s.k4[1] + 1, FOUR_STAR[banner].hard)]
+			pity: set(s.pity, b, 0),
+			k4: set(s.k4, b, Math.min(s.k4[b] + 1, FOUR_STAR[banner].hard))
 		};
 		const moves: Move[] = [];
-		if (o.kind === 'character') {
+		if (o.kind === 'chronicled') {
+			for (const x of chronicledOutcomes(s.fp)) {
+				const after: State = { ...base, fp: x.designated ? 0 : 1 };
+				if (x.designated) {
+					const k = s.k + 1;
+					const refund =
+						o.path === 'weapon' ? STARGLITTER.weapon5 : targetCopyRefund(o.current + k);
+					const done = k === o.target - o.current;
+					moves.push({
+						refund,
+						next: done ? enter(after, s.i + 1) : { ...after, k },
+						reached: milestoneBase[s.i] + k - 1
+					});
+					continue;
+				}
+				// A miss: another weapon, or any other 5★ character of the wish (maxed or not).
+				if (o.path === 'weapon') {
+					moves.push({ refund: STARGLITTER.weapon5, next: after, reached: null });
+					continue;
+				}
+				for (const j of choices(s.others)) {
+					const [others, refund] = addCopy(s.others, j, STARGLITTER.char5);
+					moves.push({ refund, next: { ...after, others }, reached: null });
+				}
+				if (maxed5(o.characters5 - 1) > 0)
+					moves.push({ refund: STARGLITTER.char5[2], next: after, reached: null });
+			}
+		} else if (o.kind === 'character') {
 			for (const x of characterOutcomes({ guaranteed: s.g, counter: s.c }, r)) {
 				const after = { ...base, g: x.next.guaranteed, c: x.next.counter };
 				if (x.featured) {
@@ -143,22 +267,28 @@ export function sgSupportOracle(spec: OracleSpec): { rMin: number; rMax: number 
 	};
 
 	const otherPulls = (s: State): Move[] => {
-		const b = objectives[s.i].kind === 'character' ? 0 : 1;
+		const b = bannerOf(s);
 		const banner = BANNERS[b];
 		if (rate(banner, s.pity[b] + 1) >= 1) return [];
-		const set = <T>(pair: [T, T], v: T): [T, T] => (b === 0 ? [v, pair[1]] : [pair[0], v]);
-		const base: State = { ...s, pity: set(s.pity, s.pity[b] + 1) };
+		const base: State = { ...s, pity: set(s.pity, b, s.pity[b] + 1) };
 		const moves: Move[] = [];
 		const r4 = rate4(banner, s.k4[b] + 1);
 		if (r4 < 1)
 			moves.push({
 				refund: 0,
-				next: { ...base, k4: set(s.k4, s.k4[b] + 1) },
+				next: { ...base, k4: set(s.k4, b, s.k4[b] + 1) },
 				reached: null
 			});
-		const got = { ...base, k4: set(s.k4, 0) };
+		const got = { ...base, k4: set(s.k4, b, 0) };
+		if (banner === 'chronicled') {
+			// No featured 4★s: a weapon, or a new character of the wish's list (an owned one pays at
+			// least what a weapon pays, so the weapon stands in for it).
+			moves.push({ refund: STARGLITTER.weapon4, next: got, reached: null });
+			if (s.list > 0) moves.push({ refund: 0, next: { ...got, list: s.list - 1 }, reached: null });
+			return moves;
+		}
 		// Featured: a trio character on the character banner, a weapon on the weapon banner.
-		const featured = { ...got, g4: set(s.g4, false) };
+		const featured = { ...got, g4: set(s.g4, b, false) };
 		if (b === 1) moves.push({ refund: STARGLITTER.weapon4, next: featured, reached: null });
 		else {
 			for (const j of choices(s.trio)) {
@@ -170,19 +300,35 @@ export function sgSupportOracle(spec: OracleSpec): { rMin: number; rMax: number 
 		// Off-banner, unless the 4★ is guaranteed featured: a weapon, or a new off-banner character.
 		// An owned one pays at least what a 4★ weapon pays, so the weapon stands in for it.
 		if (!s.g4[b]) {
-			const off = { ...got, g4: set(s.g4, true) };
+			const off = { ...got, g4: set(s.g4, b, true) };
 			moves.push({ refund: STARGLITTER.weapon4, next: off, reached: null });
 			if (s.pool > 0) moves.push({ refund: 0, next: { ...off, pool: s.pool - 1 }, reached: null });
+			if (b === 1 && s.extra > 0)
+				moves.push({ refund: 0, next: { ...off, extra: s.extra - 1 }, reached: null });
 		}
 		return moves;
 	};
 
 	const key = (s: State) =>
-		`${s.i},${s.k},${+s.g}${s.c},${s.fp}${+s.wg},${s.pity},${s.k4},${+s.g4[0]}${+s.g4[1]},${s.trio},${s.pool},${s.std}`;
+		`${s.i},${s.k},${+s.g}${s.c},${s.fp}${+s.wg},${s.pity},${s.k4},${s.g4.map(Number)},${s.trio},${s.pool}.${s.extra},${s.std}|${s.others},${s.list}`;
+
+	/** Any pity below hard, and either guarantee where there is one. */
+	const starts4 = (b: number) =>
+		Array.from({ length: FOUR_STAR[BANNERS[b]].hard }, (_, k) =>
+			(FOUR_STAR[BANNERS[b]].featured > 0 ? [false, true] : [false]).map((g) => ({ k, g }))
+		).flat();
+	/** The states a banner's 4★ process may start in, on the first pull there; else null. */
+	const started = (s: State): State[] | null => {
+		const b = bannerOf(s);
+		if (s.k4[b] >= 0) return null;
+		return starts4(b).map(({ k, g }) => ({ ...s, k4: set(s.k4, b, k), g4: set(s.g4, b, g) }));
+	};
 
 	/** Largest rise of the deficit at a 5★ pull up to milestone m (worst case). */
 	const worstMemo = new Map<string, number>();
 	const worst = (s: State, m: number): number => {
+		const from = started(s);
+		if (from) return Math.max(...from.map((x) => worst(x, m)));
 		const id = `${m}|${key(s)}`;
 		const hit = worstMemo.get(id);
 		if (hit !== undefined) return hit;
@@ -198,6 +344,8 @@ export function sgSupportOracle(spec: OracleSpec): { rMin: number; rMax: number 
 	/** Smallest largest rise up to milestone m (every pull a 5★). */
 	const bestMemo = new Map<string, number>();
 	const bestCase = (s: State, m: number): number => {
+		const from = started(s);
+		if (from) return Math.min(...from.map((x) => bestCase(x, m)));
 		const id = `${m}|${key(s)}`;
 		const hit = bestMemo.get(id);
 		if (hit !== undefined) return hit;
@@ -217,35 +365,17 @@ export function sgSupportOracle(spec: OracleSpec): { rMin: number; rMax: number 
 			c: start.counter,
 			fp: 0,
 			wg: start.weaponGuaranteed,
-			pity: [start.charPity, start.weaponPity],
-			k4: [0, 0],
-			g4: [false, false],
+			pity: [start.charPity, start.weaponPity, start.chronicledPity ?? 0],
+			k4: [-1, -1, -1],
+			g4: [false, false, false],
 			trio: [],
-			pool: POOLS.offBanner4 - maxedCount(POOLS.offBanner4, t),
-			std: Array(POOLS.standard5 - maxedCount(POOLS.standard5, t)).fill(0)
+			pool: pools.offBanner4 - maxedCount(pools.offBanner4, t),
+			extra: unmaxedTrio,
+			std: Array(pools.standard5 - maxed5(pools.standard5)).fill(0),
+			others: [],
+			list: 0
 		},
 		0
 	);
-	// The 4★ process starts anywhere in its stationary state: any pity below hard, either guarantee,
-	// on each banner the plan pulls on.
-	const starts4 = (b: Banner, used: boolean) =>
-		used
-			? Array.from({ length: FOUR_STAR[b].hard }, (_, k) =>
-					[false, true].map((g) => ({ k, g }))
-				).flat()
-			: [{ k: 0, g: false }];
-	const starts: State[] = [];
-	for (const a of starts4(
-		'character',
-		objectives.some((o) => o.kind === 'character')
-	))
-		for (const w of starts4(
-			'weapon',
-			objectives.some((o) => o.kind === 'weapon')
-		))
-			starts.push({ ...s0, k4: [a.k, w.k], g4: [a.g, w.g] });
-	return Array.from({ length: total }, (_, m) => ({
-		rMin: bestCase(s0, m),
-		rMax: Math.max(...starts.map((s) => worst(s, m)))
-	}));
+	return { s0, worst, bestCase };
 }

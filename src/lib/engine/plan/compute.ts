@@ -13,7 +13,6 @@ import { composeSgObjective, initialSgContext } from './cost';
 import { initialCarries, objectiveSpecKey, weaponStartState, type ModelSettings } from './kernels';
 import {
 	normalizePlan,
-	sgObjectives,
 	weaponSlot,
 	type NormalizedPlan,
 	type NormObjective,
@@ -106,19 +105,19 @@ function pullMilestones(
 /** Curves in fates (Starglitter): requirement distributions, then the exact support walk. */
 function starglitterMilestones(
 	plan: NormalizedPlan,
-	sg: { t: number; leftover: number },
+	sg: NonNullable<NormalizedPlan['starglitter']>,
 	model: ModelSettings,
 	cache: PlanCache | undefined
 ): MilestoneResult[] {
 	let offsets = initialOffsets(plan);
-	let context = initialSgContext(sg.t);
+	let context = initialSgContext(sg.t, sg.pools);
 	let fft = false;
-	// Refunds also depend on each character's starting constellation (a first copy pays nothing),
-	// which pull counts don't.
-	let prefix = `sg${sg.t}|${JSON.stringify({ model, start: plan.start })}`;
-	const objectives = sgObjectives(plan);
+	// Refunds also depend on what pull counts don't: each character's starting constellation (a
+	// first copy pays nothing), the Event pools, and a Chronicled objective's path and wish.
+	let prefix = `sg${sg.t}|${JSON.stringify({ pools: sg.pools, model, start: plan.start })}`;
+	const { objectives } = plan;
 	const requirements = objectives.map((o) => {
-		prefix += `/${objectiveSpecKey(o)}${o.kind === 'character' ? `@${o.current}` : ''}`;
+		prefix += `/${objectiveSpecKey(o)}${sgSpecKey(o)}`;
 		let s = cache?.getSg(prefix);
 		if (!s) {
 			s = composeSgObjective(o, offsets, model, context, fft);
@@ -130,7 +129,7 @@ function starglitterMilestones(
 		return s.milestones;
 	});
 	const starts = initialCarries(plan).map((c) => c.carry);
-	const support = starglitterSupport(objectives, starts, plan.counter2Win, sg.t);
+	const support = starglitterSupport(objectives, starts, plan.counter2Win, sg.t, sg.pools);
 	const out: MilestoneResult[] = [];
 	objectives.forEach((o, i) => {
 		const labels = milestoneLabels(o);
@@ -152,6 +151,14 @@ function starglitterMilestones(
 		});
 	});
 	return out;
+}
+
+/** What a Starglitter-mode objective adds to its pull-mode key. */
+function sgSpecKey(o: NormObjective): string {
+	if (o.kind === 'character') return `@${o.current}`;
+	if (o.kind === 'chronicled')
+		return `@${o.path}${o.current}:${o.pool.characters5},${o.pool.characters4}`;
+	return '';
 }
 
 /**

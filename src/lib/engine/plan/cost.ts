@@ -14,7 +14,9 @@
 // distribution of the objective's 4★ refunds over its first L pulls. 5★ refunds before the n-th
 // 5★ follow from n: target copies are known per milestone, and a character objective's losses
 // number n − (copies so far). Their refund depends on the plan's losses before the objective,
-// carried as a marginal distribution.
+// carried as a marginal distribution. A Chronicled objective on a character path counts its misses
+// the same way, from a fresh pool of the wish's other 5★ characters; on a weapon path, and for
+// weapon objectives, every 5★ pays the same.
 import { convolveEach, negate, shift } from '../dist/cost';
 import {
 	convolve,
@@ -26,33 +28,46 @@ import {
 	trim,
 	type Dist
 } from '../dist/pmf';
+import { Lru } from '../lru';
 import { characterOutcomes, radianceRates, type CharState } from '../model/character';
-import { STARGLITTER, type Banner } from '../model/params';
+import { eventPool4, STARGLITTER, type EventPools, type PityBanner } from '../model/params';
 import {
 	fiveStarPullLoss,
+	FiveStarPool,
 	fourStarRates,
 	FourStarRefunds,
-	StandardLosses,
 	targetCopyRefund
 } from '../model/starglitter';
 import {
 	carryKey,
+	chronicledChain,
 	objectiveKernel,
 	type Carry,
 	type ModelSettings,
 	type ObjectiveKernel
 } from './kernels';
-import { milestoneCount, type SgObjective } from './normalize';
+import { milestoneCount, type NormObjective } from './normalize';
 import type { OffsetEntry as Offset, Offsets } from './compose';
 
-/** Plan-wide Starglitter state entering an objective. */
+/**
+ * Plan-wide Starglitter state entering an objective. A Chronicled Wish's pools start fresh with
+ * each objective, apart from the standard 5★s and the Event banners' 4★s, so nothing about them
+ * carries.
+ */
 export interface SgContext {
 	/** Share of non-target characters at C6 (the slider). */
 	t: number;
+	/** The Event Wishes' pool sizes. */
+	pools: EventPools;
 	/** Lost 50/50s earlier in the plan. */
 	losses: Dist;
-	/** Expected off-banner 4★ character drops earlier in the plan. */
+	/** Expected off-banner 4★ character drops on the Event banners earlier in the plan. */
 	poolDrops: number;
+	/**
+	 * Expected featured 4★ drops of the current trio: the latest character objective's (each brings
+	 * a fresh trio), which the weapon banner gives too.
+	 */
+	trioDrops: number;
 }
 
 export interface SgStage {
@@ -65,10 +80,12 @@ export interface SgStage {
 	fft: boolean;
 }
 
-export const initialSgContext = (t: number): SgContext => ({
+export const initialSgContext = (t: number, pools: EventPools): SgContext => ({
 	t,
+	pools,
 	losses: pointMass(0),
-	poolDrops: 0
+	poolDrops: 0,
+	trioDrops: 0
 });
 
 // -- Refund tables ----------------------------------------------------------------------------------
@@ -78,8 +95,14 @@ class RefundTable {
 	private rows: Dist[] = [];
 	private readonly stream: FourStarRefunds;
 
-	constructor(banner: Banner, t: number, poolDrops: number) {
-		this.stream = new FourStarRefunds({ banner, t, poolDropsBefore: poolDrops });
+	constructor(banner: PityBanner, t: number, poolDrops: number, pool: number, trioDrops: number) {
+		this.stream = new FourStarRefunds({
+			banner,
+			t,
+			poolDropsBefore: poolDrops,
+			trioDropsBefore: trioDrops,
+			pool
+		});
 	}
 
 	get(L: number): Dist {
@@ -90,30 +113,31 @@ class RefundTable {
 	}
 }
 
-const TABLE_CACHE_MAX = 8;
-const tables = new Map<string, RefundTable>();
-const standardCache = new Map<number, StandardLosses>();
+const tables = new Lru<RefundTable>(8);
+const poolCache = new Lru<FiveStarPool>(8);
 
-function refundTable(banner: Banner, t: number, poolDrops: number): RefundTable {
+/**
+ * Q_L for an objective on `banner`; `pool` is its 4★ characters (`FourStarSpec.pool`), `trioDrops`
+ * the current trio's featured drops (read on the weapon banner only).
+ */
+function refundTable(
+	banner: PityBanner,
+	t: number,
+	poolDrops: number,
+	pool: number,
+	trioDrops = 0
+): RefundTable {
 	// Pool ownership moves slowly; a quarter drop is far below the model's resolution.
-	const drops = Math.round(poolDrops * 4) / 4;
-	const key = `${banner}|${t}|${drops}`;
-	let q = tables.get(key);
-	if (!q) {
-		q = new RefundTable(banner, t, drops);
-		if (tables.size >= TABLE_CACHE_MAX) tables.delete(tables.keys().next().value!);
-		tables.set(key, q);
-	} else {
-		tables.delete(key);
-		tables.set(key, q);
-	}
-	return q;
+	const quarter = (x: number) => Math.round(x * 4) / 4;
+	const drops = quarter(poolDrops);
+	const trio = banner === 'weapon' ? quarter(trioDrops) : 0;
+	const key = `${banner}|${t}|${drops}|${pool}|${trio}`;
+	return tables.getOr(key, () => new RefundTable(banner, t, drops, pool, trio));
 }
 
-function standardLosses(t: number): StandardLosses {
-	let s = standardCache.get(t);
-	if (!s) standardCache.set(t, (s = new StandardLosses(t)));
-	return s;
+/** The ownership process of `size` 5★ characters. */
+function fiveStarPool(t: number, size: number): FiveStarPool {
+	return poolCache.getOr(`${t}|${size}`, () => new FiveStarPool(t, size));
 }
 
 /** Q at a fractional pull count: the two neighboring rows, mixed. */
@@ -240,31 +264,39 @@ interface Step {
 }
 
 export function composeSgObjective(
-	o: SgObjective,
+	o: NormObjective,
 	offsets: Offsets,
 	model: ModelSettings,
 	ctx: SgContext,
 	fftBefore: boolean
 ): SgStage {
-	const banner: Banner = o.kind === 'character' ? 'character' : 'weapon';
-	const Q = refundTable(banner, ctx.t, ctx.poolDrops);
+	const banner: PityBanner = o.kind;
+	const chronicled = o.kind === 'chronicled';
+	const Q =
+		o.kind === 'chronicled'
+			? refundTable(banner, ctx.t, 0, o.pool.characters4)
+			: refundTable(banner, ctx.t, ctx.poolDrops, eventPool4(ctx.pools, o.kind), ctx.trioDrops);
 	const skip = fiveStarPullLoss(banner);
 	const count = milestoneCount(o);
+	// Every 5★ pays the same (weapons), or target copies and losses pay by ownership (characters).
+	const flat = o.kind === 'weapon' || (chronicled && o.path === 'weapon');
 	let fft = fftBefore;
 
 	// 5★ refunds received after n 5★s, `copies` of them target character copies.
 	let refunds: RefundsAt;
 	let maxN = 0;
-	// Carried states the kernel can't tell apart (a weapon objective ignores the character part of
-	// the carry, a character objective the weapon part) share their local deficits. Their offsets
-	// are summed for the milestones; only their end states stay apart.
+	// Carried states the kernel can't tell apart (each kernel reads only its own banner's part of the
+	// carry) share their local deficits. Their offsets are summed for the milestones; only their end
+	// states stay apart.
 	const groups = new Map<string, { carry: Carry; kernel: ObjectiveKernel; members: Offset[] }>();
 	for (const member of offsets.values()) {
-		const { char, weapon } = member.carry;
+		const { char, weapon, chron } = member.carry;
 		const key =
 			o.kind === 'character'
 				? `${char.pity}.${+char.guaranteed}.${char.counter}`
-				: `${weapon.pity}.${+weapon.guaranteed}`;
+				: o.kind === 'weapon'
+					? `${weapon.pity}.${+weapon.guaranteed}`
+					: `${chron.pity}`;
 		let g = groups.get(key);
 		if (!g) {
 			const kernel = objectiveKernel(o, member.carry, model);
@@ -282,10 +314,15 @@ export function composeSgObjective(
 	};
 	const lossKernels: Dist[] = [];
 	let T: number[] = [];
-	if (o.kind === 'character') {
+	// Losses (or Chronicled misses) draw on the standard 5★s, owned by the plan's losses before, or
+	// on the wish's other 5★ characters, fresh.
+	const lossPool = o.kind === 'chronicled' ? fiveStarPool(ctx.t, o.pool.characters5 - 1) : null;
+	const pool = lossPool ?? fiveStarPool(ctx.t, ctx.pools.standard5);
+	const lossesBefore = lossPool ? pointMass(0) : ctx.losses;
+	if (!flat) {
 		T = [0];
 		for (let k = 1; k <= o.copies; k++) T.push(T[k - 1] + targetCopyRefund(o.current + k));
-		const L = standardLosses(ctx.t).refundsOfNext(ctx.losses, Math.max(0, maxN - 1));
+		const L = pool.refundsOfNext(lossesBefore, Math.max(0, maxN - 1));
 		const negL = L.map(negate);
 		refunds = (n, k) => shift(negL[n - k], -T[k]);
 	} else {
@@ -293,7 +330,7 @@ export function composeSgObjective(
 	}
 	/** Headroom kernel when the previous 5★ was the objective's ℓ-th loss. */
 	const lossKernel = (l: number) =>
-		(lossKernels[l] ??= mixKernel(standardLosses(ctx.t).nextRefund(ctx.losses, l - 1), K));
+		(lossKernels[l] ??= mixKernel(pool.nextRefund(lossesBefore, l - 1), K));
 
 	/** D_{n−1} ∗ K_h, shared by the milestones and carried states that need it. */
 	const shortCache = new Map<Step, Map<Dist, Dist>>();
@@ -315,7 +352,12 @@ export function composeSgObjective(
 		const mass = members.reduce((a, m) => a + total(m.dist), 0);
 		const local = Array.from({ length: count }, () => new DistAccumulator());
 		const ends = new Map<string, { carry: Carry; acc: DistAccumulator }>();
-		const fromLoss = o.kind === 'character' ? lossBefore(o.copies, carry.char, model) : null;
+		const fromLoss =
+			o.kind === 'character'
+				? lossBefore(o.copies, carry.char, model)
+				: o.kind === 'chronicled' && !flat
+					? chronicledChain(o).afterMiss
+					: null;
 		const short = { start: 1, p: kernel.interval.p.slice(0, SHORT) };
 		const long = { start: SHORT + 1, p: kernel.interval.p.slice(SHORT) };
 		shortInterval ??= short;
@@ -346,7 +388,7 @@ export function composeSgObjective(
 				const w = kernel.milestone[m][n - 1];
 				if (!w) continue;
 				// Refunds before this 5★: the copies before milestone m (characters), n − 1 weapons.
-				const before = o.kind === 'character' ? refunds(n - 1, m) : refunds(n - 1, 0);
+				const before = flat ? refunds(n - 1, 0) : refunds(n - 1, m);
 				if (!step.short) {
 					local[m].add(convolve(before, step.all), w);
 					continue;
@@ -354,7 +396,7 @@ export function composeSgObjective(
 				// Long last interval: D_n. Short: D_{n−1} (before its refund h) + max(0, Δ − h).
 				const prev = cache[n - 1];
 				local[m].add(convolve(before, step.long), w);
-				if (o.kind === 'character') {
+				if (!flat) {
 					// The previous 5★ was the objective's ℓ-th loss, or copy m with a known refund.
 					const wl = m === 0 ? w : Math.min(w, fromLoss![m][n - 1] ?? 0);
 					if (wl > 0) {
@@ -375,7 +417,7 @@ export function composeSgObjective(
 				if (!w) continue;
 				let slot = ends.get(e.key);
 				if (!slot) ends.set(e.key, (slot = { carry: e.carry, acc: new DistAccumulator() }));
-				const after = o.kind === 'character' ? refunds(n, o.copies) : refunds(n, 0);
+				const after = flat ? refunds(n, 0) : refunds(n, o.copies);
 				slot.acc.add(convolve(after, step.all), w);
 				if (o.kind === 'character') lossesAcc[n - o.copies] += mass * w;
 				pulls += mass * w * pullSum(kernel, n);
@@ -405,7 +447,9 @@ export function composeSgObjective(
 				const next: Carry =
 					o.kind === 'character'
 						? { ...member.carry, char: end.char }
-						: { ...member.carry, weapon: end.weapon };
+						: o.kind === 'weapon'
+							? { ...member.carry, weapon: end.weapon }
+							: { ...member.carry, chron: end.chron };
 				const key = carryKey(next);
 				let slot = nextAcc.get(key);
 				if (!slot) nextAcc.set(key, (slot = { carry: next, acc: new DistAccumulator() }));
@@ -427,8 +471,10 @@ export function composeSgObjective(
 		next,
 		context: {
 			t: ctx.t,
+			pools: ctx.pools,
 			losses,
-			poolDrops: ctx.poolDrops + pulls * fourStarRates(banner).offCharacter
+			poolDrops: ctx.poolDrops + (chronicled ? 0 : pulls * fourStarRates(banner).offCharacter),
+			trioDrops: o.kind === 'character' ? pulls * fourStarRates(banner).featured : ctx.trioDrops
 		},
 		fft
 	};

@@ -7,6 +7,7 @@
 // evaluation: the same sums of non-negative products, with no convolution powers stored, but one
 // pass serves all milestones and end states.
 import { convolve, DistAccumulator, pointMass, type Dist } from '../dist/pmf';
+import { Lru } from '../lru';
 import {
 	carryKey,
 	initialCarries,
@@ -61,27 +62,6 @@ export function composeObjective(o: NormObjective, offsets: Offsets, model: Mode
 	const next: Offsets = new Map();
 	for (const [key, { carry, acc }] of nextAcc) next.set(key, { carry, dist: acc.toDist() });
 	return { milestones: milestoneAcc.map((a) => a.toDist()), next };
-}
-
-/** Least-recently-used map. */
-class Lru<V> {
-	private map = new Map<string, V>();
-	constructor(private readonly max: number) {}
-
-	get(key: string): V | undefined {
-		const v = this.map.get(key);
-		if (v !== undefined) {
-			this.map.delete(key);
-			this.map.set(key, v);
-		}
-		return v;
-	}
-
-	set(key: string, v: V): void {
-		this.map.delete(key);
-		if (this.map.size >= this.max) this.map.delete(this.map.keys().next().value!);
-		this.map.set(key, v);
-	}
 }
 
 /**

@@ -50,7 +50,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			expect(await axe(page)).toEqual([]);
 		});
 
-		test('planner: Chronicled objectives on both paths', async ({ page }) => {
+		test('planner: Chronicled objectives on both paths, in Starglitter mode', async ({ page }) => {
 			await page.goto('/');
 			await page.getByRole('button', { name: '+ Chronicled' }).click();
 			await page.getByRole('button', { name: '+ Chronicled' }).click();
@@ -63,6 +63,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
 				.getByRole('group', { name: 'Fate Points toward this item' })
 				.getByText('1')
 				.click();
+			await page.getByRole('switch', { name: 'Count Starglitter from these pulls' }).check({
+				force: true
+			});
+			await expect(page.getByRole('spinbutton', { name: '4★ characters' })).toHaveCount(2);
 			await settled(page);
 			expect(await axe(page)).toEqual([]);
 		});

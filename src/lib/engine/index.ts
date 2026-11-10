@@ -25,6 +25,10 @@ export {
 	MODEL_VERSION,
 	DEFAULT_COUNTER2_WIN,
 	COUNTER2_WIN_RANGE,
+	CHRONICLED_POOL,
+	EVENT_POOL,
+	eventPool4,
+	eventPools,
 	MAX_PITY_INPUT
 } from './model/params';
 export { FFT_FLOOR } from './dist/cost';

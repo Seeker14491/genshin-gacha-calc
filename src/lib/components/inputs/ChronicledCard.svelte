@@ -1,7 +1,8 @@
 <script lang="ts">
 	// One Designated Item on a Chronicled or Lightrace Wish (PLAN.md §1.7, §4.2): a character or a
-	// weapon, its levels, and on the first such card the live wish's Fate Points.
-	import type { ChronicledPath } from '#lib/engine/index.js';
+	// weapon, its levels, on the first such card the live wish's Fate Points, and in Starglitter mode
+	// how many characters the wish holds.
+	import { CHRONICLED_POOL, fourStarRefundShare, type ChronicledPath } from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
 	import {
 		chronicledLevels,
@@ -11,6 +12,7 @@
 	} from '#lib/state/schema.js';
 	import Chips from './Chips.svelte';
 	import FieldIssues from './FieldIssues.svelte';
+	import NumberField from './NumberField.svelte';
 	import Segmented from './Segmented.svelte';
 
 	let { index, liveWish }: { index: number; liveWish: boolean } = $props();
@@ -29,6 +31,20 @@
 		...store.issuesAt(`${path}.current`),
 		...store.issuesAt(`${path}.target`)
 	]);
+	const sg = $derived(store.plan.budget.starglitter);
+	const RANGE = CHRONICLED_POOL.range;
+	const poolNote = $derived(
+		`From the wish's details. Starglitter from ${o.path === 'character' ? 'a 5★ that misses your item or ' : ''}a 4★ character depends on how many there are to collect.`
+	);
+	/** 4★ Starglitter's share of 90 pulls' cost on this wish, once its 4★ count and t are valid. */
+	const payback = $derived.by(() => {
+		const n = o.pool.characters4;
+		const t = sg.maxedShare;
+		const [lo, hi] = RANGE.characters4;
+		if (!sg.on || n === null || !Number.isInteger(n) || n < lo || n > hi) return null;
+		if (!(t >= 0 && t <= 1)) return null;
+		return fourStarRefundShare('chronicled', t, n);
+	});
 
 	// Another path is another item: its levels start over, and a Fate Point toward the old one is
 	// lost, as in the game.
@@ -126,6 +142,42 @@
 			Starts with 0 Fate Points: getting the previous Designated Item resets them, and so does a new
 			wish.
 		</p>
+	{/if}
+
+	{#if sg.on}
+		<fieldset class="space-y-2 rounded-lg border border-line p-3">
+			<legend class="px-1 text-sm font-medium">Characters on this wish</legend>
+			<p class="text-xs text-muted">{poolNote}</p>
+			<div class="flex flex-wrap gap-4">
+				{#if o.path === 'character'}
+					<NumberField
+						label="5★ characters"
+						bind:value={o.pool.characters5}
+						min={RANGE.characters5[0]}
+						max={RANGE.characters5[1]}
+						hint="Your item included"
+						issues={store.issuesAt(`${path}.pool.characters5`)}
+					/>
+				{/if}
+				<NumberField
+					label="4★ characters"
+					bind:value={o.pool.characters4}
+					min={RANGE.characters4[0]}
+					max={RANGE.characters4[1]}
+					issues={store.issuesAt(`${path}.pool.characters4`)}
+				/>
+			</div>
+			<p class="text-xs text-muted">
+				Dewlit Tranquility has 5 and 4, Ode to the Dawn Breeze 6 and 13, the Lightrace Wish
+				Heavenlit Prophecy 5 and 50.
+			</p>
+			{#if payback !== null}
+				<p class="text-xs text-muted" aria-live="polite">
+					4★ Starglitter over 90 pulls here pays back about
+					<span class="tabular-nums">{(payback * 100).toFixed(1)}%</span> of their cost.
+				</p>
+			{/if}
+		</fieldset>
 	{/if}
 
 	<Chips {o} {index} />

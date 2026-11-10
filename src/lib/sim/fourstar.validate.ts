@@ -1,19 +1,28 @@
 // 4★ refund tables Q_L against a direct simulation of the 4★ process with real ownership. Reports
 // the mean and the worst cdf gap; the tables only need to be good enough for the plan-level budget.
 import { describe, expect, test } from 'vitest';
-import { COPIES_TO_C6, FOUR_STAR, POOLS, STARGLITTER, type Banner } from '../engine/model/params';
+import {
+	COPIES_TO_C6,
+	EVENT_POOL,
+	eventPool4,
+	eventPools,
+	FEATURED_4,
+	FOUR_STAR,
+	STARGLITTER,
+	type Banner
+} from '../engine/model/params';
 import { FourStarRefunds, maxedCount, rate4, stationary4 } from '../engine/model/starglitter';
 import { rng } from './reference';
 
 const SCALE = Number(process.env.VALIDATE_SCALE ?? 1);
 const Ls = [30, 73, 150, 400];
 
-function simulate4(banner: Banner, t: number, runs: number) {
+function simulate4(banner: Banner, t: number, runs: number, size: number) {
 	const R = rng(5);
 	const st = stationary4(banner);
 	const hist = Ls.map(() => new Float64Array(5 * Ls.at(-1)! + 1));
-	const trio = new Int32Array(POOLS.featured4);
-	const pool = new Int32Array(POOLS.offBanner4);
+	const trio = new Int32Array(FEATURED_4);
+	const pool = new Int32Array(size);
 	const c = FOUR_STAR[banner];
 	const value = (copies: number) =>
 		STARGLITTER.char4[copies === 0 ? 0 : copies < COPIES_TO_C6 ? 1 : 2];
@@ -23,8 +32,11 @@ function simulate4(banner: Banner, t: number, runs: number) {
 		while (i < st.length - 1 && u >= st[i]) u -= st[i++];
 		let k = i >> 1;
 		let g = (i & 1) === 1;
-		trio.fill(0).fill(1000, 0, maxedCount(POOLS.featured4, t));
-		pool.fill(0).fill(1000, 0, maxedCount(POOLS.offBanner4, t));
+		trio.fill(0).fill(1000, 0, maxedCount(FEATURED_4, t));
+		// The weapon banner's pool ends with the current trio, maxed as the character banner's.
+		const off = banner === 'weapon' ? size - FEATURED_4 : size;
+		pool.fill(0).fill(1000, 0, maxedCount(off, t));
+		if (off < size) pool.fill(1000, off, off + maxedCount(FEATURED_4, t));
 		let ref = 0;
 		let li = 0;
 		for (let L = 1; L <= Ls.at(-1)!; L++) {
@@ -35,13 +47,13 @@ function simulate4(banner: Banner, t: number, runs: number) {
 					g = false;
 					if (banner === 'weapon') ref += STARGLITTER.weapon4;
 					else {
-						const j = Math.floor(R() * POOLS.featured4);
+						const j = Math.floor(R() * FEATURED_4);
 						ref += value(trio[j]++);
 					}
 				} else {
 					g = true;
 					if (R() < c.offCharacter) {
-						const j = Math.floor(R() * POOLS.offBanner4);
+						const j = Math.floor(R() * size);
 						ref += value(pool[j]++);
 					} else ref += STARGLITTER.weapon4;
 				}
@@ -52,13 +64,22 @@ function simulate4(banner: Banner, t: number, runs: number) {
 	return hist;
 }
 
+// The default pools at each t, and the smallest allowed at t = 0, where the expected-ownership
+// approximation is weakest.
+const smallest = eventPools({
+	...EVENT_POOL.default,
+	characters4: EVENT_POOL.range.characters4[0]
+});
+const cases = [...[0, 0.5, 1].map((t) => ({ t, pools: eventPools() })), { t: 0, pools: smallest }];
+
 describe('4★ refund tables', () => {
 	for (const banner of ['character', 'weapon'] as const) {
-		for (const t of [0, 0.5, 1]) {
-			test(`${banner}, t = ${t}`, () => {
+		for (const { t, pools } of cases) {
+			const size = eventPool4(pools, banner);
+			test(`${banner}, t = ${t}, ${size} characters`, () => {
 				const runs = Math.round(5e5 * SCALE);
-				const hist = simulate4(banner, t, runs);
-				const q = new FourStarRefunds({ banner, t, poolDropsBefore: 0 });
+				const hist = simulate4(banner, t, runs, size);
+				const q = new FourStarRefunds({ banner, t, poolDropsBefore: 0, pool: size });
 				const lines: string[] = [];
 				let worstMean = 0;
 				for (let L = 0, li = 0; L <= Ls.at(-1)!; L++) {
@@ -89,7 +110,7 @@ describe('4★ refund tables', () => {
 					);
 					li++;
 				}
-				console.log(`${banner} t=${t}: ${lines.join('; ')}`);
+				console.log(`${banner} t=${t} pool=${size}: ${lines.join('; ')}`);
 				expect(worstMean).toBeLessThan(0.01);
 			});
 		}

@@ -16,7 +16,8 @@ function plan(): UiPlan {
 		name: 'Absolution',
 		current: 0,
 		target: 2,
-		banner: { fatePoints: 1 }
+		banner: { fatePoints: 1 },
+		pool: { characters5: 6, characters4: 13 }
 	});
 	p.start.character = { pity: 33, guaranteed: true, counter: 2 };
 	p.start.chronicled = { pity: 12 };
@@ -63,8 +64,36 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(decodeShare(encodeShare(p), defaultPlan())!.budget.starglitter.on).toBe(false);
 		p.budget.starglitter.on = true;
 		const got = decodeShare(encodeShare(p), defaultPlan())!;
-		expect(got.budget.starglitter).toEqual({ on: true, maxedShare: 0.8 });
+		expect(got.budget.starglitter).toEqual({ on: true, maxedShare: 0.8, pool: null });
 		expect(samePlan(got, p)).toBe(true);
+	});
+
+	it('include the Event pools only when set', () => {
+		const p = plan();
+		const json = (q: UiPlan) => atob(encodeShare(q).replace(/-/g, '+').replace(/_/g, '/'));
+		p.budget.starglitter.on = true;
+		expect(json(p)).toContain('"starglitter":{"on":true,"maxedShare":0.5}');
+		p.budget.starglitter.pool = { standard5: 9, characters4: null };
+		expect(json(p)).toContain('"pool":{"standard5":9,"characters4":null}');
+		const got = decodeShare(encodeShare(p), defaultPlan())!;
+		expect(got.budget.starglitter.pool).toEqual({ standard5: 9, characters4: null });
+		expect(samePlan(got, p)).toBe(true);
+	});
+
+	it("keep the reader's Starglitter slider and pools when the link has the mode off", () => {
+		const reader = defaultPlan();
+		reader.budget.starglitter = {
+			on: true,
+			maxedShare: 0.3,
+			pool: { standard5: 9, characters4: 55 }
+		};
+		const got = decodeShare(encodeShare(plan()), reader)!;
+		expect(got.budget.starglitter).toEqual({ ...reader.budget.starglitter, on: false });
+		// Nothing of the reader's is lost, so a saved plan that differs only there needs no backup.
+		const link = plan();
+		const saved = structuredClone(link);
+		saved.budget.starglitter = { ...reader.budget.starglitter, on: false };
+		expect(samePlan(saved, decodeShare(encodeShare(link), saved)!)).toBe(true);
 	});
 
 	it('include the counter-2 setting only when non-default', () => {

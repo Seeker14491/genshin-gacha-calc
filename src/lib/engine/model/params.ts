@@ -2,9 +2,9 @@
 // the docs cannot drift from the code. Sources and derivations: PLAN.md §1 and research/.
 
 /** Bump whenever a number below changes; results and share links record it. */
-export const MODEL_VERSION = '2026.10.24-1';
+export const MODEL_VERSION = '2026.11.10';
 
-/** The Event banners Starglitter mode models (4★ rates and mix). */
+/** The two Event banners. */
 export type Banner = 'character' | 'weapon';
 
 /**
@@ -84,12 +84,52 @@ export const STARGLITTER = {
 /** Copies that take a character from new to C6; the next copy is beyond C6. */
 export const COPIES_TO_C6 = 7;
 
+/** Featured 4★ characters on a Character Event banner. */
+export const FEATURED_4 = 3;
+
 /**
- * Character pools for the pigeonhole limits. Standard 5★ characters a lost 50/50 can give: Diluc,
- * Jean, Keqing, Mona, Qiqi, Tighnari, Dehya and (since 5.5) Mizuki. 4★ characters: 48 in all, three
- * featured per Character Event banner and 45 off-banner.
+ * The Event Wishes' character pools, which only Starglitter mode reads. They grow as characters
+ * are released, so they are inputs (an advanced setting) with the current figures as defaults:
+ * - `standard5`: the standard 5★ characters a lost 50/50 gives. 8 since 5.5: Diluc, Jean, Keqing,
+ *   Mona, Qiqi, Tighnari, Dehya and Mizuki.
+ * - `characters4`: the 4★ characters on the Character Event Wish, its three featured included,
+ *   the rest the off-banner pool. A new 4★ is featured on its debut banner and joins the off-banner
+ *   pool from the next version. 49 as of 7.2, on Valeriy's debut banner and from 7.3; 48 on a 7.2
+ *   banner without Valeriy. Starters Amber, Kaeya and Lisa are on no Event Wish.
+ * The weapon banner's 4★ characters are all of them, the character banner's three featured
+ * included: Paimon.moe sees 48 on each 7.1 weapon banner, the trio as often as the rest. During a
+ * new 4★'s debut phase the weapon banner holds one fewer, which the model ignores.
  */
-export const POOLS = { standard5: 8, featured4: 3, offBanner4: 45 } as const;
+export const EVENT_POOL = {
+	/** The version the defaults are from. */
+	asOf: '7.2',
+	default: { standard5: 8, characters4: 49 },
+	/** Allowed inputs: the pools only grow; below 40 4★ characters the refund model is unchecked. */
+	range: { standard5: [1, 20], characters4: [40, 99] }
+} as const;
+
+/**
+ * The Event pools as the model reads them: the standard 5★s, and the 4★ characters a non-featured
+ * 4★ character comes from, on the character banner (its off-banner ones) and on the weapon banner
+ * (all of them).
+ */
+export interface EventPools {
+	standard5: number;
+	offBanner4: number;
+	weapon4: number;
+}
+
+export const eventPools = (
+	p: { standard5: number; characters4: number } = EVENT_POOL.default
+): EventPools => ({
+	standard5: p.standard5,
+	offBanner4: p.characters4 - FEATURED_4,
+	weapon4: p.characters4
+});
+
+/** The 4★ characters a non-featured 4★ character on an Event banner comes from. */
+export const eventPool4 = (pools: EventPools, banner: Banner) =>
+	banner === 'weapon' ? pools.weapon4 : pools.offBanner4;
 
 /**
  * 4★ rates (community model, matches Paimon.moe): `base` per pull, `soft` on the soft-pity pull
@@ -99,10 +139,16 @@ export const POOLS = { standard5: 8, featured4: 3, offBanner4: 45 } as const;
  * type (character banner: 66.5% featured, 5.1% characters, 28.4% weapons; weapon banner: 79.9%
  * featured, 18.4% characters, 1.7% weapons). Featured 4★s are characters on the character banner
  * and weapons on the weapon banner.
+ *
+ * The Chronicled Wish publishes the Character Event's 4★ figures (5.1% base, 13% consolidated, one
+ * within 10 pulls), split 2.55% characters and 2.55% weapons. It has no featured 4★s, so no 4★ 50/50
+ * and no guarantee: every 4★ is a character from the wish's list or a weapon. Paimon.moe measures
+ * 49.95% characters, equally likely, over 4.2 million 4★s on five Chronicled Wishes
+ * (`research/chronicled_fourstar.py`).
  */
 export const FOUR_STAR: Readonly<
 	Record<
-		Banner,
+		PityBanner,
 		{
 			base: number;
 			softAt: number;
@@ -121,5 +167,21 @@ export const FOUR_STAR: Readonly<
 		featured: 0.5,
 		offCharacter: 5.1 / 33.5
 	},
-	weapon: { base: 0.06, softAt: 8, soft: 0.66, hard: 9, featured: 0.75, offCharacter: 18.4 / 20.1 }
+	weapon: { base: 0.06, softAt: 8, soft: 0.66, hard: 9, featured: 0.75, offCharacter: 18.4 / 20.1 },
+	chronicled: { base: 0.051, softAt: 9, soft: 0.561, hard: 10, featured: 0, offCharacter: 0.5 }
 };
+
+/**
+ * A Chronicled or Lightrace Wish's character pools, from its notice: the 5★ characters (the
+ * Designated Item among them on a character path) and the 4★ characters. Starglitter mode needs
+ * them: a miss on a character path is one of the other 5★ characters, and 4★ characters pay by
+ * ownership in the wish's list. The default is Dewlit Tranquility (Luna VI), the latest Chronicled
+ * Wish; the 7.2 one also has 5 characters. Others: Ode to the Dawn Breeze 6 and 12–13, Remembrance
+ * of Jade and Stone 7 and 10, Thunder Rends the Plains on High 8 and 7, Roving Chalice of Dewgrass
+ * 6 and 7, and the Lightrace Wish Heavenlit Prophecy 5 and 50.
+ */
+export const CHRONICLED_POOL = {
+	default: { characters5: 5, characters4: 4 },
+	/** Allowed inputs: a miss needs a second 5★ character. */
+	range: { characters5: [2, 20], characters4: [1, 99] }
+} as const;

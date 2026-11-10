@@ -13,9 +13,12 @@
 		STARGLITTER_VALIDATION
 	} from '#lib/engine/methodology.js';
 	import {
+		CHRONICLED_POOL,
 		COPIES_TO_C6,
 		DEFAULT_COUNTER2_WIN,
-		POOLS,
+		EVENT_POOL,
+		eventPools,
+		FEATURED_4,
 		RADIANCE,
 		STARGLITTER
 	} from '#lib/engine/model/params.js';
@@ -29,7 +32,14 @@
 	};
 	const radiance = radianceFacts();
 	const RESULT = { featured: 'featured', lost: 'lost', radiance: 'Radiance' };
-	const four = { character: fourStarFacts('character'), weapon: fourStarFacts('weapon') };
+	const four = {
+		character: fourStarFacts('character'),
+		weapon: fourStarFacts('weapon'),
+		chronicled: fourStarFacts('chronicled')
+	};
+	const chronPool = CHRONICLED_POOL.default;
+	const eventPool = EVENT_POOL.default;
+	const offBanner = eventPools().offBanner4;
 	const weaponRules = explainMinE(5, 5, { A: 'A', B: 'B' });
 	/** Charted (A), other featured (B) and standard (S) chances, from the weapon chain. */
 	const weaponRows = (
@@ -56,10 +66,9 @@
 	const share = (x: number, d: number) => (x === 0 || x === 1 ? `${x * 100}%` : pct(x, d));
 	const BANNERS = [
 		{ id: 'character', label: 'Character Event' },
-		{ id: 'weapon', label: 'Weapon Event' }
+		{ id: 'weapon', label: 'Weapon Event' },
+		{ id: 'chronicled', label: 'Chronicled Wish' }
 	] as const;
-	/** The 5★ table also covers the Chronicled Wish, which has no 4★ model. */
-	const PITY_BANNERS = [...BANNERS, { id: 'chronicled', label: 'Chronicled Wish' }] as const;
 
 	const sections = [
 		['overview', 'What it computes'],
@@ -119,8 +128,9 @@
 			</p>
 			<p>
 				Starglitter mode is the one approximation: it is checked against a pull-by-pull simulation
-				and stays within 0.2 percentage points (<a class="link" href="#starglitter"
-					>Starglitter mode</a
+				and stays within 0.2 percentage points when a plan's objectives share no characters (<a
+					class="link"
+					href="#starglitter">Starglitter mode</a
 				>).
 			</p>
 			<p>
@@ -153,7 +163,7 @@
 						</tr>
 					</thead>
 					<tbody>
-						{#each PITY_BANNERS as b (b.id)}
+						{#each BANNERS as b (b.id)}
 							{@const f = pity[b.id]}
 							<tr>
 								<th scope="row">{b.label}</th>
@@ -195,7 +205,7 @@
 		<section id="character" aria-labelledby="character-title">
 			<h2 id="character-title">Character Event banner</h2>
 			<p>
-				Each 5★ is the featured character or one of the {POOLS.standard5} standard 5★ characters (Diluc,
+				Each 5★ is the featured character or one of the {eventPool.standard5} standard 5★ characters (Diluc,
 				Jean, Keqing, Mona, Qiqi, Tighnari, Dehya and, since version 5.5, Mizuki). The outcome depends
 				on whether your next 5★ is guaranteed and on the Capturing Radiance counter c:
 			</p>
@@ -480,8 +490,7 @@
 			</p>
 			<p>
 				Each Chronicled card is one Designated Item, and which other 5★ a miss gives doesn't change
-				its odds. Starglitter mode doesn't cover the Chronicled Wish yet: its 4★ mix hasn't been
-				measured, and which 5★s a miss can give changes from wish to wish.
+				its odds, only its Starglitter (<a class="link" href="#starglitter">Starglitter mode</a>).
 			</p>
 		</section>
 
@@ -601,12 +610,31 @@
 			<h3>Who you already own</h3>
 			<p>
 				Your targets' copies are known from the cards. For everyone else, the slider "Other
-				characters already at C6" sets a share t: in each group (the {POOLS.standard5} standard 5★s, the
-				banner's {POOLS.featured4} featured 4★s and the {POOLS.offBanner4} other 4★s), that share of the
-				characters start at C6 and the rest start unowned. Copies pulled during the plan count as they
-				arrive: a character's first copy pays 0 and the next {COPIES_TO_C6 - 1} pay the C1–C6 rate, so
-				at a low t refunds grow over a long plan. Each character objective has its own banner, with a
-				new featured trio.
+				characters already at C6" sets a share t: in each group (the {eventPool.standard5} standard 5★s,
+				the banner's {FEATURED_4} featured 4★s and the {offBanner} other 4★s), that share of the characters
+				start at C6 and the rest start unowned. Copies pulled during the plan count as they arrive: a
+				character's first copy pays 0 and the next {COPIES_TO_C6 - 1} pay the C1–C6 rate, so at a low
+				t refunds grow over a long plan. Each character objective has its own banner, with a new featured
+				trio. The weapon banner gives every 4★ character, so its 4★ characters come from all
+				{eventPool.characters4}: the other {offBanner} and the character banner's current featured three,
+				whose copies from that banner count there too. Ownership is shared between the two banners.
+			</p>
+			<p>
+				These counts are version {EVENT_POOL.asOf}'s: {eventPool.characters4} 4★ characters on a Character
+				Event Wish, the featured three included, on Valeriy's debut banner and from 7.3. A new 4★ is featured
+				on its debut banner and joins the others from the next version; Amber, Kaeya and Lisa are on no
+				Event Wish. New characters raise the counts, and Starglitter mode takes newer ones under Advanced.
+				They matter little: one more 4★ character moves the chances by under 0.1 percentage points. One
+				more standard 5★ can move them by over half a point at a middling slider, mostly because the share
+				of a small group rounds to a different number of characters.
+			</p>
+			<p>
+				A Chronicled Wish has its own characters, which its card asks for: the other 5★ characters a
+				miss gives on a character path, and the 4★ characters its 4★s give (by default
+				{chronPool.characters5 - 1} and {chronPool.characters4}, as on Dewlit Tranquility). The
+				slider applies to each of these groups too. A weapon path's misses are weapons, which always
+				pay
+				{STARGLITTER.weapon5}.
 			</p>
 			<h3>4★s</h3>
 			<ScrollTable label="4★ rates and mix">
@@ -630,7 +658,11 @@
 									{pct(f.params.base)}; {pct(f.params.soft)} on the {f.params.softAt}th pull since
 									the last; certain on the {f.params.hard}th
 								</td>
-								<td>{pct(f.params.featured, 0)}, guaranteed after a loss</td>
+								<td>
+									{f.params.featured
+										? `${pct(f.params.featured, 0)}, guaranteed after a loss`
+										: 'none'}
+								</td>
 								<td>{pct(f.perPull.all, 2)}</td>
 								<td>
 									{pct(f.perPull.featured / f.perPull.all)} / {pct(
@@ -652,28 +684,50 @@
 				The featured 4★s are characters on the character banner and weapons on the weapon banner. A
 				5★ takes priority over a 4★ that is due, which moves to the next pull. The split of other
 				4★s into characters and weapons is Paimon.moe's measured mix over the last 12 banners of
-				each type.
+				each type. The Chronicled Wish has no featured 4★s: each is one of the wish's 4★ characters
+				or a 4★ weapon, evenly by its details. Paimon.moe's 4.2 million 4★s from five Chronicled
+				Wishes are
+				{pct(four.chronicled.measured.offCharacters, 2)} characters, spread evenly over each wish's list.
 			</p>
 			<p>
 				Over 90 pulls, 4★ Starglitter pays back on average
-				{pct(four.character.refundShare[0])} of their cost on the character banner and
-				{pct(four.weapon.refundShare[0])} on the weapon banner when you own nothing, up to
-				{pct(four.character.refundShare[2])} and {pct(four.weapon.refundShare[2])} with everything at
+				{pct(four.character.refundShare[0])} of their cost on the character banner,
+				{pct(four.weapon.refundShare[0])} on the weapon banner and
+				{pct(four.chronicled.refundShare[0])} on a Chronicled Wish with {chronPool.characters4} 4★ characters
+				when you own nothing, up to {pct(four.character.refundShare[2])},
+				{pct(four.weapon.refundShare[2])} and {pct(four.chronicled.refundShare[2])} with everything at
 				C6.
 			</p>
 			<h3>What is approximated</h3>
 			<ul>
 				<li>
 					5★s are counted exactly: when each one arrives and what it refunds, including which
-					standard 5★ a loss gives.
+					standard 5★ a loss gives and which other 5★ character a Chronicled miss gives.
 				</li>
 				<li>
 					4★ refunds are random, with their distribution given the number of pulls. The featured
-					trio is tracked exactly, copy by copy; the other {POOLS.offBanner4} 4★ characters pay by their
-					expected ownership after the 4★s so far. Each objective's 4★s start from the long-run 4★ pity
-					state, and a 5★ pull costs about
-					{four.character.fiveStarPullLoss.toFixed(2)} (character banner) or
-					{four.weapon.fiveStarPullLoss.toFixed(2)} (weapon banner) pulls' worth of 4★s.
+					trio and a Chronicled Wish's 4★ characters are tracked exactly, copy by copy; the other {offBanner}
+					4★ characters of the Event banners pay by their expected ownership after the 4★s so far. Each
+					objective's 4★s start from the long-run 4★ pity state, and a 5★ pull costs about
+					{four.character.fiveStarPullLoss.toFixed(2)} (character banner),
+					{four.weapon.fiveStarPullLoss.toFixed(2)} (weapon banner) or
+					{four.chronicled.fiveStarPullLoss.toFixed(2)} (Chronicled Wish) pulls' worth of 4★s.
+				</li>
+				<li>
+					Each Chronicled card's wish starts afresh, apart from the standard 5★s and the Event
+					banners' 4★s, and copies pulled elsewhere never count toward its characters.
+				</li>
+				<li>
+					<strong>Objectives that share characters are left out.</strong> The curves assume each character
+					objective features its own three 4★s, each Chronicled card is on its own wish, and none of your
+					targets is a standard 5★ or on another card's wish. The plan doesn't say which phase or wish
+					an objective is on, and real plans often overlap: the two Character Event Wishes of a phase
+					feature the same three 4★s. With an overlap the curves can be off by several points, either
+					way. Measured by the simulation with the overlap in place: two C6 objectives on one phase's
+					banners, 4.7 points low (slider at 0%); two C6 cards on one Chronicled Wish, 7.2 low; two C0
+					cards on Dewlit Tranquility, 2.7 high at 75% or 100% and 1.3 low at 50%, and 11 high on a wish
+					of 2 characters at 100%; a weapon objective, then a character one on the same phase, 0.3 low;
+					a C0, then a Chronicled card for a standard 5★ like Keqing, 1.4 high at 100%.
 				</li>
 				<li>
 					When Starglitter arrives between 5★s is modeled one step back: a refund can pay for the
@@ -685,11 +739,19 @@
 				</li>
 			</ul>
 			<p>
-				<strong>Impossible and Guaranteed stay certain.</strong> "Impossible" uses the luckiest pulls
-				and refunds. "Guaranteed" uses the least Starglitter the game allows: the fewest 4★s (each at
-				its hard pity, pushed back by 5★s), the cheapest ones the 4★ guarantee and the ownership limits
-				allow, and the cheapest standard 5★s. It ignores the game's balancing of 4★ characters against
-				weapons, so it can appear a little later than the true point, never earlier.
+				<strong>Impossible and Guaranteed stay certain.</strong> They allow for what the curves leave
+				out: any of your other targets may be among the standard 5★s (Keqing was featured on a Character
+				Event Wish) or on a Chronicled Wish, with the slider's share covering the other members. "Impossible"
+				uses the luckiest pulls and refunds: a lost 50/50 or a Chronicled miss may also be a character
+				the plan already owns, another objective's target among them, and one that gives a later target
+				makes that target's own copies pay as duplicates. "Guaranteed" uses the least Starglitter the
+				game allows: the fewest 4★s (each at its hard pity, pushed back by 5★s), the cheapest ones the
+				4★ guarantee and the ownership limits allow, and the cheapest standard 5★s and Chronicled misses,
+				each of your other targets among them as a new character. It ignores the game's balancing of 4★
+				characters against weapons, so it can appear a little later than the true point, never earlier.
+				Since both hold whichever wishes and banners your targets share, "Possible from" is the earliest
+				any of them allows: with your targets kept out of the pools, as the curves keep them, a milestone
+				can still be at 0% there.
 			</p>
 			<h3>Checked against a simulation</h3>
 			<p>
@@ -697,7 +759,11 @@
 				Starglitter balance, and fates bought only once the Starglitter has arrived. Each scenario
 				runs {STARGLITTER_VALIDATION.scale} to {2 * STARGLITTER_VALIDATION.scale} million times, and the
 				curves stay within {worstGap.toFixed(2)} percentage points of it; the budget is 0.2 points beyond
-				twice the simulation's noise. Targets start unowned unless the plan says otherwise.
+				twice the simulation's noise. Targets start unowned unless the plan says otherwise, and a Chronicled
+				Wish has {chronPool.characters5} 5★ and {chronPool.characters4} 4★ characters. All of this is
+				for objectives that share no characters beyond what the model follows (the weapon banner giving
+				the featured three of the character objective before it, as in C6, then R5); overlapping ones
+				are the exception above.
 			</p>
 			<ScrollTable label="Starglitter mode against the simulation">
 				<table>
@@ -753,9 +819,9 @@
 		<section id="limits" aria-labelledby="limits-title">
 			<h2 id="limits-title">Limits and sources</h2>
 			<p>
-				Not modeled: 4★ targets; a miss on the Chronicled Wish that gives another item you want
-				(each Chronicled card counts only its own item); the Chronicled Wish in Starglitter mode;
-				the standard banner; and future rule changes.
+				Not modeled: 4★ targets; which objectives share a phase or a wish (Starglitter mode); a lost
+				50/50 or a Chronicled miss that gives another item you want (each card counts only its own
+				banner's copies); the standard banner; and future rule changes.
 			</p>
 			<p>Sources:</p>
 			<ul>

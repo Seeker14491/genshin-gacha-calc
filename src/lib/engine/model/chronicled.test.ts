@@ -28,4 +28,25 @@ describe('Chronicled chain (PLAN.md §1.7)', () => {
 			}
 		}
 	});
+
+	it('records the copies that came with the Fate Point (the 5★ before was a miss)', () => {
+		for (let copies = 1; copies <= MAX_CHRONICLED_COPIES.character; copies++) {
+			for (const fp of [0, 1] as const) {
+				const chain = runChronicledChain(copies, fp);
+				for (let j = 1; j <= copies; j++) {
+					// Copy j's own 50/50 was lost, and losses − 1 of the 50/50s before it.
+					const earlier = j - 1 - fp;
+					const want = Array.from({ length: 2 * copies }, (_, i) => {
+						const n = i + 1;
+						if (fp && j === 1) return n === 1 ? 1 : 0;
+						const losses = n - j;
+						return losses < 1 || losses - 1 > earlier
+							? 0
+							: choose(earlier, losses - 1) / 2 ** (earlier + 1);
+					});
+					expect(Array.from(chain.afterMiss[j - 1]), `${copies} ${fp} ${j}`).toEqual(want);
+				}
+			}
+		}
+	});
 });

@@ -1,0 +1,21 @@
+Upload validator rarity checks: ['if (pull[6] === 5) {']
+  -> only 5* pulls are validated
+
+     id wish                               5* chars std 5* wpns 4* chars  uploads       4*s   chars  chi2 p  noise
+ 500001 Ode to the Dawn Breeze                    6   3      11       12   164750    761689  49.97%    0.05 0.005%
+ 500002 Remembrance of Jade and Stone             7   2       9       10   185157   1317503  49.91%    0.26 0.218%
+ 500003 Thunder Rends the Plains on High          8   0       8        7   182549   1122269  49.98%    0.30 0.086%
+ 500004 Roving Chalice of Dewgrass          (no data published)
+ 500005 Ode to the Dawn Breeze                    6   3      10       13    73998    398517  49.93%    0.33 0.013%
+ 500006 Dewlit Tranquility                        5   0       5        4    92674    566430  49.96%    0.96 0.055%
+ 500007 Heavenlit Prophecy                  (no data published)
+
+pooled: 4* characters 49.947% of 4,166,408 4* drops (SE 0.024%); model 50%
+
+4* share by pity (naive rates, raised by dropped unfinished intervals):
+  500001: 0.061 0.059 0.059 0.058 0.057 0.055 0.054 0.053 0.569 1.000
+  500002: 0.059 0.058 0.058 0.058 0.057 0.057 0.057 0.058 0.569 1.000
+  500003: 0.057 0.057 0.057 0.058 0.058 0.056 0.057 0.058 0.567 1.000
+  500005: 0.058 0.057 0.057 0.057 0.057 0.057 0.057 0.058 0.568 1.000
+  500006: 0.056 0.055 0.056 0.055 0.056 0.056 0.056 0.057 0.568 1.000
+  model:  0.051 0.051 0.051 0.051 0.051 0.051 0.051 0.051 0.561 1.000

@@ -8,7 +8,15 @@ import {
 	replayHistory,
 	type CounterOdds
 } from '../model/history';
-import { COUNTER2_WIN_RANGE, DEFAULT_COUNTER2_WIN, MAX_PITY_INPUT } from '../model/params';
+import {
+	CHRONICLED_POOL,
+	COUNTER2_WIN_RANGE,
+	DEFAULT_COUNTER2_WIN,
+	EVENT_POOL,
+	eventPools,
+	MAX_PITY_INPUT,
+	type EventPools
+} from '../model/params';
 import { MAX_WEAPON_COPIES, type Decision, type Slot } from '../model/weapon';
 import {
 	NOT_OWNED,
@@ -57,20 +65,11 @@ export interface NormChronicledObjective {
 	copies: number;
 	/** Fate Points toward the item when the objective starts (from the live wish for the first). */
 	fp: 0 | 1;
+	/** The wish's 5★ and 4★ characters (Starglitter mode). */
+	pool: { characters5: number; characters4: number };
 }
 
 export type NormObjective = NormCharacterObjective | NormWeaponObjective | NormChronicledObjective;
-
-/** The objectives Starglitter mode models. */
-export type SgObjective = NormCharacterObjective | NormWeaponObjective;
-
-/** A Starglitter-mode plan's objectives; `normalizePlan` rejects Chronicled ones there. */
-export function sgObjectives(plan: NormalizedPlan): SgObjective[] {
-	return plan.objectives.map((o) => {
-		if (o.kind === 'chronicled') throw new Error('Starglitter mode has no Chronicled objectives');
-		return o;
-	});
-}
 
 export const slotOf = (w: WeaponSlot): Slot => (w === 'primary' ? 'A' : 'B');
 export const weaponSlot = (s: Slot): WeaponSlot => (s === 'A' ? 'primary' : 'secondary');
@@ -82,8 +81,8 @@ export function milestoneCount(o: NormObjective): number {
 
 export interface NormalizedPlan {
 	counter2Win: number;
-	/** Starglitter mode: the slider t and the Starglitter in hand. */
-	starglitter: { t: number; leftover: number } | null;
+	/** Starglitter mode: the slider t, the Starglitter in hand and the Event Wishes' pools. */
+	starglitter: { t: number; leftover: number; pools: EventPools } | null;
 	start: {
 		/** A known counter, or the odds of each: the Unknown prior, or given the latest 5★s. */
 		character: { pity: number; guaranteed: boolean; counter: Counter | CounterOdds };
@@ -214,22 +213,37 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 	if (input.starglitter) {
 		const t = input.starglitter.maxedShare;
 		const leftover = input.starglitter.leftover ?? 0;
+		let valid = true;
 		if (typeof t !== 'number' || !(t >= 0 && t <= 1)) {
+			valid = false;
 			error('starglitter.maxedShare', 'maxed-share', 'The share at C6 must be from 0% to 100%.');
-		} else if (!isInt(leftover) || leftover < 0) {
+		}
+		if (!isInt(leftover) || leftover < 0) {
+			valid = false;
 			error(
 				'starglitter.leftover',
 				'leftover-range',
 				'Starglitter in hand must be a whole number, 0 or more.'
 			);
-		} else starglitter = { t, leftover };
-		if (input.objectives.some((o) => o.kind === 'chronicled')) {
-			error(
-				'starglitter',
-				'starglitter-chronicled',
-				"Starglitter mode doesn't cover Chronicled Wish objectives yet. Turn it off to see their odds."
-			);
 		}
+		const pool: { standard5: number; characters4: number } = { ...EVENT_POOL.default };
+		for (const [field, what] of [
+			['standard5', 'Standard 5★ characters'],
+			['characters4', '4★ characters']
+		] as const) {
+			const x = input.starglitter.pool?.[field] ?? pool[field];
+			const [lo, hi] = EVENT_POOL.range[field];
+			if (isInt(x) && x >= lo && x <= hi) pool[field] = x;
+			else {
+				valid = false;
+				error(
+					`starglitter.pool.${field}`,
+					'pool-range',
+					`${what} must be a whole number from ${lo} to ${hi}.`
+				);
+			}
+		}
+		if (valid) starglitter = { t, leftover, pools: eventPools(pool) };
 	}
 
 	/** Constellations: the copies to pull, or null once the error is reported. */
@@ -346,6 +360,25 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				o.path === 'character'
 					? consCopies(path, o.current, o.target)
 					: refineCopies(path, o.current, o.target);
+			// Only Starglitter mode reads the pools, so only it reports them; a weapon path's misses
+			// are weapons, so it reads only the 4★ characters.
+			const pool: NormChronicledObjective['pool'] = { ...CHRONICLED_POOL.default };
+			const fields = [
+				['characters5', '5★'],
+				['characters4', '4★']
+			] as const;
+			if (input.starglitter)
+				for (const [field, what] of o.path === 'character' ? fields : fields.slice(1)) {
+					const x = o.pool?.[field] ?? pool[field];
+					const [lo, hi] = CHRONICLED_POOL.range[field];
+					if (isInt(x) && x >= lo && x <= hi) pool[field] = x;
+					else
+						error(
+							`${path}.pool.${field}`,
+							'pool-range',
+							`The wish's ${what} characters must be a whole number from ${lo} to ${hi}.`
+						);
+				}
 			if (copies === null) return;
 			objectives.push({
 				kind: 'chronicled',
@@ -355,7 +388,8 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				current: o.current,
 				target: o.target,
 				copies,
-				fp
+				fp,
+				pool
 			});
 			return;
 		}

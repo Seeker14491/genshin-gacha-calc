@@ -66,6 +66,14 @@ describe('methodology facts', () => {
 				12
 			);
 		}
+		// The Chronicled Wish: an even split, within 3 standard errors (0.024%) of the measured one.
+		const m = MEASURED_4STAR_MIX.chronicled;
+		expect(m.featured + m.offCharacters + m.offWeapons).toBeCloseTo(1, 12);
+		expect(Math.abs(m.offCharacters - FOUR_STAR.chronicled.offCharacter)).toBeLessThan(3 * 0.00024);
+		const r = fourStarFacts('chronicled');
+		expect(r.perPull.featured).toBe(0);
+		expect(r.refundShare[0]).toBeLessThan(r.refundShare[1]);
+		expect(r.refundShare[1]).toBeLessThan(r.refundShare[2]);
 	});
 
 	it('report a validation run within the error budget', () => {

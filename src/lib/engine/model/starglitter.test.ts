@@ -6,12 +6,17 @@ import {
 	fourStarRates,
 	FourStarRefunds,
 	maxedCount,
-	StandardLosses,
+	FiveStarPool,
 	stationary4,
 	TAIL,
 	type FourStarSpec
 } from './starglitter';
-import { fourStarOracle, fourStarOracleMaxed } from '../testing/fourstar';
+import { fourStarOracle, fourStarOracleChronicled, fourStarOracleMaxed } from '../testing/fourstar';
+import { eventPool4, eventPools } from './params';
+
+/** The default 4★ characters of an Event banner's non-featured drops. */
+const OFF = eventPools().offBanner4;
+const pool4 = (banner: 'character' | 'weapon') => eventPool4(eventPools(), banner);
 
 const at = (d: Dist, x: number) =>
 	x >= d.start && x < d.start + d.p.length ? d.p[x - d.start] : 0;
@@ -57,12 +62,12 @@ describe('slider and copy tiers', () => {
 
 describe('standard 5★ losses (exact ownership)', () => {
 	it('pays 25 for every loss when all are at C6', () => {
-		const out = new StandardLosses(1).refundsOfNext(pointMass(0), 3);
+		const out = new FiveStarPool(1, 8).refundsOfNext(pointMass(0), 3);
 		expect(out.map((d, l) => at(d, 25 * l))).toEqual([1, 1, 1, 1]);
 	});
 
 	it('pays 0 for a new character, then 10 for a repeat (t = 0)', () => {
-		const s = new StandardLosses(0);
+		const s = new FiveStarPool(0, 8);
 		const two = s.refundsOfNext(pointMass(0), 2)[2];
 		expect(at(two, 0)).toBeCloseTo(7 / 8, 15);
 		expect(at(two, 10)).toBeCloseTo(1 / 8, 15);
@@ -73,12 +78,25 @@ describe('standard 5★ losses (exact ownership)', () => {
 
 	it('pays 25 for the copy beyond C6, including across earlier losses', () => {
 		// Eight losses on one character: 0, then 10 six times, then 25.
-		const eight = new StandardLosses(0).refundsOfNext(pointMass(0), 8)[8];
+		const eight = new FiveStarPool(0, 8).refundsOfNext(pointMass(0), 8)[8];
 		expect(at(eight, 6 * 10 + 25)).toBeCloseTo((1 / 8) ** 7, 18);
 		expect(total(eight)).toBeCloseTo(1, 12);
 		// The same with the first three losses before the objective: 10 four times, then 25.
-		const split = new StandardLosses(0).refundsOfNext(pointMass(3), 5)[5];
+		const split = new FiveStarPool(0, 8).refundsOfNext(pointMass(3), 5)[5];
 		expect(at(split, 4 * 10 + 25)).toBeCloseTo((1 / 8) ** 7, 18);
+	});
+
+	it("takes any pool size: a Chronicled Wish's other 5★ characters", () => {
+		// 4 others (a wish of 5), one maxed at t = 0.25: a miss pays 25 with 1/4, else 0 (new).
+		const s = new FiveStarPool(0.25, 4);
+		expect(s.maxed).toBe(1);
+		const [, one, two] = s.refundsOfNext(pointMass(0), 2);
+		expect([at(one, 0), at(one, 25)]).toEqual([3 / 4, 1 / 4]);
+		// Two misses: two new (3/4 · 2/4), a repeat (3/4 · 1/4), or 25 with one or both.
+		expect(at(two, 0)).toBeCloseTo(6 / 16, 15);
+		expect(at(two, 10)).toBeCloseTo(3 / 16, 15);
+		expect(at(two, 25)).toBeCloseTo(6 / 16, 15);
+		expect(at(two, 50)).toBeCloseTo(1 / 16, 15);
 	});
 });
 
@@ -95,7 +113,7 @@ describe('4★ refunds', () => {
 			['character', 0.542],
 			['weapon', 0.379]
 		] as const) {
-			const q = new FourStarRefunds({ banner, t: 1, poolDropsBefore: 0 });
+			const q = new FourStarRefunds({ banner, t: 1, poolDropsBefore: 0, pool: pool4(banner) });
 			for (let L = 0; L < 400; L++) q.next();
 			const d = q.next();
 			expect(total(d)).toBeCloseTo(1, 12);
@@ -103,10 +121,30 @@ describe('4★ refunds', () => {
 		}
 	});
 
+	it('rejects a slider value outside [0, 1] instead of building a huge table', () => {
+		for (const t of [-1000, 1.5, NaN])
+			expect(
+				() => new FourStarRefunds({ banner: 'chronicled', t, poolDropsBefore: 0, pool: 4 })
+			).toThrow();
+	});
+
+	it("counts the current trio's character-banner copies on the weapon banner", () => {
+		// After a C6 objective's ~30 featured drops (~10 copies each, 87% past C6) the trio pays about
+		// 4.6 on the weapon banner rather than 0: 3/49 of its 2.7 character drops per 100 pulls, +0.77.
+		const mean = (trioDropsBefore: number) =>
+			meanOf(refundsAfter({ banner: 'weapon', t: 0, pool: pool4('weapon'), trioDropsBefore }, 100));
+		expect(mean(30) - mean(0)).toBeGreaterThan(0.72);
+		expect(mean(30) - mean(0)).toBeLessThan(0.82);
+		// The character banner's off-banner pool holds no trio member.
+		const char = (trioDropsBefore: number) =>
+			meanOf(refundsAfter({ banner: 'character', t: 0, pool: OFF, trioDropsBefore }, 100));
+		expect(char(30)).toBe(char(0));
+	});
+
 	it('pays featured characters 0 only once each (t = 0)', () => {
 		// With every drop featured or not, three new trio characters at most pay 0; so within 30
 		// pulls the refund is at least 2 per featured drop beyond the third.
-		const q = new FourStarRefunds({ banner: 'character', t: 0, poolDropsBefore: 0 });
+		const q = new FourStarRefunds({ banner: 'character', t: 0, poolDropsBefore: 0, pool: OFF });
 		for (let L = 0; L < 30; L++) q.next();
 		expect(meanOf(q.next())).toBeCloseTo(3.64, 1);
 	});
@@ -116,34 +154,79 @@ describe('4★ refunds', () => {
 		{ timeout: 30_000 },
 		() => {
 			// Long enough for trio characters to reach C6 (a few percent for the one unmaxed one at t = 0.5).
-			for (const [banner, t, L] of [
-				['character', 0, 45],
-				['character', 0.25, 60],
-				['character', 0.5, 110],
-				['weapon', 0, 100]
+			for (const [banner, t, L, pool] of [
+				['character', 0, 45, OFF],
+				['character', 0.25, 60, OFF],
+				['character', 0.5, 110, OFF],
+				['weapon', 0, 100, pool4('weapon')],
+				['character', 0, 45, 37],
+				['weapon', 0.5, 100, 60]
 			] as const) {
-				const d = refundsAfter({ banner, t }, L);
-				expectMatches(d, fourStarOracle(banner, t, L), L, `${banner}, t = ${t}`);
+				const d = refundsAfter({ banner, t, pool }, L);
+				const what = `${banner}, t = ${t}, ${pool} off-banner`;
+				expectMatches(d, fourStarOracle(banner, t, L, pool), L, what);
 			}
 		}
 	);
+
+	it(
+		'matches a pull-by-pull walk over every list copy on the Chronicled Wish (exact)',
+		{ timeout: 30_000 },
+		() => {
+			// Long enough for list characters to pass C6 (the 5-Starglitter tier) on short lists.
+			for (const [size, t, L] of [
+				[1, 0, 220],
+				[2, 0, 160],
+				[3, 0, 90],
+				[4, 0, 60],
+				[4, 0.25, 90],
+				[5, 0.5, 70],
+				[4, 1, 120]
+			] as const) {
+				const d = refundsAfter({ banner: 'chronicled', t, pool: size }, L);
+				const exact = fourStarOracleChronicled(size, t, L);
+				expectMatches(d, exact, L, `Chronicled, ${size} characters, t = ${t}`);
+			}
+		}
+	);
+
+	it('pays a Chronicled list character 0 only once (t = 0)', () => {
+		// 1 4★ character on the wish: its first copy pays 0, every later 4★ pays 2 up to C6.
+		const d = refundsAfter({ banner: 'chronicled', t: 0, pool: 1 }, 30);
+		const rates = fourStarRates('chronicled');
+		expect(rates.all).toBeCloseTo(0.1306, 3);
+		expect(rates.featured).toBe(0);
+		expect(meanOf(d)).toBeLessThan(2 * rates.all * 30);
+		expect(meanOf(d)).toBeGreaterThan(2 * rates.all * 30 - 2);
+	});
 
 	it('stays within the tail cuts over long runs', { timeout: 60_000 }, () => {
 		// As long as the longest objective needs (~1,500 pulls for R5/R5), where the cuts add up most.
 		// At t = 1 every 4★ pays by its type, so a walk over pity and the guarantee is exact. Elsewhere
 		// the reference is the stream uncut (only zeros dropped), which the oracle above checks.
 		const L = 1500;
-		for (const banner of ['character', 'weapon'] as const) {
-			const d = refundsAfter({ banner, t: 1 }, L);
+		for (const banner of ['character', 'weapon', 'chronicled'] as const) {
+			const d = refundsAfter({ banner, t: 1, pool: 13 }, L);
 			expectMatches(d, fourStarOracleMaxed(banner, L), L, `${banner}, t = 1`);
+		}
+		// A long list cuts in more layers; uncut, its table is slow past a few hundred list drops.
+		for (const [pool, pulls] of [
+			[4, L],
+			[50, 600]
+		] as const) {
+			const spec = { banner: 'chronicled', t: 0, pool } as const;
+			const uncut = dense(refundsAfter({ ...spec, tail: 0 }, pulls));
+			const what = `Chronicled, ${pool} characters, t = 0`;
+			expectMatches(refundsAfter(spec, pulls), uncut, pulls, what);
 		}
 		for (const [banner, t] of [
 			['weapon', 0],
 			['character', 0],
 			['character', 0.5]
 		] as const) {
-			const uncut = dense(refundsAfter({ banner, t, tail: 0 }, L));
-			expectMatches(refundsAfter({ banner, t }, L), uncut, L, `${banner}, t = ${t}`);
+			const pool = pool4(banner);
+			const uncut = dense(refundsAfter({ banner, t, pool, tail: 0 }, L));
+			expectMatches(refundsAfter({ banner, t, pool }, L), uncut, L, `${banner}, t = ${t}`);
 		}
 	});
 

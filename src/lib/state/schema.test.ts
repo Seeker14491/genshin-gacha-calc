@@ -64,6 +64,23 @@ describe('plan state → engine input', () => {
 		expect(validatePlan(toPlanInput(p))).toEqual([]);
 	});
 
+	it("sends a wish's pools only in Starglitter mode, empty fields as range errors", () => {
+		const p = defaultPlan();
+		p.objectives = [{ ...newChronicled(), pool: { characters5: null, characters4: 13 } }];
+		expect(toPlanInput(p).objectives[0]).not.toHaveProperty('pool');
+		expect(validatePlan(toPlanInput(p))).toEqual([]);
+		p.budget.starglitter.on = true;
+		expect(toPlanInput(p).objectives[0]).toMatchObject({
+			pool: { characters5: NaN, characters4: 13 }
+		});
+		expect(validatePlan(toPlanInput(p)).map((i) => `${i.path}:${i.code}`)).toEqual([
+			'objectives.0.pool.characters5:pool-range'
+		]);
+		// A weapon path reads only the 4★ characters.
+		p.objectives[0] = { ...p.objectives[0], path: 'weapon', current: 0, target: 1 } as never;
+		expect(validatePlan(toPlanInput(p))).toEqual([]);
+	});
+
 	it('empty number fields become engine range errors on the right path', () => {
 		const p = defaultPlan();
 		p.start.character.pity = null;
@@ -128,6 +145,27 @@ describe('budget from currency', () => {
 		expect(validatePlan(input)).toEqual([]);
 		p.budget.currency.include.starglitter = false;
 		expect(toPlanInput(p).starglitter).toEqual({ maxedShare: 0.25, leftover: 0 });
+	});
+
+	it('sends the Event pools only when set, an empty field as an error', () => {
+		const p = defaultPlan();
+		p.budget.starglitter.on = true;
+		p.budget.starglitter.pool = { standard5: 9, characters4: 52 };
+		expect(toPlanInput(p).starglitter?.pool).toEqual({ standard5: 9, characters4: 52 });
+		expect(validatePlan(toPlanInput(p))).toEqual([]);
+		p.budget.starglitter.pool.characters4 = null;
+		expect(validatePlan(toPlanInput(p)).map((i) => [i.path, i.code])).toEqual([
+			['starglitter.pool.characters4', 'pool-range']
+		]);
+		p.budget.starglitter.on = false;
+		expect(toPlanInput(p).starglitter).toBeUndefined();
+		// A stored pool keeps its fields, the missing ones at the defaults; anything else is unset.
+		const sg = (pool: unknown) =>
+			sanitizePlan({ budget: { starglitter: { on: true, pool } } }).budget.starglitter.pool;
+		expect(sg({ standard5: 9 })).toEqual({ standard5: 9, characters4: 49 });
+		expect(sg({ standard5: null, characters4: 'x' })).toEqual({ standard5: null, characters4: 49 });
+		expect(sg(5)).toBeNull();
+		expect(sg(undefined)).toBeNull();
 	});
 
 	it('invalid amounts are UI errors and give no budget', () => {
@@ -200,7 +238,13 @@ describe('cards', () => {
 describe('sanitizing saved and shared JSON', () => {
 	it('round-trips a valid plan', () => {
 		const p = withWeapons({ secondary: { name: 'B', current: 0, target: 1 } });
-		p.objectives.push({ ...newChronicled(), name: 'Albedo', target: 2, banner: { fatePoints: 1 } });
+		p.objectives.push({
+			...newChronicled(),
+			name: 'Albedo',
+			target: 2,
+			banner: { fatePoints: 1 },
+			pool: { characters5: 6, characters4: null }
+		});
 		p.start.chronicled.pity = 61;
 		p.history = { results: ['featured', 'lost', 'featured'], sinceV5: true, lostBeforeV5: true };
 		p.settings = { counter2Win: 0.7, precision: 'full' };
@@ -246,7 +290,13 @@ describe('sanitizing saved and shared JSON', () => {
 			current: 2,
 			target: 4
 		});
-		expect(card({})).toMatchObject({ banner: { fatePoints: 0 } });
+		expect(card({})).toMatchObject({
+			banner: { fatePoints: 0 },
+			pool: { characters5: 5, characters4: 4 }
+		});
+		expect(card({ pool: { characters5: 'six', characters4: 120 } })).toMatchObject({
+			pool: { characters5: 5, characters4: 120 }
+		});
 	});
 
 	it('garbage gives the default plan; an explicit empty list stays empty', () => {

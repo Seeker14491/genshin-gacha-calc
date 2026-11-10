@@ -113,7 +113,7 @@ describe('where you will end up', () => {
 		// Unowned → C6 at t = 0: at 172 fates P(no copy yet) is below the 10⁻¹² floor.
 		const res = singlePlan((p) => {
 			p.objectives = [{ ...newCharacter(), target: 6 }];
-			p.budget.starglitter = { on: true, maxedShare: 0 };
+			p.budget.starglitter = { on: true, maxedShare: 0, pool: null };
 		});
 		const steps = outcomesAt(res, 172);
 		expect(steps[0].prob.p).toBeLessThan(1e-12);

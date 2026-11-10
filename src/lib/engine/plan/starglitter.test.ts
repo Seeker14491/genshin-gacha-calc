@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { probAt } from '../dist/prob';
 import { formatProb } from '../format';
+import { EVENT_POOL } from '../model/params';
+import { PlanCache } from './compose';
 import { computePlan } from './compute';
 import type { Objective, PlanInput } from './types';
 
@@ -22,14 +24,19 @@ const weapon = (a: number, id = 'w'): Objective => ({
 const plan = (
 	objectives: Objective[],
 	maxedShare: number,
-	o: { pity?: number; guaranteed?: boolean; leftover?: number } = {}
+	o: {
+		pity?: number;
+		guaranteed?: boolean;
+		leftover?: number;
+		pool?: { standard5?: number; characters4?: number };
+	} = {}
 ): PlanInput => ({
 	start: {
 		character: { pity: o.pity ?? 0, guaranteed: o.guaranteed ?? false, counter: 1 },
 		weapon: { pity: 0, guaranteed: false }
 	},
 	objectives,
-	starglitter: { maxedShare, leftover: o.leftover }
+	starglitter: { maxedShare, leftover: o.leftover, ...(o.pool && { pool: o.pool }) }
 });
 
 describe('Starglitter mode (PLAN.md §2.6)', () => {
@@ -95,6 +102,41 @@ describe('Starglitter mode (PLAN.md §2.6)', () => {
 		const codes = (input: PlanInput) => computePlan(input).issues.map((i) => i.code);
 		expect(codes(plan([char(-1, 0)], 1.5))).toContain('maxed-share');
 		expect(codes(plan([char(-1, 0)], 0.5, { leftover: -1 }))).toContain('leftover-range');
+	});
+
+	it('takes the Event pools, defaulting to the current ones', () => {
+		const objectives = [char(-1, 1), weapon(1)];
+		const pmfs = (input: PlanInput) => computePlan(input).milestones.map((m) => [...m.pmf.p]);
+		const base = pmfs(plan(objectives, 0));
+		expect(pmfs(plan(objectives, 0, { pool: { ...EVENT_POOL.default } }))).toEqual(base);
+		// More characters to be new: fewer duplicates, so less Starglitter and more fates.
+		const more4 = computePlan(plan(objectives, 0, { pool: { characters4: 60 } })).milestones;
+		const more5 = computePlan(plan(objectives, 0, { pool: { standard5: 12 } })).milestones;
+		const at = (ms: typeof more4, N: number) => probAt(ms[1], N).p;
+		const def = computePlan(plan(objectives, 0)).milestones;
+		const N = Math.round((def[1].possibleFrom + def[1].guaranteedFrom) / 4);
+		expect(at(more4, N)).toBeLessThan(at(def, N));
+		expect(at(more5, N)).toBeLessThan(at(def, N));
+	});
+
+	it('keeps the cached stages of one pool apart from another', () => {
+		const cache = new PlanCache();
+		const objectives = [char(-1, 0), weapon(1)];
+		const custom = plan(objectives, 0.25, { pool: { standard5: 3, characters4: 40 } });
+		const fresh = computePlan(custom).milestones.map((m) => [...m.pmf.p]);
+		computePlan(plan(objectives, 0.25), cache);
+		expect(computePlan(custom, cache).milestones.map((m) => [...m.pmf.p])).toEqual(fresh);
+	});
+
+	it('validates the pools', () => {
+		const issues = (pool: { standard5?: number; characters4?: number }) =>
+			computePlan(plan([char(-1, 0)], 0.5, { pool })).issues.map((i) => [i.path, i.code]);
+		for (const bad of [{ standard5: 0 }, { standard5: 21 }, { standard5: 8.5 }])
+			expect(issues(bad)).toEqual([['starglitter.pool.standard5', 'pool-range']]);
+		for (const bad of [{ characters4: 39 }, { characters4: 100 }, { characters4: NaN }])
+			expect(issues(bad)).toEqual([['starglitter.pool.characters4', 'pool-range']]);
+		expect(issues({ standard5: 20, characters4: 40 })).toEqual([]);
+		expect(issues({ standard5: 1, characters4: 99 })).toEqual([]);
 	});
 
 	it('shows the floor instead of digits it cannot resolve', () => {

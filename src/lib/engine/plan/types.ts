@@ -90,6 +90,12 @@ export interface ChronicledObjective {
 	 * another item is lost when this one is designated.
 	 */
 	banner?: { fatePoints: 0 | 1 };
+	/**
+	 * The wish's character pools, which only Starglitter mode reads: its 5★ characters (the
+	 * Designated Item among them on a character path) and its 4★ characters. Each defaults to the
+	 * latest Chronicled Wish's (`CHRONICLED_POOL`).
+	 */
+	pool?: { characters5?: number; characters4?: number };
 }
 
 export type Objective = CharacterObjective | WeaponObjective | ChronicledObjective;
@@ -112,6 +118,12 @@ export interface PlanInput {
 		maxedShare: number;
 		/** Starglitter in hand that does not make a whole fate yet. Default 0. */
 		leftover?: number;
+		/**
+		 * The Event Wishes' character pools (an advanced setting): the standard 5★ characters a lost
+		 * 50/50 gives, and the Character Event Wish's 4★ characters, its three featured included. Each
+		 * defaults to the current figure (`EVENT_POOL`).
+		 */
+		pool?: { standard5?: number; characters4?: number };
 	};
 }
 

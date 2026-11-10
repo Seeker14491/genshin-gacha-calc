@@ -121,12 +121,29 @@ test('a Chronicled objective pulls on its own pity, with Fate Points on the live
 	await pulls(page).fill('100');
 	await expect(row(page, 'Absolution R1')).toContainText('Guaranteed');
 
+	// Starglitter mode asks how many characters the wish holds; a weapon path's misses are weapons,
+	// so it asks only for the 4★s.
 	await page
 		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
 		.check({ force: true });
-	await expect(results(page).getByRole('alert')).toContainText(
-		"Starglitter mode doesn't cover Chronicled Wish objectives yet."
-	);
+	const fourStars = page.getByRole('spinbutton', { name: '4★ characters' });
+	const fiveStars = page.getByRole('spinbutton', { name: '5★ characters' });
+	await expect(fourStars).toHaveValue('4');
+	await expect(fiveStars).toHaveCount(0);
+	await expect(page.getByText(/over 90 pulls here pays back about 6\.5% /)).toBeVisible();
+	const fates = page.getByRole('spinbutton', { name: 'Total fates' });
+	await fates.fill('96');
+	await expect(row(page, 'Absolution R1')).toContainText('Guaranteed');
+	// More 4★ characters to collect: more of the 4★s can be first copies, which pay nothing.
+	await fourStars.fill('50');
+	await expect(row(page, 'Absolution R1')).not.toContainText('Guaranteed');
+	await fates.fill('98');
+	await expect(row(page, 'Absolution R1')).toContainText('Guaranteed');
+	await page
+		.getByRole('group', { name: 'Designated Item' })
+		.getByText('Character', { exact: true })
+		.click();
+	await expect(fiveStars).toHaveValue('5');
 });
 
 test('the plan autosaves and survives a reload', async ({ page }) => {
@@ -1058,4 +1075,45 @@ test('Starglitter mode counts refunds, in fates, and follows the slider', async 
 	await fates.fill('177');
 	await expect(row(page, 'Character 1 C0')).not.toContainText('Guaranteed');
 	await expect(row(page, 'Character 1 C0')).toContainText('99.99');
+});
+
+test('Starglitter mode takes newer Event pools under Advanced', async ({ page }) => {
+	await open(page);
+	const chance = async () =>
+		Number((await row(page, 'Character 1 C0').innerText()).match(/[\d.]+(?=%)/)![0]);
+	await page
+		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
+		.check({ force: true });
+	await page.getByRole('slider', { name: 'Other characters already at C6' }).fill('0.5');
+	await page.getByRole('spinbutton', { name: 'Total fates' }).fill('130');
+	await expect(results(page)).toContainText('130 fates');
+	const before = await chance();
+	await page.getByText('Advanced: character pools').click();
+	const fours = page.getByRole('spinbutton', { name: '4★ characters', exact: true });
+	const standard = page.getByRole('spinbutton', { name: 'Standard 5★ characters', exact: true });
+	await expect(fours).toHaveValue('49');
+	await expect(standard).toHaveValue('8');
+	await expect(page.getByText('custom pools')).toHaveCount(0);
+
+	// Half of 9 standard 5★s rounds to 5 at C6, not 4 of 8: a lost 50/50 pays 25 more often.
+	await standard.fill('9');
+	await expect(page.getByText('custom pools')).toBeVisible();
+	await expect.poll(chance).toBeGreaterThan(before);
+	// Back at the defaults, the plan follows them again.
+	await standard.fill('8');
+	await expect(page.getByText('custom pools')).toHaveCount(0);
+	await expect.poll(chance).toBe(before);
+	await standard.fill('9');
+	await expect(page.getByText('custom pools')).toBeVisible();
+	await fours.fill('39');
+	await expect(fours).toHaveAttribute('aria-invalid', 'true');
+	await expect(
+		page.getByText('4★ characters must be a whole number from 40 to 99.').first()
+	).toBeVisible();
+
+	await page.getByRole('button', { name: 'Reset to the defaults' }).click();
+	await expect(standard).toHaveValue('8');
+	await expect(fours).toHaveValue('49');
+	await expect(page.getByText('custom pools')).toHaveCount(0);
+	await expect.poll(chance).toBe(before);
 });

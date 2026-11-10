@@ -5,11 +5,13 @@ import type { Dist } from './dist/pmf';
 import { counterPrior, longRunFeaturedRate, radianceRates } from './model/character';
 import { counterOdds, type CounterOdds, type FiveStarResult } from './model/history';
 import {
+	CHRONICLED_POOL,
 	DEFAULT_COUNTER2_WIN,
+	eventPool4,
+	eventPools,
 	FOUR_STAR,
 	PITY,
 	RADIANCE,
-	type Banner,
 	type PityBanner
 } from './model/params';
 import { intervalMax, intervalPmf, meanInterval, rate } from './model/pity';
@@ -25,15 +27,19 @@ export const OFFICIAL: Readonly<
 };
 
 /**
- * Paimon.moe's measured 4★ mix over the last 12 banners of each type, as shares of 4★ drops. The
- * model takes only the character / weapon split of the non-featured part from it
- * (`FOUR_STAR.offCharacter`); the featured share follows from the 4★ 50/50 and its guarantee.
+ * Paimon.moe's measured 4★ mix, as shares of 4★ drops: over the last 12 banners of each Event type,
+ * and over the five Chronicled Wishes it publishes (4,166,408 4★s, research/chronicled_fourstar.py).
+ * On the Event banners the model takes only the character / weapon split of the non-featured part
+ * from it (`FOUR_STAR.offCharacter`); the featured share follows from the 4★ 50/50 and its
+ * guarantee. The Chronicled Wish has no featured 4★s, and the model takes its official even split
+ * (2.55% + 2.55% base), which the measured 49.95% (standard error 0.02%) is close to.
  */
 export const MEASURED_4STAR_MIX: Readonly<
-	Record<Banner, { featured: number; offCharacters: number; offWeapons: number }>
+	Record<PityBanner, { featured: number; offCharacters: number; offWeapons: number }>
 > = {
 	character: { featured: 0.665, offCharacters: 0.051, offWeapons: 0.284 },
-	weapon: { featured: 0.799, offCharacters: 0.184, offWeapons: 0.017 }
+	weapon: { featured: 0.799, offCharacters: 0.184, offWeapons: 0.017 },
+	chronicled: { featured: 0, offCharacters: 0.49947, offWeapons: 0.50053 }
 };
 
 export interface PityFacts {
@@ -117,23 +123,34 @@ export function radianceFacts(counter2Win = DEFAULT_COUNTER2_WIN): RadianceFacts
 }
 
 export interface FourStarFacts {
-	params: (typeof FOUR_STAR)[Banner];
-	measured: (typeof MEASURED_4STAR_MIX)[Banner];
+	params: (typeof FOUR_STAR)[PityBanner];
+	measured: (typeof MEASURED_4STAR_MIX)[PityBanner];
 	/** Long-run 4★ drops per pull: all, featured and off-banner characters. */
 	perPull: { all: number; featured: number; offCharacter: number };
 	/** 4★ drops lost to one 5★ pull, in pulls of the long-run rate. */
 	fiveStarPullLoss: number;
-	/** Expected 4★ Starglitter over 90 pulls as a share of their cost, at t = 0, ½, 1. */
+	/**
+	 * Expected 4★ Starglitter over 90 pulls as a share of their cost, at t = 0, ½, 1, with the
+	 * banner's default 4★ pool (`eventPool4`, or a Chronicled Wish's).
+	 */
 	refundShare: [number, number, number];
 }
 
-export function fourStarFacts(banner: Banner): FourStarFacts {
+export function fourStarFacts(banner: PityBanner): FourStarFacts {
+	const pool =
+		banner === 'chronicled'
+			? CHRONICLED_POOL.default.characters4
+			: eventPool4(eventPools(), banner);
 	return {
 		params: FOUR_STAR[banner],
 		measured: MEASURED_4STAR_MIX[banner],
 		perPull: fourStarRates(banner),
 		fiveStarPullLoss: fiveStarPullLoss(banner),
-		refundShare: [0, 0.5, 1].map((t) => fourStarRefundShare(banner, t)) as [number, number, number]
+		refundShare: [0, 0.5, 1].map((t) => fourStarRefundShare(banner, t, pool)) as [
+			number,
+			number,
+			number
+		]
 	};
 }
 
@@ -149,22 +166,41 @@ export const STARGLITTER_VALIDATION: {
 } = {
 	scale: 10,
 	rows: [
-		{ plan: 'C0 → C1 from pity 73, guaranteed', t: 0, maxGap: 0.017, sigma: 0.011 },
-		{ plan: 'C0', t: 0, maxGap: 0.071, sigma: 0.011 },
-		{ plan: 'C0', t: 0.5, maxGap: 0.029, sigma: 0.011 },
-		{ plan: 'C0', t: 1, maxGap: 0.021, sigma: 0.011 },
-		{ plan: 'C2', t: 0, maxGap: 0.09, sigma: 0.016 },
-		{ plan: 'C2', t: 1, maxGap: 0.043, sigma: 0.015 },
-		{ plan: 'C1', t: 0.25, maxGap: 0.04, sigma: 0.011 },
-		{ plan: 'C0 → C1 with 3 Starglitter left over', t: 0.25, maxGap: 0.055, sigma: 0.016 },
-		{ plan: 'R1', t: 0, maxGap: 0.025, sigma: 0.013 },
-		{ plan: 'R1', t: 1, maxGap: 0.021, sigma: 0.016 },
-		{ plan: 'R5', t: 0, maxGap: 0.027, sigma: 0.011 },
-		{ plan: 'Both featured weapons at R1', t: 0.5, maxGap: 0.064, sigma: 0.015 },
-		{ plan: 'C1, then R1, then another C0', t: 0.25, maxGap: 0.038, sigma: 0.013 },
-		{ plan: 'C6', t: 0, maxGap: 0.049, sigma: 0.016 },
-		{ plan: 'C6', t: 0.5, maxGap: 0.023, sigma: 0.015 },
-		{ plan: 'C6', t: 1, maxGap: 0.028, sigma: 0.015 },
-		{ plan: 'C6, then R5', t: 0, maxGap: 0.084, sigma: 0.016 }
+		{ plan: 'C0 → C1 from pity 73, guaranteed', t: 0, maxGap: 0.02, sigma: 0.011 },
+		{ plan: 'C0', t: 0, maxGap: 0.066, sigma: 0.011 },
+		{ plan: 'C0', t: 0.5, maxGap: 0.021, sigma: 0.011 },
+		{ plan: 'C0', t: 1, maxGap: 0.012, sigma: 0.01 },
+		{ plan: 'C2', t: 0, maxGap: 0.082, sigma: 0.016 },
+		{ plan: 'C2', t: 1, maxGap: 0.028, sigma: 0.014 },
+		{ plan: 'C1', t: 0.25, maxGap: 0.028, sigma: 0.011 },
+		{ plan: 'C0 → C1 with 3 Starglitter left over', t: 0.25, maxGap: 0.032, sigma: 0.016 },
+		{ plan: 'R1', t: 0, maxGap: 0.043, sigma: 0.014 },
+		{ plan: 'R1', t: 1, maxGap: 0.027, sigma: 0.013 },
+		{ plan: 'R5', t: 0, maxGap: 0.029, sigma: 0.014 },
+		{ plan: 'Both featured weapons at R1', t: 0.5, maxGap: 0.05, sigma: 0.016 },
+		{ plan: 'C1, then R1, then another C0', t: 0.25, maxGap: 0.034, sigma: 0.012 },
+		{ plan: 'C6', t: 0, maxGap: 0.05, sigma: 0.016 },
+		{ plan: 'C6', t: 0.5, maxGap: 0.035, sigma: 0.015 },
+		{ plan: 'C6', t: 1, maxGap: 0.036, sigma: 0.012 },
+		{ plan: 'C6, then R5', t: 0, maxGap: 0.081, sigma: 0.016 },
+		{ plan: 'C6, then R5, 40 4★ characters', t: 0, maxGap: 0.081, sigma: 0.016 },
+		{
+			plan: 'C2, then R1, 20 standard 5★s and 99 4★ characters',
+			t: 0.5,
+			maxGap: 0.031,
+			sigma: 0.012
+		},
+		{ plan: 'Chronicled C0', t: 0, maxGap: 0.05, sigma: 0.011 },
+		{ plan: 'Chronicled C0', t: 1, maxGap: 0.016, sigma: 0.011 },
+		{ plan: 'Chronicled C2 with a Fate Point, from pity 80', t: 0.25, maxGap: 0.03, sigma: 0.016 },
+		{ plan: 'Chronicled C6', t: 0, maxGap: 0.06, sigma: 0.016 },
+		{ plan: 'Chronicled C6', t: 0.5, maxGap: 0.055, sigma: 0.016 },
+		{ plan: 'Chronicled C6, 8 5★ and 13 4★ characters', t: 0, maxGap: 0.052, sigma: 0.014 },
+		{ plan: 'Lightrace C6, 50 4★ characters', t: 0, maxGap: 0.049, sigma: 0.016 },
+		{ plan: 'Chronicled R1', t: 0, maxGap: 0.039, sigma: 0.016 },
+		{ plan: 'Chronicled R1', t: 1, maxGap: 0.016, sigma: 0.01 },
+		{ plan: 'Chronicled R5', t: 0, maxGap: 0.069, sigma: 0.016 },
+		{ plan: 'Chronicled C0, then a Chronicled R1', t: 0, maxGap: 0.07, sigma: 0.015 },
+		{ plan: 'C1, then Chronicled C0, then R1', t: 0.25, maxGap: 0.052, sigma: 0.013 }
 	]
 };
