@@ -1,8 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { computePlan, formatProb, probAt, type PlanResult } from '#lib/engine/index.js';
-import { milestoneColors, objectiveColor } from '../components/charts/palette';
+import {
+	computeFourStars,
+	computePlan,
+	formatProb,
+	probAt,
+	type PlanResult
+} from '#lib/engine/index.js';
+import {
+	fourStarColor,
+	fourStarColors,
+	milestoneColors,
+	objectiveColor
+} from '../components/charts/palette';
 import {
 	chain,
+	copiesAt,
+	copyNote,
+	copyOutcomesAt,
+	formatCopies,
+	fourStarItems,
+	fourStarRows,
+	fourStarStatus,
 	outcomesAt,
 	pmfAt,
 	pullsNeeded,
@@ -11,7 +29,15 @@ import {
 	tableRows,
 	xMax
 } from './results';
-import { defaultPlan, newCharacter, newWeapon, toPlanInput, type UiPlan } from './schema';
+import {
+	defaultPlan,
+	newCharacter,
+	newChronicled,
+	newFourStar,
+	newWeapon,
+	toPlanInput,
+	type UiPlan
+} from './schema';
 
 /** C0–C2 of one character, then both weapons (A1 + B1) on the next banner, at a 300-pull budget. */
 function mixedPlan(): PlanResult {
@@ -113,7 +139,7 @@ describe('where you will end up', () => {
 		// Unowned → C6 at t = 0: at 172 fates P(no copy yet) is below the 10⁻¹² floor.
 		const res = singlePlan((p) => {
 			p.objectives = [{ ...newCharacter(), target: 6 }];
-			p.budget.starglitter = { on: true, maxedShare: 0, pool: null };
+			p.budget.starglitter = { on: true, maxedShare: 0 };
 		});
 		const steps = outcomesAt(res, 172);
 		expect(steps[0].prob.p).toBeLessThan(1e-12);
@@ -132,7 +158,7 @@ describe('pulls needed', () => {
 		for (const m of mixedPlan().milestones) {
 			const n = pullsNeeded(m);
 			const order = [n.possibleFrom, n.q05, n.q25, n.median, n.q75, n.q95, n.guaranteedFrom];
-			expect(order).toEqual([...order].sort((a, b) => a - b));
+			expect(order).toEqual([...order].sort((a, b) => a! - b!));
 			expect(n.mean).toBeGreaterThan(n.possibleFrom);
 			expect(n.mean).toBeLessThan(n.guaranteedFrom);
 		}
@@ -141,7 +167,7 @@ describe('pulls needed', () => {
 	it('a quantile is the first budget whose chance reaches it', () => {
 		for (const m of mixedPlan().milestones) {
 			for (const x of [0.05, 0.5, 0.9, 0.99]) {
-				const N = quantileOf(m, x);
+				const N = quantileOf(m, x)!;
 				expect(probAt(m, N).p).toBeGreaterThanOrEqual(x);
 				expect(probAt(m, N - 1).p).toBeLessThan(x);
 			}
@@ -153,7 +179,7 @@ describe('pulls needed', () => {
 			p.start.character.guaranteed = true;
 		});
 		const n = pullsNeeded(res.milestones[0]);
-		expect(n.mean.toFixed(2)).toBe('62.30');
+		expect(n.mean!.toFixed(2)).toBe('62.30');
 		expect([n.possibleFrom, n.guaranteedFrom]).toEqual([1, 90]);
 	});
 
@@ -192,5 +218,201 @@ describe('chart range and table', () => {
 			expect(r.atConfidence).toBe(quantileOf(res.milestones[i], 0.9));
 		});
 		expect(tableRows(res.milestones, null, 0.5).every((r) => r.atBudget === null)).toBe(true);
+	});
+});
+
+describe('4★ copies (PLAN.md §4.3)', () => {
+	it('reads each tracked 4★ at the count, by plan end and by objective', () => {
+		const p = defaultPlan();
+		const w = newWeapon([p.objectives[0].id]);
+		const r = newChronicled([p.objectives[0].id, w.id]);
+		p.objectives.push(w, r);
+		p.fourStars = [
+			{ ...newFourStar(), id: 'x', name: 'Bennett' },
+			{ ...newFourStar(), id: 'y', type: 'weapon' },
+			{ ...newFourStar(), id: 'z' }
+		];
+		const results = computeFourStars(toPlanInput(p))!;
+		// z's result hasn't arrived yet.
+		const rows = fourStarRows(p, results.slice(0, 2), 'pulls', 50);
+		expect(rows.map((x) => [x.id, x.name])).toEqual([
+			['x', 'Bennett'],
+			['y', '4★ weapon 2'],
+			['z', '4★ character 3']
+		]);
+		expect(rows[0].within).toBe(results[0].expected[50]);
+		expect(rows[0].total).toBe(results[0].total);
+		// Its None row on the Chronicled card is left out.
+		expect(rows[0].byObjective.map((b) => [b.title, b.role])).toEqual([
+			['Character 1', 'featured'],
+			['Weapon 2', 'off-banner']
+		]);
+		expect(rows[2]).toEqual({
+			id: 'z',
+			name: '4★ character 3',
+			within: null,
+			total: null,
+			byObjective: []
+		});
+		// Past the plan's last guarantee, and in Starglitter mode (fates), only plan-end copies.
+		expect(fourStarRows(p, results, 'pulls', 1e6)[1].within).toBe(results[1].total);
+		expect(fourStarRows(p, results, 'fates', 50)[0].within).toBeNull();
+		expect(fourStarRows(p, results, 'pulls', null)[0].within).toBeNull();
+	});
+
+	it('read the counts as milestones that level off at the plan end', () => {
+		const p = defaultPlan();
+		p.objectives.push(newWeapon([p.objectives[0].id]));
+		p.fourStars = [
+			{ ...newFourStar(), id: 'x', name: 'Bennett' },
+			{ ...newFourStar(), id: 'y', type: 'weapon' },
+			{ ...newFourStar(), id: 'z' }
+		];
+		const results = computeFourStars(toPlanInput(p))!;
+		const r = results[0];
+		const last = r.expected.length - 1;
+		// It ends at the plan's last guarantee, the curves' range.
+		expect(last).toBe(xMax(computePlan(toPlanInput(p))));
+		expect(copiesAt(r, 0)).toBe(0);
+		expect(copiesAt(r, -5)).toBe(0);
+		expect(copiesAt(r, 50)).toBe(r.expected[50]);
+		expect(copiesAt(r, 50.7)).toBe(r.expected[50]);
+		expect(copiesAt(r, last)).toBe(r.total);
+		expect(copiesAt(r, last + 100)).toBe(r.total);
+		// Never decreasing: a pull can only add copies.
+		for (let N = 1; N <= last; N++) expect(r.expected[N]).toBeGreaterThanOrEqual(r.expected[N - 1]);
+
+		// y's result is pending and z's counts are: each keeps its hue, with no milestones yet.
+		const items = fourStarItems(p, [results[0], { ...results[2], dist: null }]);
+		expect(items.map((i) => [i.id, i.name, i.color, i.r !== null, i.series !== null])).toEqual([
+			['x', 'Bennett', fourStarColor(0), true, true],
+			['y', '4★ weapon 2', fourStarColor(1), false, false],
+			['z', '4★ character 3', fourStarColor(2), true, false]
+		]);
+		expect(fourStarItems(p, null).every((i) => i.r === null)).toBe(true);
+		const ms = items[0].series!.map((s) => s.m);
+		expect(ms.map((m) => m.label)).toEqual([0, 1, 2, 3, 4, 5, 6].map((c) => `Bennett C${c}`));
+		expect(items[0].series!.map((s) => s.color)).toEqual(fourStarColors(0, 7));
+		const C = r.cap + 1;
+		const sum = (a: number, x: number) => a + x;
+		for (const m of ms) {
+			expect(m.capped).toBe(true);
+			expect(m.guaranteedFrom).toBe(last);
+			for (const N of [0, 50, 200, last]) {
+				const row = Array.from(r.dist!.subarray(N * C, (N + 1) * C));
+				expect(m.cdf[N]).toBe(row.slice(m.copy).reduce(sum, 0));
+				expect(m.sf[N]).toBe(row.slice(0, m.copy).reduce(sum, 0));
+			}
+			// Past the end it stays at the plan-end chance, guaranteeing nothing.
+			expect(probAt(m, last + 100)).toEqual({ p: m.cdf[last], q: m.sf[last], exact: null });
+			expect(probAt(m, m.possibleFrom - 1).exact).toBe('zero');
+			expect(m.cdf[m.possibleFrom]).toBeGreaterThan(0);
+			// The chance the copy comes on each pull adds up to the plan-end chance.
+			expect(m.pmf.p.reduce(sum, 0)).toBeCloseTo(m.cdf[last], 12);
+			// No mean, and no quantile the plan never reaches.
+			expect(pullsNeeded(m).mean).toBeNull();
+			for (const x of [0.05, 0.5, 0.95]) {
+				const N = quantileOf(m, x);
+				if (N === null) expect(m.cdf[last]).toBeLessThan(x);
+				else {
+					expect(probAt(m, N).p).toBeGreaterThanOrEqual(x);
+					expect(probAt(m, N - 1).p).toBeLessThan(x);
+				}
+			}
+		}
+		// Where it ends up: the exact counts, each with the others' sum as q.
+		const out = copyOutcomesAt(items[0], 50);
+		expect(out.map((o) => o.label)).toEqual(['No copies', ...ms.map((m) => m.label)]);
+		expect(out.map((o) => o.id).slice(1)).toEqual(ms.map((m) => m.id));
+		expect(out.map((o) => o.prob.p)).toEqual(Array.from(r.dist!.subarray(50 * C, 51 * C)));
+		for (const o of out) expect(Math.abs(o.prob.p + o.prob.q - 1)).toBeLessThan(1e-13);
+		const start = copyOutcomesAt(items[0], 0);
+		expect(start.map((o) => o.prob.exact)).toEqual(['one', ...Array(7).fill('zero')]);
+		expect(copyOutcomesAt(items[0], last + 100)).toEqual(copyOutcomesAt(items[0], last));
+		expect(copyOutcomesAt(items[2], 50)).toEqual([]);
+		// The chance a copy comes on a pull is the engine's, not a difference of cdfs.
+		for (const m of ms)
+			for (let N = m.possibleFrom; N <= last; N++)
+				expect(pmfAt(m, N)).toBe(r.gain![N * C + m.copy - 1]);
+	});
+
+	it("keep a copy's chance on a pull deep in the tail", () => {
+		// C0 from pity 0 with counter 1 and 4★ pity 0: no copy until the second-to-last pull is far
+		// below a cdf's rounding, so a difference of cdfs gave 0 and the chart "below 10⁻³⁰⁰" (Codex
+		// review).
+		const p = defaultPlan();
+		p.start.character.counter = 1;
+		p.start.character.fourStar = { known: true, pity: 0, guaranteed: false };
+		p.fourStars = [{ ...newFourStar(), id: 'x' }];
+		const [r] = computeFourStars(toPlanInput(p))!;
+		const last = r.expected.length - 1;
+		const [first] = fourStarItems(p, [r])[0].series!.map((s) => s.m);
+		expect(first.copy).toBe(1);
+		const late = pmfAt(first, last - 1);
+		expect(late).toBeGreaterThan(0);
+		expect(late).toBeLessThan(1e-15);
+		expect(late).toBe(r.gain![(last - 1) * (r.cap + 1)]);
+	});
+
+	it('count copies while newer results are on their way, rather than rule them out', () => {
+		// No role anywhere: no milestones, and the panel says so, unless newer results are coming.
+		const p = defaultPlan();
+		p.fourStars = [{ ...newFourStar(), id: 'x', roles: { [p.objectives[0].id]: 'none' } }];
+		const none = computeFourStars(toPlanInput(p))!;
+		const [item] = fourStarItems(p, none);
+		const [row] = fourStarRows(p, none, 'pulls', 50);
+		expect(item.series).toEqual([]);
+		expect(copyNote(item, row, false, null)).toBe('The plan’s pulls can’t give a copy.');
+		// Featured again (Codex review): the item keeps its id and cap, so these empty counts stay
+		// until the new ones come, during the debounce and after the new expected copies alike.
+		expect(copyNote(item, row, true, null)).toBe('Counting copies…');
+		// Expected copies without counts: being counted, unless counting failed.
+		const [early] = fourStarItems(p, [{ ...none[0], dist: null, gain: null }]);
+		expect(copyNote(early, row, false, null)).toBe('Counting copies…');
+		expect(copyNote(early, row, false, 'boom')).toBeNull();
+		// No result yet: the header says it is computing.
+		const [blank] = fourStarRows(p, null, 'pulls', 50);
+		expect(copyNote(fourStarItems(p, null)[0], blank, true, null)).toBeNull();
+		// Milestones to show: no note, pending or not.
+		p.fourStars[0].roles = {};
+		const some = computeFourStars(toPlanInput(p))!;
+		const [full] = fourStarItems(p, some);
+		expect(full.series!.length).toBe(7);
+		expect(copyNote(full, fourStarRows(p, some, 'pulls', 50)[0], true, null)).toBeNull();
+	});
+
+	it("mark the 4★ results pending from the edit on, an earlier failure no longer the input's", () => {
+		const engine = { fourStarsPending: false, countsPending: false, fourStarsError: 'boom' };
+		expect(fourStarStatus(engine, false)).toEqual({ pending: false, error: 'boom' });
+		// An edit is queued or its plan computing: the failure was the previous input's.
+		expect(fourStarStatus(engine, true)).toEqual({ pending: true, error: null });
+		const counting = { ...engine, fourStarsError: null, countsPending: true };
+		expect(fourStarStatus(counting, false)).toEqual({ pending: true, error: null });
+		expect(fourStarStatus(null, false)).toEqual({ pending: false, error: null });
+	});
+
+	it("ignore a result counted for the other type until the item's own arrives", () => {
+		const p = defaultPlan();
+		p.fourStars = [{ ...newFourStar(), id: 'x', name: 'Bennett' }];
+		const results = computeFourStars(toPlanInput(p))!;
+		// The type changes, keeping the id: the character's results are no weapon's.
+		p.fourStars[0].type = 'weapon';
+		const [item] = fourStarItems(p, results);
+		expect([item.type, item.r, item.series]).toEqual(['weapon', null, null]);
+		expect(fourStarRows(p, results, 'pulls', 50)[0]).toMatchObject({ within: null, total: null });
+		p.fourStars[0].type = 'character';
+		expect(fourStarItems(p, results)[0].r).toBe(results[0]);
+	});
+
+	it('formats expected copies', () => {
+		expect([0, 3e-5, 0.0087, 0.039, 0.1, 2.3149, 18.34].map(formatCopies)).toEqual([
+			'0',
+			'< 0.0001',
+			'0.0087',
+			'0.039',
+			'0.10',
+			'2.31',
+			'18.34'
+		]);
 	});
 });

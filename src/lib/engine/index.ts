@@ -1,6 +1,14 @@
 // Public engine API. Pure TypeScript: runs in the worker, in Node tests and on the main thread.
 export { computePlan } from './plan/compute';
-export { validatePlan } from './plan/normalize';
+export {
+	defaultFourStarRole,
+	FEATURED_COUNT,
+	FOUR_STAR_ROLES,
+	fourStarName,
+	validatePlan
+} from './plan/normalize';
+export { computeFourStars, finish, fourStarTask, type FourStarTask } from './plan/fourstar';
+export { COPY_CAP } from './plan/copycount';
 export { PlanCache } from './plan/compose';
 export { probAt, type Prob, type Exact, type Curve } from './dist/prob';
 export { mean, quantile, type Dist } from './dist/pmf';
@@ -28,7 +36,11 @@ export {
 	CHRONICLED_POOL,
 	EVENT_POOL,
 	eventPool4,
+	eventPoolW4,
 	eventPools,
+	FEATURED_4,
+	FEATURED_4W,
+	FOUR_STAR,
 	MAX_PITY_INPUT
 } from './model/params';
 export { FFT_FLOOR } from './dist/cost';

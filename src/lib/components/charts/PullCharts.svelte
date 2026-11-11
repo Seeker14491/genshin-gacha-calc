@@ -1,7 +1,9 @@
 <script lang="ts">
-	// The milestone curves above pulls needed (PLAN.md §4.3, items 1 and 3), on one x frame: the
-	// same margins (frame.ts) and the same range, so their gold and budget lines stay aligned. The
-	// range holds while either gold line is dragged, since it can follow the line and would run away.
+	// The milestone curves above pulls needed (PLAN.md §4.3, items 1 and 3) on one x frame: the same
+	// margins (frame.ts) and the same range, so their gold and budget lines stay aligned. The range
+	// holds while any gold line is dragged, since it can follow the line and would run away. The 4★
+	// tab's copy milestones (`copies`) end at the plan's last guarantee, which the range already
+	// reaches, so both tabs share it.
 	import type { PlanResult, Precision } from '#lib/engine/index.js';
 	import { xMax, type Series } from '#lib/state/results.js';
 	import type { DragHandlers } from './frame';
@@ -10,23 +12,28 @@
 
 	let {
 		result,
+		variant = 'objectives',
 		series,
 		at,
 		budget,
 		precision,
 		confidence = $bindable(),
 		highlight = $bindable(null),
+		stale = false,
 		onexplore,
 		onback,
 		class: className = ''
 	}: {
 		result: PlanResult;
+		variant?: 'objectives' | 'copies';
 		series: Series[];
 		at: number | null;
 		budget: number | null;
 		precision: Precision;
 		confidence: number;
 		highlight?: string | null;
+		/** Newer results are on their way (the 4★ tab's own pending state). */
+		stale?: boolean;
 		onexplore: (n: number) => void;
 		onback: () => void;
 		class?: string;
@@ -49,7 +56,8 @@
 <div class="flex flex-col gap-6 {className}">
 	<div class="flex grow flex-col card">
 		<MilestoneCurves
-			{result}
+			unit={result.unit}
+			{variant}
 			{series}
 			{at}
 			{budget}
@@ -57,6 +65,7 @@
 			{precision}
 			{drag}
 			{onback}
+			{stale}
 			bind:highlight
 		/>
 	</div>
@@ -69,6 +78,7 @@
 			{xmax}
 			{drag}
 			{onback}
+			{stale}
 			bind:confidence
 			bind:highlight
 		/>

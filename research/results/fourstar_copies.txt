@@ -1,0 +1,30 @@
+Long-run rates per pull, 5★ collisions included (engine convention (1 − r₅)·r₄):
+  character 4★ 13.002%, featured 4★ 8.668%, one featured item 2.889%, 5★ 1.6052%
+  weapon    4★ 14.778%, featured 4★ 11.823%, one featured item 2.365%, 5★ 1.8779%
+
+E[copies of one featured item] at plan end; largest gap to exact over every N (pulls):
+  objective                                    exact  shortcut      gap  at N  renewal gap  at N
+  character, not owned → C0, 4★ unknown    2.699719 2.699719  -0.0253     8     -1.66e-4    17
+    the same, 4★-only stationary state     2.679094 2.699719   0.0206   185      6.05e-5    82
+    the same, 4★ pity 9 + 4★ guarantee     2.865458 2.699719  -0.3024     1      2.36e-3    18
+    the same, 4★ pity 0, no 4★ guarantee   2.561829 2.699719   0.1567     8      2.79e-3    17
+  character C0 guaranteed, 5★ pity 80      0.025567 0.054333   0.0288    95      0.00e+0     0
+  character → C2 (3 copies)                7.854145 7.854145  -0.0268    73     -3.54e-4    17
+  character → C6 (7 copies)                18.340337 18.340337  -0.0269    73     -3.54e-4    17
+    the same, 4★-only stationary state     18.319656 18.340337   0.0207  1085      1.11e-4   881
+    the same, 4★ pity 0, no 4★ guarantee   18.201302 18.340337   0.1584     8      5.76e-3    17
+  weapon R1                                2.046047 2.046047  -0.0207     7     -1.83e-4    15
+    the same, 4★-only stationary state     2.029530 2.046047   0.0165   165      5.38e-5    70
+    the same, 4★ pity 8 + 4★ guarantee     2.140839 2.046047  -0.1750     1      1.67e-3    16
+  weapon R5                                10.230233 10.230233  -0.0218    62     -3.14e-4    15
+
+By N (exact / shortcut):
+  character, not owned → C0, 4★ unknown: 10: 0.300/0.285  30: 0.850/0.829  60: 1.603/1.581  90: 2.154/2.145  180: 2.700/2.700
+  the same, 4★ pity 9 + 4★ guarantee: 10: 0.468/0.285  30: 1.025/0.829  60: 1.770/1.581  90: 2.320/2.145  180: 2.865/2.700
+
+Exact DP cost (one banner, 4★ unknown; this machine):
+  character → C2 (M 6, 540 pulls)             11 ms
+  character → C6 (M 14, 1,260 pulls)          62 ms
+  character C6 + C6 (M 28, 2,520 pulls)      240 ms
+  weapon R5/R5 (M 20, 1,540 pulls)            80 ms
+  weapon 2 × R5/R5 (M 40, 3,080 pulls)       321 ms

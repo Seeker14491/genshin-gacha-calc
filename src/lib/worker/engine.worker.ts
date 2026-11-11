@@ -1,19 +1,19 @@
 // Runs the engine off the main thread (PLAN.md §2.9). The result is structured-cloned, not
 // transferred: the plan cache shares its arrays across results, and transferring would detach them.
-import { computePlan, PlanCache } from '../engine';
-import type { EngineRequest, EngineResponse } from './protocol';
+// The tracked 4★s' expected copies and copy counts follow as further messages, computed in slices
+// with a yield before each, so that a newer request arriving meanwhile stops them, or takes them over
+// when its 4★ input is the same (§2.10).
+import { PlanCache } from '../engine';
+import type { EngineRequest } from './protocol';
+import { FourStarRunner, fourStarsFollow, runPlanMessage } from './run';
 
 const cache = new PlanCache();
+const fourStars = new FourStarRunner(cache, (m) => self.postMessage(m));
 
 self.onmessage = (e: MessageEvent<EngineRequest>) => {
 	const { gen, input } = e.data;
-	let msg: EngineResponse;
-	try {
-		const t0 = performance.now();
-		const result = computePlan(input, cache);
-		msg = { gen, ok: true, result, ms: performance.now() - t0 };
-	} catch (err) {
-		msg = { gen, ok: false, error: err instanceof Error ? err.message : String(err) };
-	}
+	const msg = runPlanMessage(gen, input, cache);
 	self.postMessage(msg);
+	if (fourStarsFollow(msg)) fourStars.run(gen, input);
+	else fourStars.stop();
 };

@@ -10,11 +10,22 @@ export type ConsLevel = -1 | 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export const NOT_OWNED = -1;
 
+/**
+ * A banner's 4★ state (PLAN.md §1.8): pulls since the last 4★ (0–9, or 0–8 on the weapon banner) and
+ * whether the next 4★ is guaranteed featured (never on the Chronicled Wish). Only tracked 4★s read
+ * it; left out, it is Unknown: the long-run state given the banner's 5★ pity.
+ */
+export interface FourStarStart {
+	pity: number;
+	guaranteed: boolean;
+}
+
 export interface CharacterStart {
 	/** Pulls since the last 5★ on the Character Event banner, 0–89. */
 	pity: number;
 	guaranteed: boolean;
 	counter: Counter | 'unknown' | CounterEvidence;
+	fourStar?: FourStarStart;
 }
 
 /**
@@ -36,6 +47,7 @@ export interface WeaponStart {
 	/** Pulls since the last 5★ on the Weapon Event banner, 0–79. */
 	pity: number;
 	guaranteed: boolean;
+	fourStar?: FourStarStart;
 }
 
 export interface CharacterObjective {
@@ -70,6 +82,8 @@ export interface WeaponObjective {
 export interface ChronicledStart {
 	/** Pulls since the last 5★ on the Chronicled Wish, which the Lightrace Wish shares, 0–89. */
 	pity: number;
+	/** Its 4★ pity; the wish has no 4★ guarantee. */
+	fourStar?: { pity: number };
 }
 
 /** The Designated Item's type: a character path gives only 5★ characters, a weapon path weapons. */
@@ -91,14 +105,35 @@ export interface ChronicledObjective {
 	 */
 	banner?: { fatePoints: 0 | 1 };
 	/**
-	 * The wish's character pools, which only Starglitter mode reads: its 5★ characters (the
-	 * Designated Item among them on a character path) and its 4★ characters. Each defaults to the
-	 * latest Chronicled Wish's (`CHRONICLED_POOL`).
+	 * The wish's pools: its 5★ characters (the Designated Item among them on a character path) and
+	 * its 4★ characters, which Starglitter mode reads, and its 4★ weapons. A tracked 4★ in its list
+	 * reads the 4★ count of its type. Each defaults to the latest Chronicled Wish's (`CHRONICLED_POOL`).
 	 */
-	pool?: { characters5?: number; characters4?: number };
+	pool?: { characters5?: number; characters4?: number; weapons4?: number };
 }
 
 export type Objective = CharacterObjective | WeaponObjective | ChronicledObjective;
+
+export type FourStarType = 'character' | 'weapon';
+
+/**
+ * A tracked 4★'s role on one objective's banner (PLAN.md §1.8). On an Event objective: one of its
+ * featured 4★s, an off-banner drop, or not dropping there (a limited weapon not featured, a character
+ * in its debut version). On a Chronicled objective: in the wish's 4★ list, or not.
+ */
+export type FourStarRole = 'featured' | 'off-banner' | 'in-list' | 'none';
+
+/** A 4★ whose copies from the plan's pulls are counted (PLAN.md §1.8). */
+/**
+ * A tracked 4★. Its name is the views' alone, so it isn't part of the input: renaming it computes
+ * nothing.
+ */
+export interface FourStarTrack {
+	id: string;
+	type: FourStarType;
+	/** By objective id; a missing entry takes the default (`defaultFourStarRole`). */
+	roles?: Record<string, FourStarRole>;
+}
 
 export interface PlanInput {
 	/** `chronicled` defaults to pity 0. */
@@ -110,6 +145,13 @@ export interface PlanInput {
 		radianceCounter2Win?: number;
 	};
 	/**
+	 * The Event Wishes' pools (an advanced setting): the standard 5★ characters a lost 50/50 gives,
+	 * the Character Event Wish's 4★ characters (its three featured included) and the standard 4★
+	 * weapons. Starglitter mode reads the characters, tracked 4★s the 4★s. Each defaults to the
+	 * current figure (`EVENT_POOL`).
+	 */
+	pools?: { standard5?: number; characters4?: number; weapons4?: number };
+	/**
 	 * Count the Starglitter refunded by the plan's own pulls (PLAN.md §2.6). Budgets and curves are
 	 * then in fates, with `leftover` Starglitter in hand on top.
 	 */
@@ -118,13 +160,9 @@ export interface PlanInput {
 		maxedShare: number;
 		/** Starglitter in hand that does not make a whole fate yet. Default 0. */
 		leftover?: number;
-		/**
-		 * The Event Wishes' character pools (an advanced setting): the standard 5★ characters a lost
-		 * 50/50 gives, and the Character Event Wish's 4★ characters, its three featured included. Each
-		 * defaults to the current figure (`EVENT_POOL`).
-		 */
-		pool?: { standard5?: number; characters4?: number };
 	};
+	/** 4★s whose expected copies from the plan's pulls are counted (PLAN.md §1.8). */
+	fourStars?: FourStarTrack[];
 }
 
 export interface Issue {
@@ -165,6 +203,31 @@ export interface WeaponStrategyResult {
 	first: { fatePoint: boolean; charted: WeaponSlot };
 	/** The policy in words. */
 	rules: string[];
+}
+
+/** Expected copies of one tracked 4★ from the plan's pulls (PLAN.md §2.10). */
+export interface FourStarResult {
+	id: string;
+	/** E[copies within N pulls] for N = 0 … the plan's last guarantee; flat at `total` after it. */
+	expected: Float64Array;
+	/** By the plan's end. */
+	total: number;
+	/** The plan-end copies from each objective's pulls, in plan order. */
+	byObjective: { objectiveId: string; role: FourStarRole; total: number }[];
+	/** The most copies counted: 7 (C6) for a character, 5 (R5) for a weapon (PLAN.md §2.11). */
+	cap: number;
+	/**
+	 * P(exactly c copies within N pulls) at [N·(cap + 1) + c], for N = 0 … the plan's last guarantee
+	 * (flat after it) and c = 0 … cap, the last meaning cap or more. Null until counted: the engine
+	 * gives the expected copies first (fourStarTask).
+	 */
+	dist: Float64Array | null;
+	/**
+	 * P(pull N gives a copy, with c copies before it), in the same layout and 0 at c = cap: the
+	 * chance the (c + 1)-th copy comes on pull N, summed directly rather than differenced from
+	 * `dist`. Null exactly when `dist` is.
+	 */
+	gain: Float64Array | null;
 }
 
 export interface PlanResult {

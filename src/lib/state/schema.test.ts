@@ -4,9 +4,12 @@ import {
 	budgetView,
 	counter2Setting,
 	defaultPlan,
+	fourStarRole,
+	MAX_FOUR_STARS,
 	milestoneChips,
 	newCharacter,
 	newChronicled,
+	newFourStar,
 	newWeapon,
 	sameBannerHints,
 	sanitizePlan,
@@ -66,7 +69,9 @@ describe('plan state → engine input', () => {
 
 	it("sends a wish's pools only in Starglitter mode, empty fields as range errors", () => {
 		const p = defaultPlan();
-		p.objectives = [{ ...newChronicled(), pool: { characters5: null, characters4: 13 } }];
+		p.objectives = [
+			{ ...newChronicled(), pool: { characters5: null, characters4: 13, weapons4: null } }
+		];
 		expect(toPlanInput(p).objectives[0]).not.toHaveProperty('pool');
 		expect(validatePlan(toPlanInput(p))).toEqual([]);
 		p.budget.starglitter.on = true;
@@ -147,25 +152,156 @@ describe('budget from currency', () => {
 		expect(toPlanInput(p).starglitter).toEqual({ maxedShare: 0.25, leftover: 0 });
 	});
 
-	it('sends the Event pools only when set, an empty field as an error', () => {
+	it('sends the Event pools only when set and read, an empty field as an error', () => {
 		const p = defaultPlan();
+		p.pools = { standard5: 9, characters4: 52, weapons4: null };
+		expect(toPlanInput(p).pools).toBeUndefined();
 		p.budget.starglitter.on = true;
-		p.budget.starglitter.pool = { standard5: 9, characters4: 52 };
-		expect(toPlanInput(p).starglitter?.pool).toEqual({ standard5: 9, characters4: 52 });
+		// Starglitter mode reads the characters; the 4★ weapons only a tracked 4★.
+		expect(toPlanInput(p).pools).toEqual({ standard5: 9, characters4: 52 });
 		expect(validatePlan(toPlanInput(p))).toEqual([]);
-		p.budget.starglitter.pool.characters4 = null;
+		p.pools.characters4 = null;
 		expect(validatePlan(toPlanInput(p)).map((i) => [i.path, i.code])).toEqual([
-			['starglitter.pool.characters4', 'pool-range']
+			['pools.characters4', 'pool-range']
 		]);
 		p.budget.starglitter.on = false;
-		expect(toPlanInput(p).starglitter).toBeUndefined();
-		// A stored pool keeps its fields, the missing ones at the defaults; anything else is unset.
-		const sg = (pool: unknown) =>
-			sanitizePlan({ budget: { starglitter: { on: true, pool } } }).budget.starglitter.pool;
-		expect(sg({ standard5: 9 })).toEqual({ standard5: 9, characters4: 49 });
-		expect(sg({ standard5: null, characters4: 'x' })).toEqual({ standard5: null, characters4: 49 });
-		expect(sg(5)).toBeNull();
-		expect(sg(undefined)).toBeNull();
+		expect(toPlanInput(p).pools).toBeUndefined();
+		p.fourStars = [newFourStar()];
+		expect(toPlanInput(p).pools).toEqual({ characters4: NaN, weapons4: NaN });
+		p.pools = { standard5: null, characters4: 52, weapons4: 25 };
+		expect(toPlanInput(p).pools).toEqual({ characters4: 52, weapons4: 25 });
+		expect(validatePlan(toPlanInput(p))).toEqual([]);
+		// Stored pools keep their fields, the missing ones at the defaults; anything else is unset.
+		const pools = (x: unknown) => sanitizePlan({ pools: x }).pools;
+		expect(pools({ standard5: 9 })).toEqual({ standard5: 9, characters4: 49, weapons4: 18 });
+		expect(pools({ standard5: null, characters4: 'x', weapons4: 30 })).toEqual({
+			standard5: null,
+			characters4: 49,
+			weapons4: 30
+		});
+		expect(pools(5)).toBeNull();
+		expect(pools(undefined)).toBeNull();
+	});
+
+	it('sends tracked 4★s with a role on every objective, and their starts only when entered', () => {
+		const p = defaultPlan();
+		const [c] = p.objectives;
+		const w = newWeapon([c.id]);
+		const r = newChronicled([c.id, w.id]);
+		p.objectives.push(w, r);
+		p.start.character.fourStar = { known: true, pity: 4, guaranteed: true };
+		p.start.chronicled.fourStar = { known: true, pity: 7 };
+		expect(toPlanInput(p)).not.toHaveProperty('fourStars');
+		expect(toPlanInput(p).start.character).not.toHaveProperty('fourStar');
+		expect(toPlanInput(p).start.chronicled).toEqual({ pity: 0 });
+
+		p.fourStars = [
+			{ ...newFourStar(), id: 'x', name: 'Xiangling' },
+			{ ...newFourStar(), id: 'y', type: 'weapon', roles: { [w.id]: 'none', [r.id]: 'in-list' } }
+		];
+		const input = toPlanInput(p);
+		expect(input.fourStars).toEqual([
+			{
+				id: 'x',
+				type: 'character',
+				roles: { [c.id]: 'featured', [w.id]: 'off-banner', [r.id]: 'none' }
+			},
+			{
+				id: 'y',
+				type: 'weapon',
+				roles: { [c.id]: 'off-banner', [w.id]: 'none', [r.id]: 'in-list' }
+			}
+		]);
+		// The name is the views' alone: renaming computes nothing (Codex review).
+		p.fourStars[0].name = 'Bennett';
+		expect(toPlanInput(p)).toEqual(input);
+		expect(input.start.character.fourStar).toEqual({ pity: 4, guaranteed: true });
+		expect(input.start.weapon).not.toHaveProperty('fourStar');
+		expect(input.start.chronicled).toEqual({ pity: 0, fourStar: { pity: 7 } });
+		// The wish's 4★ weapons are read, its characters not.
+		expect(input.objectives[2]).toMatchObject({ pool: { weapons4: 22 } });
+		expect(input.objectives[2].kind === 'chronicled' && input.objectives[2].pool).toEqual({
+			weapons4: 22
+		});
+		expect(validatePlan(input)).toEqual([]);
+
+		// A role a card can't take falls back to the default; a fourth featured character is an error.
+		p.fourStars[0].roles = { [r.id]: 'featured' as never };
+		expect(fourStarRole(p, p.fourStars[0], 2)).toBe('none');
+		p.fourStars = ['a', 'b', 'c', 'd'].map((id) => ({ ...newFourStar(), id }));
+		expect(validatePlan(toPlanInput(p)).map((i) => `${i.path}:${i.code}`)).toEqual([
+			'fourStars.3.roles.0:four-star-featured-count'
+		]);
+		p.fourStars = Array.from({ length: MAX_FOUR_STARS + 1 }, (_, i) => ({
+			...newFourStar(),
+			id: `t${i}`,
+			type: 'weapon' as const
+		}));
+		expect(uiIssues(p).map((i) => i.code)).toEqual(['too-many-four-stars']);
+	});
+
+	it('keeps tracked 4★s, their roles only on objectives they can take', () => {
+		const got = sanitizePlan({
+			objectives: [
+				{ kind: 'character', id: 'c', current: -1, target: 0 },
+				{ kind: 'chronicled', id: 'r', path: 'character', current: -1, target: 0 }
+			],
+			fourStars: [
+				{
+					id: 'x',
+					name: 'Bennett',
+					type: 'character',
+					roles: { c: 'none', r: 'featured', z: 'none' }
+				},
+				{ id: 'x', type: 'spear', roles: 5 },
+				7
+			],
+			start: { character: { fourStar: { known: true, pity: 3 } }, chronicled: { fourStar: 'x' } }
+		});
+		expect(got.fourStars).toEqual([
+			{ id: 'x', name: 'Bennett', type: 'character', roles: { c: 'none' } },
+			{ id: expect.stringMatching(/^\w{6}$/), name: '', type: 'character', roles: {} }
+		]);
+		expect(got.start.character.fourStar).toEqual({ known: true, pity: 3, guaranteed: false });
+		expect(got.start.chronicled.fourStar).toEqual({ known: false, pity: 0 });
+	});
+
+	it('gives an objective id that is an Object property a new one, its 4★ roles following it', () => {
+		// A role stored under `__proto__` would set the prototype instead, and one read under
+		// `constructor` would find Object's (Codex review).
+		const raw = JSON.parse(`{
+			"objectives": [
+				{ "kind": "character", "id": "__proto__", "current": -1, "target": 0 },
+				{ "kind": "weapon", "id": "constructor" },
+				{ "kind": "character", "id": "c", "current": -1, "target": 0 }
+			],
+			"fourStars": [
+				{ "id": "x", "type": "character", "roles": { "__proto__": "none", "c": "none" } },
+				{ "id": "toString", "type": "weapon", "roles": { "constructor": "none" } }
+			]
+		}`);
+		const got = sanitizePlan(raw);
+		const [a, b, c] = got.objectives.map((o) => o.id);
+		for (const id of [a, b]) {
+			expect(id).toMatch(/^\w{6}$/);
+			expect(id in Object.prototype).toBe(false);
+		}
+		expect(c).toBe('c');
+		expect(got.fourStars.map((f) => [f.id === 'x', f.id in Object.prototype])).toEqual([
+			[true, false],
+			[false, false]
+		]);
+		expect(got.fourStars.map((f) => ({ ...f.roles }))).toEqual([
+			{ [a]: 'none', c: 'none' },
+			{ [b]: 'none' }
+		]);
+		expect(got.fourStars.every((f) => Object.getPrototypeOf(f.roles) === Object.prototype)).toBe(
+			true
+		);
+		expect(toPlanInput(got).fourStars!.map((f) => f.roles)).toEqual([
+			{ [a]: 'none', [b]: 'off-banner', c: 'none' },
+			{ [a]: 'off-banner', [b]: 'none', c: 'off-banner' }
+		]);
 	});
 
 	it('invalid amounts are UI errors and give no budget', () => {
@@ -243,9 +379,14 @@ describe('sanitizing saved and shared JSON', () => {
 			name: 'Albedo',
 			target: 2,
 			banner: { fatePoints: 1 },
-			pool: { characters5: 6, characters4: null }
+			pool: { characters5: 6, characters4: null, weapons4: 30 }
 		});
 		p.start.chronicled.pity = 61;
+		p.start.weapon.fourStar = { known: true, pity: 8, guaranteed: true };
+		p.fourStars = [
+			{ id: 'x', name: 'Fischl', type: 'character', roles: { [p.objectives[0].id]: 'none' } }
+		];
+		p.pools = { standard5: 9, characters4: null, weapons4: 20 };
 		p.history = { results: ['featured', 'lost', 'featured'], sinceV5: true, lostBeforeV5: true };
 		p.settings = { counter2Win: 0.7, precision: 'full' };
 		expect(sanitizePlan(JSON.parse(JSON.stringify(p)))).toEqual(p);
@@ -263,9 +404,15 @@ describe('sanitizing saved and shared JSON', () => {
 			settings: { precision: 3 },
 			history: { results: ['featured', 'teleported'], sinceV5: true, lostBeforeV5: 'yes' }
 		});
-		expect(s.start.character).toEqual({ pity: 120, guaranteed: false, counter: 'unknown' });
-		expect(s.start.weapon).toEqual({ pity: 0, guaranteed: false });
-		expect(s.start.chronicled).toEqual({ pity: 0 });
+		const unknown = { known: false, pity: 0, guaranteed: false };
+		expect(s.start.character).toEqual({
+			pity: 120,
+			guaranteed: false,
+			counter: 'unknown',
+			fourStar: unknown
+		});
+		expect(s.start.weapon).toEqual({ pity: 0, guaranteed: false, fourStar: unknown });
+		expect(s.start.chronicled).toEqual({ pity: 0, fourStar: { known: false, pity: 0 } });
 		expect(s.objectives.map((o) => o.kind)).toEqual(['character', 'weapon']);
 		expect(s.objectives[0]).toMatchObject({ id: 'a', name: '', current: 2, target: 1 });
 		expect(s.objectives[1].id).not.toBe('a'); // duplicate ids are replaced

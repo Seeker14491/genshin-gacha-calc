@@ -28,7 +28,7 @@ const plan = (
 		pity?: number;
 		guaranteed?: boolean;
 		leftover?: number;
-		pool?: { standard5?: number; characters4?: number };
+		pool?: { standard5?: number; characters4?: number; weapons4?: number };
 	} = {}
 ): PlanInput => ({
 	start: {
@@ -36,7 +36,8 @@ const plan = (
 		weapon: { pity: 0, guaranteed: false }
 	},
 	objectives,
-	starglitter: { maxedShare, leftover: o.leftover, ...(o.pool && { pool: o.pool }) }
+	starglitter: { maxedShare, leftover: o.leftover },
+	...(o.pool && { pools: o.pool })
 });
 
 describe('Starglitter mode (PLAN.md §2.6)', () => {
@@ -109,6 +110,8 @@ describe('Starglitter mode (PLAN.md §2.6)', () => {
 		const pmfs = (input: PlanInput) => computePlan(input).milestones.map((m) => [...m.pmf.p]);
 		const base = pmfs(plan(objectives, 0));
 		expect(pmfs(plan(objectives, 0, { pool: { ...EVENT_POOL.default } }))).toEqual(base);
+		// The standard 4★ weapons are for tracked 4★s only.
+		expect(pmfs(plan(objectives, 0, { pool: { weapons4: 30 } }))).toEqual(base);
 		// More characters to be new: fewer duplicates, so less Starglitter and more fates.
 		const more4 = computePlan(plan(objectives, 0, { pool: { characters4: 60 } })).milestones;
 		const more5 = computePlan(plan(objectives, 0, { pool: { standard5: 12 } })).milestones;
@@ -129,12 +132,15 @@ describe('Starglitter mode (PLAN.md §2.6)', () => {
 	});
 
 	it('validates the pools', () => {
-		const issues = (pool: { standard5?: number; characters4?: number }) =>
+		const issues = (pool: { standard5?: number; characters4?: number; weapons4?: number }) =>
 			computePlan(plan([char(-1, 0)], 0.5, { pool })).issues.map((i) => [i.path, i.code]);
 		for (const bad of [{ standard5: 0 }, { standard5: 21 }, { standard5: 8.5 }])
-			expect(issues(bad)).toEqual([['starglitter.pool.standard5', 'pool-range']]);
+			expect(issues(bad)).toEqual([['pools.standard5', 'pool-range']]);
 		for (const bad of [{ characters4: 39 }, { characters4: 100 }, { characters4: NaN }])
-			expect(issues(bad)).toEqual([['starglitter.pool.characters4', 'pool-range']]);
+			expect(issues(bad)).toEqual([['pools.characters4', 'pool-range']]);
+		for (const bad of [{ weapons4: 4 }, { weapons4: 61 }, { weapons4: NaN }])
+			expect(issues(bad)).toEqual([['pools.weapons4', 'pool-range']]);
+		expect(issues({ weapons4: 5 })).toEqual([]);
 		expect(issues({ standard5: 20, characters4: 40 })).toEqual([]);
 		expect(issues({ standard5: 1, characters4: 99 })).toEqual([]);
 	});

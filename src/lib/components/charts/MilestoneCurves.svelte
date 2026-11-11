@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Milestone curves (PLAN.md §4.3, item 1): P(reached within N pulls) per milestone, or per pull;
-	// in Starglitter mode, within a budget of N fates.
+	// in Starglitter mode, within a budget of N fates. The `copies` variant draws tracked 4★s' copy
+	// milestones (§2.11), whose curves level off where the plan's pulls end.
 	// Linear axes only; near-0 / near-100% precision lives in the tooltip and labels, which follow
 	// the §3 display rules. The gold line is the pull count the results read at: it starts at the
 	// budget and can be dragged anywhere; the budget stays, dashed, while it is elsewhere, and
@@ -8,19 +9,14 @@
 	import { scaleLinear } from 'd3-scale';
 	import { line } from 'd3-shape';
 	import { SvelteSet } from 'svelte/reactivity';
-	import {
-		formatProb,
-		probAt,
-		type PlanResult,
-		type Precision,
-		type Prob
-	} from '#lib/engine/index.js';
-	import { pmfAt, unitWords, type Series } from '#lib/state/results.js';
+	import { formatProb, probAt, type Precision, type Prob } from '#lib/engine/index.js';
+	import { pmfAt, unitWords, type Series, type Unit } from '#lib/state/results.js';
 	import Segmented from '../inputs/Segmented.svelte';
 	import { axisDrag, FRAME, type DragHandlers } from './frame';
 
 	let {
-		result,
+		unit,
+		variant = 'objectives',
 		series,
 		at,
 		budget,
@@ -31,7 +27,8 @@
 		drag,
 		onback
 	}: {
-		result: PlanResult;
+		unit: Unit;
+		variant?: 'objectives' | 'copies';
 		series: Series[];
 		/** The pull count the results read at (the gold line). */
 		at: number | null;
@@ -47,7 +44,8 @@
 		onback: () => void;
 	} = $props();
 
-	const u = $derived(unitWords(result.unit));
+	const u = $derived(unitWords(unit));
+	const uid = $props.id();
 	let mode = $state<'cdf' | 'pmf'>('cdf');
 	const hidden = new SvelteSet<string>();
 	/**
@@ -108,14 +106,18 @@
 	const pct = (v: number) =>
 		mode === 'cdf' ? `${Math.round(v * 100)}%` : `${+(v * 100).toPrecision(2)}%`;
 
+	/** Where a curve ends: 1 from its guarantee on, or a capped curve's plan-end chance. */
+	const topOf = (s: Series) => (s.m.capped ? s.m.cdf[s.m.guaranteedFrom] : 1);
+
 	/** Every integer N in view is a point: the curves are exact, not smoothed. */
 	function path(s: Series): string {
 		const m = s.m;
 		const pts: [number, number][] = [];
 		if (mode === 'cdf') {
+			const top = topOf(s);
 			const last = Math.min(xmax, m.guaranteedFrom);
-			for (let N = 0; N <= last; N++) pts.push([N, N >= m.guaranteedFrom ? 1 : m.cdf[N]]);
-			if (last < xmax) pts.push([xmax, 1]);
+			for (let N = 0; N <= last; N++) pts.push([N, N >= m.guaranteedFrom ? top : m.cdf[N]]);
+			if (last < xmax) pts.push([xmax, top]);
 		} else {
 			const lo = Math.max(0, m.pmf.start - 1);
 			const hi = Math.min(xmax, m.pmf.start + m.pmf.p.length);
@@ -142,6 +144,7 @@
 		const out: { s: Series; x: number; y: number }[] = [];
 		for (const s of visible) {
 			for (const level of [0.5, 0.75, 0.25]) {
+				if (level > topOf(s)) continue;
 				let N = s.m.possibleFrom;
 				while (N < s.m.guaranteedFrom && s.m.cdf[N] < level) N++;
 				if (N > xmax) continue;
@@ -224,19 +227,22 @@
 						.join(', ')
 	);
 	const summary = $derived(
-		`Chance of reaching each milestone by number of ${u.many}, ${series.length} milestones, 0 to ${xmax} ${u.many}.`
+		`Chance of reaching each ${variant === 'copies' ? '4★ ' : ''}milestone by number of ${u.many}, ${series.length} milestones, 0 to ${xmax} ${u.many}.`
+	);
+	const title = $derived(
+		mode === 'cdf'
+			? variant === 'copies'
+				? 'Chance of reaching each 4★ milestone'
+				: 'Chance of reaching each milestone'
+			: unit === 'fates'
+				? 'Chance it takes exactly this many fates'
+				: 'Chance of reaching it on exactly this pull'
 	);
 </script>
 
-<figure class="flex grow flex-col gap-3" aria-labelledby="curves-title">
+<figure class="flex grow flex-col gap-3" aria-labelledby="curves-title-{uid}">
 	<div class="flex flex-wrap items-center justify-between gap-2">
-		<h2 id="curves-title" class="text-base font-semibold">
-			{mode === 'cdf'
-				? 'Chance of reaching each milestone'
-				: result.unit === 'fates'
-					? 'Chance it takes exactly this many fates'
-					: 'Chance of reaching it on exactly this pull'}
-		</h2>
+		<h2 id="curves-title-{uid}" class="text-base font-semibold">{title}</h2>
 		<Segmented
 			legend="Curve"
 			legendHidden
@@ -293,7 +299,7 @@
 		onpointercancel={axis.up}
 		onlostpointercapture={axis.up}
 	>
-		<p id="curves-summary" class="sr-only">
+		<p id="curves-summary-{uid}" class="sr-only">
 			{summary} Use the arrow keys to move along the curves; the table below lists every value.
 		</p>
 		<svg {width} height={H} class="absolute top-0 left-0 overflow-visible" aria-hidden="true">
@@ -335,11 +341,12 @@
 							stroke-linecap="round"
 						/>
 						{#if mode === 'cdf'}
-							<!-- Guaranteed from here: a ringed dot on the 100% line. -->
+							<!-- Guaranteed from here, a ringed dot on the 100% line; or a capped
+							     curve's end. -->
 							{#if s.m.guaranteedFrom <= xmax}
 								<circle
 									cx={x(s.m.guaranteedFrom)}
-									cy={y(1)}
+									cy={y(topOf(s))}
 									r="4"
 									style:fill="var(--s)"
 									class="stroke-surface"
@@ -420,7 +427,7 @@
 			class="absolute inset-0 rounded-md"
 			role="slider"
 			aria-label="Read the curves at a number of {u.many}"
-			aria-describedby="curves-summary"
+			aria-describedby="curves-summary-{uid}"
 			aria-valuemin={0}
 			aria-valuemax={xmax}
 			aria-valuenow={hoverN ?? 0}
@@ -511,9 +518,13 @@
 		{/if}
 	</div>
 	<p class="text-xs text-muted">
-		{#if mode === 'cdf'}
+		{#if variant === 'copies'}
+			{mode === 'cdf'
+				? 'C: constellation, R: refinement. Each curve levels off at its dot, where the plan’s pulls end.'
+				: 'The chance each copy comes on exactly this pull, until the plan’s pulls end.'}
+		{:else if mode === 'cdf'}
 			Dots on the 100% line: guaranteed from there.
-		{:else if result.unit === 'fates'}
+		{:else if unit === 'fates'}
 			The spikes are soft pity, moved to fewer fates by the Starglitter that pays for some pulls.
 		{:else}
 			The spikes are soft pity: a 5★ is likeliest 75–79 pulls (characters) or 64–67 pulls (weapons)

@@ -14,7 +14,7 @@
 #
 # Result (data as of 2026-11-09): 4* characters are 49.95% of the 4* drops (official: 2.55% + 2.55% base),
 # uniform over the wish's list, with 4 to 13 characters per Chronicled Wish (50 on the Lightrace Wish, whose
-# data paimon.moe has not published yet). Downloads are cached in ./paimon_cache. Requires node and curl.
+# data paimon.moe has not published yet), and 20 to 22 4* weapons (the 18 standard ones and the region's). Downloads are cached in ./paimon_cache. Requires node and curl.
 import json, math, os, subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -51,7 +51,7 @@ if __name__ == "__main__":
     print("Upload validator rarity checks:", checks)
     print("  -> only 5* pulls are validated" if checks == ["if (pull[6] === 5) {"] else "  -> CHANGED: re-audit before trusting the mix")
 
-    print(f"\n{'id':>7} {'wish':<34} {'5* chars':>8} {'std':>3} {'5* wpns':>7} {'4* chars':>8} {'uploads':>8} {'4*s':>9} {'chars':>7} {'chi2 p':>7} {'noise':>6}")
+    print(f"\n{'id':>7} {'wish':<34} {'5* chars':>8} {'std':>3} {'5* wpns':>7} {'4* chars':>8} {'4* wpns':>7} {'uploads':>8} {'4*s':>9} {'chars':>7} {'chi2 p':>7} {'noise':>6}")
     C = W = 0
     for w in WISHES:
         d = stats(w["id"])
@@ -64,13 +64,14 @@ if __name__ == "__main__":
         weapons5 = [n for n in w["featured"] if types.get(n, "weapon") == "weapon"]
         rare = [x for x in d["list"] if x["name"] in four]
         chars4 = [x["count"] for x in rare if x["type"] == "character"]
+        weapons4 = [x["count"] for x in rare if x["type"] == "weapon"]
         c, wp = sum(chars4), sum(x["count"] for x in rare if x["type"] == "weapon")
         noise = sum(x["count"] for x in d["list"] if x["name"] not in five | four)
         mean = c / len(chars4)
         chi2 = sum((x - mean) ** 2 / mean for x in chars4)
         C += c; W += wp
         std = len([n for n in chars5 if n in STANDARD5])
-        print(f"{w['id']:>7} {w['name'][:34]:<34} {len(chars5):>8} {std:>3} {len(weapons5):>7} {len(chars4):>8} {d['total']['users']:>8} {c + wp:>9} {c / (c + wp):>7.2%} {chi2_sf(chi2, len(chars4) - 1):>7.2f} {noise / (c + wp):>6.3%}")
+        print(f"{w['id']:>7} {w['name'][:34]:<34} {len(chars5):>8} {std:>3} {len(weapons5):>7} {len(chars4):>8} {len(weapons4):>7} {d['total']['users']:>8} {c + wp:>9} {c / (c + wp):>7.2%} {chi2_sf(chi2, len(chars4) - 1):>7.2f} {noise / (c + wp):>6.3%}")
     share = C / (C + W)
     print(f"\npooled: 4* characters {share:.3%} of {C + W:,} 4* drops (SE {math.sqrt(share * (1 - share) / (C + W)):.3%}); model 50%")
 

@@ -4,17 +4,24 @@
 // that has already arrived, so a milestone's requirement is the largest "5 × pulls so far − refunds
 // received before the pull" up to it.
 //
-// The engine's own pieces it reuses are the per-pull rates, the 4★ stationary start (the player
-// does not enter 4★ pity, so both share that prior) and the weapon policy (min-E). Everything that
-// composes them is independent. Its pools are the model's: the plan's Event pools (the defaults
-// outside Starglitter mode), and a Chronicled objective's wish has its own 5★ and 4★ characters,
-// fresh for each objective.
+// The engine's own pieces it reuses are the per-pull rates, the 4★ start and the weapon policy
+// (min-E). The 4★ start is the state entered; when it is Unknown, the engine's prior given the 5★
+// pity with tracked 4★s, else the 4★ chain's stationary state (Starglitter mode's prior). Everything
+// that composes them is independent. Its pools are the model's: the plan's Event pools (the
+// defaults outside Starglitter mode), and a Chronicled objective's wish has its own 5★ and 4★
+// characters, fresh for each objective.
+//
+// Tracked 4★s (PLAN.md §1.8) take a slot on each objective by their role: one of the featured
+// characters or weapons, or one of the pool a non-featured 4★ of their type comes from. Each copy is
+// counted at the pull that gives it. Only a tracked 4★ weapon needs to know which weapon a 4★ weapon
+// is, so that draw is made only then, and a plan without tracked 4★s keeps its random stream.
 import { radianceRates, type Counter } from '../engine/model/character';
 import {
 	COPIES_TO_C6,
 	eventPool4,
-	eventPools,
+	eventPoolW4,
 	FEATURED_4,
+	FEATURED_4W,
 	FOUR_STAR,
 	STARGLITTER,
 	type PityBanner
@@ -22,6 +29,8 @@ import {
 import { rate } from '../engine/model/pity';
 import { maxedCount, rate4, stationary4 } from '../engine/model/starglitter';
 import { minEDecision, type Item, type WeaponState } from '../engine/model/weapon';
+import { fourStarStartState } from '../engine/plan/fourstar';
+import { COPY_CAP } from '../engine/plan/copycount';
 import { milestoneCount, type NormalizedPlan } from '../engine/plan/normalize';
 
 export interface SimResult {
@@ -30,6 +39,46 @@ export interface SimResult {
 	pulls: Float64Array[];
 	/** Per milestone: histogram of its Starglitter requirement. */
 	requirement: Float64Array[];
+	/**
+	 * Per tracked 4★, at each checkpoint (`fourStarAt`, then the plan's end): the sum over runs of
+	 * its copies within that many pulls, and of their squares; and how many runs had c copies, at
+	 * count[checkpoint·(cap + 1) + c] with the cap of the engine's counts (COPY_CAP) standing for that
+	 * many or more.
+	 */
+	fourStars: { sum: Float64Array; sumSq: Float64Array; cap: number; count: Float64Array }[];
+}
+
+/** A tracked 4★'s slot on one objective: which draw gives it, and its index in that draw. */
+interface Slot {
+	j: number;
+	index: number;
+}
+
+/**
+ * Each objective's tracked 4★s, by the draw that gives them: a featured 4★, a non-featured 4★
+ * character (the off-banner pool, or a Chronicled Wish's list) or a non-featured 4★ weapon. Slots
+ * are handed out in order, so tracked 4★s sharing a draw get different ones while it has room.
+ */
+function fourStarSlots(plan: NormalizedPlan) {
+	return plan.objectives.map((o, i) => {
+		const out = { featured: [] as Slot[], offChar: [] as Slot[], offWeapon: [] as Slot[] };
+		const sizes =
+			o.kind === 'chronicled'
+				? { featured: 1, offChar: o.pool.characters4, offWeapon: o.pool.weapons4 }
+				: {
+						featured: o.kind === 'weapon' ? FEATURED_4W : FEATURED_4,
+						offChar: eventPool4(plan.pools, o.kind),
+						offWeapon: eventPoolW4(plan.pools, o.kind)
+					};
+		plan.fourStars.forEach((f, j) => {
+			const role = f.roles[i];
+			if (role === 'none') return;
+			const draw =
+				role === 'featured' ? 'featured' : f.type === 'character' ? 'offChar' : 'offWeapon';
+			out[draw].push({ j, index: out[draw].length % sizes[draw] });
+		});
+		return { ...out, sizes };
+	});
 }
 
 /** sfc32: small, fast and statistically sound for Monte Carlo. Returns uniforms in [0, 1). */
@@ -86,6 +135,8 @@ export interface SimOptions {
 	samePhase?: boolean;
 	/** The Chronicled character cards' targets are standard 5★s, in place of non-target ones. */
 	standardTargets?: boolean;
+	/** Pull counts at which the tracked 4★s' copies are also read, besides the plan's end. */
+	fourStarAt?: number[];
 }
 
 export function simulate(
@@ -112,8 +163,24 @@ export function simulate(
 	const r2 = radianceRates(plan.counter2Win);
 	const start = plan.start.character.counter;
 	const BANNERS = ['character', 'weapon', 'chronicled'] as const;
-	const st4 = BANNERS.map(stationary4);
-	const pools = plan.starglitter?.pools ?? eventPools();
+	const tracked = plan.fourStars.length > 0;
+	/** Each banner's 4★ start: odds over (pity, guarantee), `G` guarantee states per pity. */
+	const st4 = BANNERS.map((b) => {
+		const { pity, fourStar } = plan.start[b];
+		if (!fourStar && !tracked) return { pi: stationary4(b), G: 2 };
+		return { pi: fourStarStartState(b, pity, fourStar), G: FOUR_STAR[b].featured > 0 ? 2 : 1 };
+	});
+	const slots = fourStarSlots(plan);
+	const checkpoints = [...(options.fourStarAt ?? []), Infinity];
+	const fourStars = plan.fourStars.map((f) => ({
+		sum: new Float64Array(checkpoints.length),
+		sumSq: new Float64Array(checkpoints.length),
+		cap: COPY_CAP[f.type],
+		count: new Float64Array(checkpoints.length * (COPY_CAP[f.type] + 1))
+	}));
+	/** Each tracked 4★'s copies this run, by the pull that gave them. */
+	const got = plan.fourStars.map(() => [] as number[]);
+	const pools = plan.pools;
 	/** Copies owned of each objective's target character. */
 	const owned = new Int32Array(objectives.length);
 	const cards = objectives.flatMap((o, j) =>
@@ -163,13 +230,24 @@ export function simulate(
 		let weaponPity = plan.start.weapon.pity;
 		let weaponG = plan.start.weapon.guaranteed;
 		let chronPity = plan.start.chronicled.pity;
-		const four = st4.map((pi) => {
+		const four = st4.map(({ pi, G }) => {
 			const i = draw(R(), pi);
-			return { k: i >> 1, g: (i & 1) === 1 };
+			return { k: Math.floor(i / G), g: i % G === 1 };
 		});
 		let n = 0;
 		let received = 0;
 		let need = 0;
+		/** The objective being pulled for. */
+		let cur = 0;
+		for (const g of got) g.length = 0;
+		/** Counts a copy for the tracked 4★s in slot `index` of a draw. */
+		const count = (draw: Slot[], index: number) => {
+			for (const s of draw) if (s.index === index) got[s.j].push(n);
+		};
+		/** A draw only a tracked 4★ needs: which of `size` items, when one is in the running. */
+		const drawFor = (draw: Slot[], size: number) => {
+			if (draw.length) count(draw, Math.floor(R() * size));
+		};
 
 		/** One pull on `banner`; returns true when it is a 5★. Settles any 4★. */
 		const pull = (banner: PityBanner, pity: number): boolean => {
@@ -181,22 +259,30 @@ export function simulate(
 			if (R() >= rate4(banner, s4.k)) return false;
 			s4.k = 0;
 			const c = FOUR_STAR[banner];
+			const sl = slots[cur];
 			if (banner === 'chronicled') {
 				// No featured 4★s: a character of the wish's list or a weapon.
 				if (R() < c.offCharacter) {
 					const i = Math.floor(R() * list4.length);
 					received += copyRefund(STARGLITTER.char4, list4[i]);
 					list4[i]++;
-				} else received += STARGLITTER.weapon4;
+					count(sl.offChar, i);
+				} else {
+					received += STARGLITTER.weapon4;
+					drawFor(sl.offWeapon, sl.sizes.offWeapon);
+				}
 				return false;
 			}
 			if (s4.g || R() < c.featured) {
 				s4.g = false;
-				if (banner === 'weapon') received += STARGLITTER.weapon4;
-				else {
+				if (banner === 'weapon') {
+					received += STARGLITTER.weapon4;
+					drawFor(sl.featured, FEATURED_4W);
+				} else {
 					const i = Math.floor(R() * FEATURED_4);
 					received += copyRefund(STARGLITTER.char4, trio[i]);
 					trio[i]++;
+					count(sl.featured, i);
 				}
 				return false;
 			}
@@ -205,7 +291,11 @@ export function simulate(
 				const i = Math.floor(R() * eventPool4(pools, banner));
 				received += copyRefund(STARGLITTER.char4, pool[i]);
 				pool[i]++;
-			} else received += STARGLITTER.weapon4;
+				count(sl.offChar, i);
+			} else {
+				received += STARGLITTER.weapon4;
+				drawFor(sl.offWeapon, sl.sizes.offWeapon);
+			}
 			return false;
 		};
 
@@ -215,6 +305,7 @@ export function simulate(
 		};
 
 		objectives.forEach((o, oi) => {
+			cur = oi;
 			if (o.kind === 'chronicled') {
 				// A miss gives another card's target (shared wish) or a non-target character.
 				const mates = wish ? cards.filter((j) => j !== oi) : [];
@@ -321,8 +412,18 @@ export function simulate(
 			}
 			weaponG = s.g;
 		});
+		got.forEach((at, j) =>
+			checkpoints.forEach((N, c) => {
+				let x = 0;
+				for (const pull of at) if (pull <= N) x++;
+				const t = fourStars[j];
+				t.sum[c] += x;
+				t.sumSq[c] += x * x;
+				t.count[c * (t.cap + 1) + Math.min(x, t.cap)]++;
+			})
+		);
 	}
-	return { runs, pulls, requirement };
+	return { runs, pulls, requirement, fourStars };
 }
 
 /** P(reached within N pulls) for N = 0 … length − 1. */

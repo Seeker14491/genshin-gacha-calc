@@ -5,6 +5,8 @@
 	// It shares its x frame with the curves above it (frame.ts), so each milestone's name and pulls
 	// sit on a line above its row rather than in side columns. The gold line drags like the curves'
 	// one, and clicking the dashed budget line goes back to the budget.
+	// A tracked 4★'s copy milestone (a capped curve) may never reach a quantile within the plan's
+	// pulls: that part runs, dashed, to the plan's end, and it has no mean.
 	import { scaleLinear } from 'd3-scale';
 	import {
 		pullsNeeded,
@@ -68,7 +70,11 @@
 	const x = $derived(scaleLinear().domain([0, xmax]).range([0, iw]));
 	const ticks = $derived(x.ticks(Math.max(3, Math.floor(iw / 80))));
 	const showBudget = $derived(budget !== null && budget !== at && budget <= xmax);
-	const fmt = (n: number) => n.toLocaleString('en-US');
+	const fmt = (n: number | null) => (n === null ? '—' : n.toLocaleString('en-US'));
+	const capped = $derived(series.some((s) => s.m.capped));
+	/** The open-ended parts: from the last quantile reached to the plan's end. */
+	const openFrom = (lo: number | null, hi: number | null) =>
+		lo !== null && hi === null ? lo : null;
 	const pctLabel = (c: number) => `${Math.round(c * 100)}%`;
 
 	const axis = axisDrag(() => ({ plot: plot!, x, xmax, on: drag }));
@@ -94,7 +100,9 @@
 	</div>
 	<ul class="sr-only" aria-label="{u.title} for {pctLabel(confidence)} confidence">
 		{#each rows as r (r.s.m.id)}
-			<li>{r.s.m.label}: <strong>{fmt(r.c)}</strong></li>
+			<li>
+				{r.s.m.label}: <strong>{r.c === null ? 'not within the plan’s pulls' : fmt(r.c)}</strong>
+			</li>
 		{/each}
 	</ul>
 	<div
@@ -144,6 +152,9 @@
 				{#each rows as r, i (r.s.m.id)}
 					{@const top = i * ROW}
 					{@const cy = top + LINE + (ROW - LINE) / 2}
+					{@const end = r.n.guaranteedFrom}
+					{@const wOpen = openFrom(r.n.q05, r.n.q95)}
+					{@const bOpen = openFrom(r.n.q25, r.n.q75)}
 					<g
 						class="series transition-opacity"
 						style:--sl={r.s.color.light}
@@ -183,46 +194,56 @@
 							class="stroke-axis"
 							stroke-width="1"
 						/>
-						<!-- 5–95% whisker -->
-						<line
-							x1={x(r.n.q05)}
-							x2={x(r.n.q95)}
-							y1={cy}
-							y2={cy}
-							style:stroke="var(--s)"
-							stroke-width="2"
-							stroke-linecap="round"
-						/>
-						<!-- 25–75% box -->
-						<rect
-							x={x(r.n.q25)}
-							y={cy - 6}
-							width={Math.max(2, x(r.n.q75) - x(r.n.q25))}
-							height="12"
-							rx="4"
-							style:fill="var(--s)"
-							fill-opacity="0.35"
-							style:stroke="var(--s)"
-							stroke-width="1"
-						/>
+						<!-- 5–95% whisker, dashed to the plan's end if 95% is never reached -->
+						{#if r.n.q05 !== null}
+							<line
+								x1={x(r.n.q05)}
+								x2={x(r.n.q95 ?? end)}
+								y1={cy}
+								y2={cy}
+								style:stroke="var(--s)"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-dasharray={wOpen !== null ? '4 3' : undefined}
+							/>
+						{/if}
+						<!-- 25–75% box, open-ended in the same way -->
+						{#if r.n.q25 !== null}
+							<rect
+								x={x(r.n.q25)}
+								y={cy - 6}
+								width={Math.max(2, x(r.n.q75 ?? end) - x(r.n.q25))}
+								height="12"
+								rx="4"
+								style:fill="var(--s)"
+								fill-opacity={bOpen !== null ? 0.15 : 0.35}
+								style:stroke="var(--s)"
+								stroke-width="1"
+								stroke-dasharray={bOpen !== null ? '4 3' : undefined}
+							/>
+						{/if}
 						<!-- mean tick -->
-						<line
-							x1={x(r.n.mean)}
-							x2={x(r.n.mean)}
-							y1={cy - 8}
-							y2={cy + 8}
-							class="stroke-ink"
-							stroke-width="2"
-						/>
+						{#if r.n.mean !== null}
+							<line
+								x1={x(r.n.mean)}
+								x2={x(r.n.mean)}
+								y1={cy - 8}
+								y2={cy + 8}
+								class="stroke-ink"
+								stroke-width="2"
+							/>
+						{/if}
 						<!-- median dot -->
-						<circle
-							cx={x(r.n.median)}
-							{cy}
-							r="4.5"
-							style:fill="var(--s)"
-							class="stroke-surface"
-							stroke-width="2"
-						/>
+						{#if r.n.median !== null}
+							<circle
+								cx={x(r.n.median)}
+								{cy}
+								r="4.5"
+								style:fill="var(--s)"
+								class="stroke-surface"
+								stroke-width="2"
+							/>
+						{/if}
 					</g>
 					<rect
 						x={-M.left}
@@ -283,19 +304,28 @@
 					<dd class="text-right">{fmt(r.n.q05)} / {fmt(r.n.q25)}</dd>
 					<dt class="text-muted">Median</dt>
 					<dd class="text-right font-semibold">{fmt(r.n.median)}</dd>
-					<dt class="text-muted">Mean</dt>
-					<dd class="text-right">{r.n.mean.toFixed(1)}</dd>
+					{#if r.n.mean !== null}
+						<dt class="text-muted">Mean</dt>
+						<dd class="text-right">{r.n.mean.toFixed(1)}</dd>
+					{/if}
 					<dt class="text-muted">75% / 95%</dt>
 					<dd class="text-right">{fmt(r.n.q75)} / {fmt(r.n.q95)}</dd>
-					<dt class="text-muted">Guaranteed from</dt>
+					<dt class="text-muted">{r.s.m.capped ? 'Pulls end at' : 'Guaranteed from'}</dt>
 					<dd class="text-right">{fmt(r.n.guaranteedFrom)}</dd>
 				</dl>
 			</div>
 		{/if}
 	</div>
 	<p class="text-xs text-muted">
-		Box: 25–75% of outcomes; whiskers: 5–95%; dot: median; tick: mean; thin line: possible to
-		guaranteed. The number after each name: {u.many} for a {pctLabel(confidence)} chance. Gold line: the
-		{u.many} shown (drag it); dashed: your budget, while the gold line is elsewhere.
+		{#if capped}
+			Box: 25–75% of outcomes; whiskers: 5–95%; dot: median; thin line: possible to the plan’s end.
+			Dashed parts run to the plan’s end: that share of outcomes needs more pulls than the plan has.
+			The number after each name: {u.many} for a {pctLabel(confidence)} chance, or — if the plan’s pulls
+			never give it.
+		{:else}
+			Box: 25–75% of outcomes; whiskers: 5–95%; dot: median; tick: mean; thin line: possible to
+			guaranteed. The number after each name: {u.many} for a {pctLabel(confidence)} chance.
+		{/if}
+		Gold line: the {u.many} shown (drag it); dashed: your budget, while the gold line is elsewhere.
 	</p>
 </figure>

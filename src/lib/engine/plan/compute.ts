@@ -12,6 +12,7 @@ import { composeObjective, initialOffsets, type PlanCache } from './compose';
 import { composeSgObjective, initialSgContext } from './cost';
 import { initialCarries, objectiveSpecKey, weaponStartState, type ModelSettings } from './kernels';
 import {
+	fiveStarStart,
 	normalizePlan,
 	weaponSlot,
 	type NormalizedPlan,
@@ -70,7 +71,7 @@ function pullMilestones(
 	const out: MilestoneResult[] = [];
 	let offsets = initialOffsets(plan);
 	let spans = initialSpans(plan);
-	let prefix = JSON.stringify({ model, start: plan.start });
+	let prefix = JSON.stringify({ model, start: fiveStarStart(plan) });
 	plan.objectives.forEach((o, i) => {
 		prefix += `/${objectiveSpecKey(o)}`;
 		let stage = cache?.get(prefix);
@@ -110,11 +111,12 @@ function starglitterMilestones(
 	cache: PlanCache | undefined
 ): MilestoneResult[] {
 	let offsets = initialOffsets(plan);
-	let context = initialSgContext(sg.t, sg.pools);
+	const { standard5, offBanner4, weapon4 } = plan.pools;
+	let context = initialSgContext(sg.t, plan.pools);
 	let fft = false;
 	// Refunds also depend on what pull counts don't: each character's starting constellation (a
 	// first copy pays nothing), the Event pools, and a Chronicled objective's path and wish.
-	let prefix = `sg${sg.t}|${JSON.stringify({ pools: sg.pools, model, start: plan.start })}`;
+	let prefix = `sg${sg.t}|${JSON.stringify({ pools: [standard5, offBanner4, weapon4], model, start: fiveStarStart(plan) })}`;
 	const { objectives } = plan;
 	const requirements = objectives.map((o) => {
 		prefix += `/${objectiveSpecKey(o)}${sgSpecKey(o)}`;
@@ -129,7 +131,7 @@ function starglitterMilestones(
 		return s.milestones;
 	});
 	const starts = initialCarries(plan).map((c) => c.carry);
-	const support = starglitterSupport(objectives, starts, plan.counter2Win, sg.t, sg.pools);
+	const support = starglitterSupport(objectives, starts, plan.counter2Win, sg.t, plan.pools);
 	const out: MilestoneResult[] = [];
 	objectives.forEach((o, i) => {
 		const labels = milestoneLabels(o);

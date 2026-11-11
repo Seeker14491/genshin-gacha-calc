@@ -13,9 +13,8 @@
 		sci
 	} from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
-	import type { UiEventPool } from '#lib/state/schema.js';
+	import EventPools from './EventPools.svelte';
 	import FieldIssues from './FieldIssues.svelte';
-	import NumberField from './NumberField.svelte';
 	import Toggle from './Toggle.svelte';
 
 	const uid = $props.id();
@@ -24,7 +23,7 @@
 	const t = $derived(Math.min(1, Math.max(0, draft ?? sg.maxedShare)));
 	/** The Event pools, at the default while the 4★ field is invalid. */
 	const pools = $derived.by(() => {
-		const c = sg.pool?.characters4;
+		const c = store.plan.pools?.characters4;
 		const [lo, hi] = EVENT_POOL.range.characters4;
 		const valid = typeof c === 'number' && Number.isInteger(c) && c >= lo && c <= hi;
 		return eventPools({ ...EVENT_POOL.default, ...(valid && { characters4: c }) });
@@ -34,22 +33,6 @@
 		weapon: fourStarRefundShare('weapon', t, eventPool4(pools, 'weapon'))
 	});
 
-	/**
-	 * A pool field: the default until either is set; then both are kept, empty as null. Both back at
-	 * the defaults follow them again.
-	 */
-	const poolField = (field: keyof UiEventPool) => ({
-		get: () => (sg.pool ? sg.pool[field] : EVENT_POOL.default[field]),
-		set: (v: number | null) => {
-			const pool = { ...(sg.pool ?? EVENT_POOL.default), [field]: v };
-			const atDefaults = (Object.keys(EVENT_POOL.default) as (keyof UiEventPool)[]).every(
-				(k) => pool[k] === EVENT_POOL.default[k]
-			);
-			sg.pool = atDefaults ? null : pool;
-		}
-	});
-	const standard5 = poolField('standard5');
-	const characters4 = poolField('characters4');
 	const pct = (x: number, d = 0) => `${(x * 100).toFixed(d)}%`;
 
 	function commit(e: Event & { currentTarget: HTMLInputElement }) {
@@ -116,44 +99,7 @@
 					</p>
 				</div>
 			</details>
-			<details class="text-xs">
-				<summary class="cursor-pointer py-1 font-medium">
-					Advanced: character pools
-					{#if sg.pool}
-						<span class="ml-1 rounded bg-accent-soft px-1.5 py-0.5">custom pools</span>
-					{/if}
-				</summary>
-				<div class="mt-2 space-y-2">
-					<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
-						<NumberField
-							label="Standard 5★ characters"
-							bind:value={standard5.get, standard5.set}
-							min={EVENT_POOL.range.standard5[0]}
-							max={EVENT_POOL.range.standard5[1]}
-							hint="A lost 50/50 gives one of them"
-							issues={store.issuesAt('starglitter.pool.standard5')}
-						/>
-						<NumberField
-							label="4★ characters"
-							bind:value={characters4.get, characters4.set}
-							min={EVENT_POOL.range.characters4[0]}
-							max={EVENT_POOL.range.characters4[1]}
-							hint="On a Character Event Wish, its three featured included"
-							issues={store.issuesAt('starglitter.pool.characters4')}
-						/>
-					</div>
-					<p class="text-muted">
-						The defaults are version {EVENT_POOL.asOf}'s, {EVENT_POOL.default.standard5} and
-						{EVENT_POOL.default.characters4}; new characters raise them. Count them in a Character
-						Event Wish's Details.
-						{#if sg.pool}
-							<button type="button" class="link" onclick={() => (sg.pool = null)}
-								>Reset to the defaults</button
-							>
-						{/if}
-					</p>
-				</div>
-			</details>
+			<EventPools />
 		</div>
 	{/if}
 </div>

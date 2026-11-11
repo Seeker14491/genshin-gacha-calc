@@ -1,0 +1,138 @@
+// The engine's messages per request (PLAN.md §2.9, §2.10), shared by the worker and the main-thread
+// fallback.
+import {
+	computePlan,
+	fourStarTask,
+	type FourStarResult,
+	type FourStarTask,
+	type PlanCache,
+	type PlanInput
+} from '../engine';
+import type { EngineResponse } from './protocol';
+
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+export function runPlanMessage(gen: number, input: PlanInput, cache: PlanCache): EngineResponse {
+	try {
+		const t0 = performance.now();
+		const result = computePlan(input, cache);
+		return {
+			kind: 'plan',
+			gen,
+			ok: true,
+			result,
+			ms: performance.now() - t0,
+			fourStarsFollow: result.ok && (input.fourStars?.length ?? 0) > 0
+		};
+	} catch (err) {
+		return { kind: 'plan', gen, ok: false, error: message(err) };
+	}
+}
+
+/** Whether a 4★ message follows this one. */
+export const fourStarsFollow = (msg: EngineResponse) =>
+	msg.kind === 'plan' && msg.ok && msg.fourStarsFollow;
+
+/** Work per slice of the 4★ task, in ms, before giving way to newer input. */
+export const SLICE_MS = 30;
+
+/**
+ * The input as the 4★ task reads it: without the objectives' names, which label the 5★ milestones
+ * only. Requests with the same key have the same 4★ results.
+ */
+export function fourStarKey(input: PlanInput): string {
+	const objectives = input.objectives.map((o) =>
+		o.kind === 'weapon'
+			? {
+					...o,
+					primary: { ...o.primary, name: '' },
+					...(o.secondary && { secondary: { ...o.secondary, name: '' } })
+				}
+			: { ...o, name: '' }
+	);
+	return JSON.stringify({ ...input, objectives });
+}
+
+interface Job {
+	key: string;
+	/** The generation its messages answer: the latest request with its key. */
+	gen: number;
+	/** What it has posted, to post again for a newer generation: the expected copies, the end. */
+	expected: FourStarResult[] | null;
+	final: FourStarResult[] | null | undefined;
+	/** Compute time so far, in ms. */
+	ms: number;
+	stopped: boolean;
+}
+
+/**
+ * Runs the tracked 4★s' task in slices of about SLICE_MS with a macrotask between them, posting the
+ * expected copies as soon as they are in and then the counts. A newer request with the same 4★ input
+ * (an objective renamed) takes the task over, in flight or done, rather than restarting it: what it
+ * has posted is posted again for the newer generation, and the rest follows under it. Any other
+ * request stops it; the caches keep only finished banner DPs, so a stopped task leaves nothing
+ * half-done.
+ */
+export class FourStarRunner {
+	private job: Job | null = null;
+
+	constructor(
+		private readonly cache: PlanCache,
+		private readonly post: (msg: EngineResponse) => void
+	) {}
+
+	/** Answer request `gen`'s 4★ part. */
+	run(gen: number, input: PlanInput): void {
+		const key = fourStarKey(input);
+		const job = this.job;
+		if (job && job.key === key) {
+			job.gen = gen;
+			if (job.final !== undefined) this.send(job, job.final, true);
+			else if (job.expected) this.send(job, job.expected, false);
+			return;
+		}
+		this.stop();
+		const next: Job = { key, gen, expected: null, final: undefined, ms: 0, stopped: false };
+		this.job = next;
+		let task: FourStarTask | null | undefined;
+		const slice = () => {
+			if (next.stopped) return;
+			const t0 = performance.now();
+			const done = (fourStars: FourStarResult[] | null) => {
+				next.ms += performance.now() - t0;
+				next.final = fourStars;
+				this.send(next, fourStars, true);
+			};
+			try {
+				task ??= fourStarTask(input, this.cache);
+				if (!task) return done(null);
+				for (;;) {
+					const step = task.next();
+					if (step.done) return done(step.value);
+					if (step.value) {
+						next.expected = step.value;
+						this.send(next, step.value, false, performance.now() - t0);
+					}
+					if (performance.now() - t0 >= SLICE_MS) break;
+				}
+			} catch (err) {
+				if (this.job === next) this.job = null;
+				this.post({ kind: 'fourStars', gen: next.gen, ok: false, error: message(err) });
+				return;
+			}
+			next.ms += performance.now() - t0;
+			setTimeout(slice, 0);
+		};
+		setTimeout(slice, 0);
+	}
+
+	/** Stop the task in flight, for a request without a 4★ part or for good. */
+	stop(): void {
+		if (this.job) this.job.stopped = true;
+		this.job = null;
+	}
+
+	private send(job: Job, fourStars: FourStarResult[] | null, final: boolean, extra = 0): void {
+		this.post({ kind: 'fourStars', gen: job.gen, ok: true, fourStars, ms: job.ms + extra, final });
+	}
+}

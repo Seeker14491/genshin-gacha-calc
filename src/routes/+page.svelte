@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import BudgetPanel from '#lib/components/inputs/BudgetPanel.svelte';
+	import FourStarList from '#lib/components/inputs/FourStarList.svelte';
 	import ObjectiveList from '#lib/components/inputs/ObjectiveList.svelte';
 	import StartState from '#lib/components/inputs/StartState.svelte';
 	import BudgetBar from '#lib/components/inputs/BudgetBar.svelte';
@@ -58,8 +59,9 @@
 					class="flex min-w-0 flex-col gap-6 4xl:grid 4xl:grid-cols-2 4xl:grid-rows-[auto_1fr] 4xl:items-start"
 				>
 					<StartState />
-					<div class="min-w-0 4xl:col-start-2 4xl:row-span-2 4xl:row-start-1">
+					<div class="min-w-0 space-y-6 4xl:col-start-2 4xl:row-span-2 4xl:row-start-1">
 						<ObjectiveList />
+						<FourStarList />
 					</div>
 					<BudgetPanel />
 				</div>

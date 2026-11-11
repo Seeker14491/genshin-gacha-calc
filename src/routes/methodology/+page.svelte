@@ -7,6 +7,7 @@
 	import SiteFooter from '#lib/components/SiteFooter.svelte';
 	import { FFT_FLOOR, MODEL_VERSION, sci } from '#lib/engine/index.js';
 	import {
+		fourStarCopyFacts,
 		fourStarFacts,
 		pityFacts,
 		radianceFacts,
@@ -19,6 +20,8 @@
 		EVENT_POOL,
 		eventPools,
 		FEATURED_4,
+		FEATURED_4W,
+		FOUR_STAR,
 		RADIANCE,
 		STARGLITTER
 	} from '#lib/engine/model/params.js';
@@ -40,6 +43,8 @@
 	const chronPool = CHRONICLED_POOL.default;
 	const eventPool = EVENT_POOL.default;
 	const offBanner = eventPools().offBanner4;
+	const weaponPool4 = eventPools().weaponW4;
+	const copies = fourStarCopyFacts();
 	const weaponRules = explainMinE(5, 5, { A: 'A', B: 'B' });
 	/** Charted (A), other featured (B) and standard (S) chances, from the weapon chain. */
 	const weaponRows = (
@@ -80,6 +85,7 @@
 		['plan', 'Plans with several objectives'],
 		['exact', 'How the numbers are computed'],
 		['starglitter', 'Starglitter mode'],
+		['four-star', '4★ copies'],
 		['checks', 'How the engine is checked'],
 		['limits', 'Limits and sources']
 	] as const;
@@ -789,6 +795,93 @@
 			</ScrollTable>
 		</section>
 
+		<section id="four-star" aria-labelledby="four-star-title">
+			<h2 id="four-star-title">4★ copies</h2>
+			<p>
+				Under "Also count a 4★", name a 4★ character or weapon and say where it can drop on each
+				objective. The results' "4★ copies" tab then shows what your plan's own pulls give of it,
+				within the pulls you read the results at and by the plan's end: the chance of each
+				constellation, C0 to C6, or refinement, R1 to R5, with its own curves, pulls needed and
+				table like the 5★ milestones'; where its copies end up; and the expected copies, with a
+				breakdown by objective. The expected copies are raw, past C6 or R5 too. The pulls are the
+				plan's: they stop when its last objective completes, so a 4★'s chances level off there,
+				below 100%. With Starglitter counted the budget is in fates, so only the plan-end values
+				show.
+			</p>
+			<h3>Where it can drop</h3>
+			<ul>
+				<li>
+					<strong>Featured:</strong> one of the {FEATURED_4} featured characters on a Character Event
+					Wish, or of the {FEATURED_4W} featured weapons on a Weapon Event Wish. A 4★ is featured by the
+					4★ 50/50 ({pct(FOUR_STAR.character.featured, 0)}, or {pct(FOUR_STAR.weapon.featured, 0)} on
+					the weapon banner) and always after a loss, then each featured one is equally likely.
+				</li>
+				<li>
+					<strong>Off-banner:</strong> any other 4★ of an Event Wish. It is a character or a weapon
+					by the measured mix above, then equally likely among the pool: {offBanner} off-banner characters
+					or {eventPool.weapons4} standard 4★ weapons on the character banner; all {eventPool.characters4}
+					characters, or the {weaponPool4} standard weapons it doesn't feature, on the weapon banner.
+					The pools are an advanced setting.
+				</li>
+				<li>
+					<strong>In this wish:</strong> half a Chronicled Wish's 4★s are characters from its list and
+					half are 4★ weapons, each equally likely; the card asks how many it has.
+				</li>
+			</ul>
+			<p>
+				A new 4★ character is featured on its debut banner and drops off-banner only from the next
+				version; 4★ weapons exclusive to the weapon banner drop only when featured. "Only when
+				featured" sets every other objective to None.
+			</p>
+			<h3>How it is computed</h3>
+			<p>
+				An expectation is a sum over pulls of the chance that each pull gives the item, so it is
+				computed exactly without the full distribution of copies. Each banner has its own 5★ pity,
+				4★ pity and 4★ guarantee, and which 5★ drops never changes when they come. One pass over a
+				banner's pulls tracks the 5★s so far, both pities and the 4★ guarantee, and gives each
+				pull's chance of a featured and of an off-banner 4★. The outcome chains give the chance an
+				objective is still running after each number of 5★s, and the other banners' pulls before it
+				place its pulls in the plan. It runs after the 5★ odds, which never wait for it.
+			</p>
+			<p>
+				The chance of each constellation or refinement needs the copies themselves, so a second pass
+				over each banner's pulls also counts the item's copies, up to 7 for a character and 5 for a
+				weapon. When the item's chance differs between a banner's objectives it also follows which
+				objective is running, by the chance that each 5★ ends it. The banners' passes are then
+				combined in plan order. Like the 5★ odds, every step adds up chances without dropping any,
+				so tiny chances keep their precision. It can take a few seconds on long plans; the expected
+				copies show first.
+			</p>
+			<h3>4★ pity</h3>
+			<p>
+				With a 4★ counted, each banner's starting state can take its 4★ pity and 4★ guarantee. Left
+				unknown, the planner uses the long-run 4★ state given the banner's 5★ pity: just after a 5★
+				a 4★ is often due, since the 5★ took its pull.
+			</p>
+			<p>
+				From pity 0 with the 4★ state unknown, one featured 4★ gives {copies.C0.copies.toFixed(2)}
+				copies by the end of a C0, {copies.C6.copies.toFixed(2)} by C6,
+				{copies.R1.copies.toFixed(2)} by an R1 on the weapon banner and {copies.R5.copies.toFixed(
+					2
+				)}
+				by R5: its long-run rate of {pct(copies.C0.perPull, 3)} per pull ({pct(
+					copies.R1.perPull,
+					3
+				)} on the weapon banner, 5★s taking priority) times the expected pulls. Within fewer pulls, or
+				from a known 4★ state, that shortcut is off: a C0 started with a 4★ due and guaranteed featured
+				gives {copies.C0due.copies.toFixed(2)}, and one started just after a featured 4★
+				{copies.C0fresh.copies.toFixed(2)}.
+			</p>
+			<p>
+				By the end of that C0 the featured 4★ is at least C0 with {pct(copies.C0.atLeast[0], 2)} and C6
+				with {pct(copies.C0.atLeast[6], 2)}; over a C6 it reaches C6 with {pct(
+					copies.C6.atLeast[6],
+					2
+				)}. A featured 4★ weapon reaches R1 with {pct(copies.R1.atLeast[0], 2)} by the end of an R1, and
+				R5 with {pct(copies.R5.atLeast[4], 2)} by the end of an R5.
+			</p>
+		</section>
+
 		<section id="checks" aria-labelledby="checks-title">
 			<h2 id="checks-title">How the engine is checked</h2>
 			<ul>
@@ -813,13 +906,20 @@
 					The weapon policy is checked against brute-force searches, and its gap to the per-pull
 					optimum is measured on every tested case.
 				</li>
+				<li>
+					4★ copies agree with a pull-by-pull calculation of every banner's 5★ and 4★ pity to 1 part
+					in 10¹² on small plans, both the expected copies and the chance of each number of copies,
+					and with the simulation: within 3 standard errors for the expected copies, and 4 for the
+					chances of each constellation or refinement.
+				</li>
 			</ul>
 		</section>
 
 		<section id="limits" aria-labelledby="limits-title">
 			<h2 id="limits-title">Limits and sources</h2>
 			<p>
-				Not modeled: 4★ targets; which objectives share a phase or a wish (Starglitter mode); a lost
+				Not modeled: a 4★ as an objective of its own (the pulls are the 5★ plan's), and its copies
+				at a budget in fates; which objectives share a phase or a wish (Starglitter mode); a lost
 				50/50 or a Chronicled miss that gives another item you want (each card counts only its own
 				banner's copies); the standard banner; and future rule changes.
 			</p>

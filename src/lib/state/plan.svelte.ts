@@ -6,6 +6,8 @@ import {
 	DEFAULT_COUNTER2_WIN,
 	validatePlan,
 	type CounterEvidence,
+	type FourStarRole,
+	type FourStarType,
 	type Issue,
 	type WeaponStrategyResult
 } from '#lib/engine/index.js';
@@ -14,9 +16,12 @@ import {
 	budgetView,
 	counter2Setting,
 	defaultPlan,
+	fourStarRole,
+	MAX_FOUR_STARS,
 	MAX_OBJECTIVES,
 	newCharacter,
 	newChronicled,
+	newFourStar,
 	newWeapon,
 	toPlanInput,
 	uiIssues,
@@ -74,6 +79,8 @@ export class PlanStore {
 	confidence = $state(0.9);
 	/** The milestone id pointed at in any view; every view that shows milestones marks it. */
 	highlight = $state<string | null>(null);
+	/** The results tab: the 5★ objectives, or the tracked 4★s' copies (shown while any are tracked). */
+	resultsTab = $state<'objectives' | 'copies'>('objectives');
 
 	private client: EngineClient | null = null;
 
@@ -194,7 +201,8 @@ export class PlanStore {
 	}
 
 	remove(index: number): void {
-		this.plan.objectives.splice(index, 1);
+		const [o] = this.plan.objectives.splice(index, 1);
+		for (const f of this.plan.fourStars) delete f.roles[o.id];
 	}
 
 	move(from: number, to: number): void {
@@ -202,6 +210,44 @@ export class PlanStore {
 		if (to < 0 || to >= list.length || from === to) return;
 		const [o] = list.splice(from, 1);
 		list.splice(to, 0, o);
+	}
+
+	// Tracked 4★s --------------------------------------------------------------------------------
+
+	get canAddFourStar(): boolean {
+		return this.plan.fourStars.length < MAX_FOUR_STARS;
+	}
+
+	addFourStar(): void {
+		if (!this.canAddFourStar) return;
+		this.plan.fourStars.push(newFourStar(this.plan.fourStars.map((f) => f.id)));
+	}
+
+	removeFourStar(index: number): void {
+		this.plan.fourStars.splice(index, 1);
+	}
+
+	/** Another type is another item: its roles go back to the defaults. */
+	setFourStarType(index: number, type: FourStarType): void {
+		const f = this.plan.fourStars[index];
+		if (f.type === type) return;
+		f.type = type;
+		f.roles = {};
+	}
+
+	setFourStarRole(index: number, objectiveIndex: number, role: FourStarRole): void {
+		this.plan.fourStars[index].roles[this.plan.objectives[objectiveIndex].id] = role;
+	}
+
+	/**
+	 * "Only when featured": None everywhere it isn't featured, for a limited weapon or a character in
+	 * its debut version.
+	 */
+	onlyWhenFeatured(index: number): void {
+		const f = this.plan.fourStars[index];
+		this.plan.objectives.forEach((o, i) => {
+			if (fourStarRole(this.plan, f, i) !== 'featured') f.roles[o.id] = 'none';
+		});
 	}
 
 	// Budget and the explored pull count ---------------------------------------------------------

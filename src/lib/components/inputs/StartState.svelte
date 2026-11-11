@@ -12,6 +12,7 @@
 	import { store } from '#lib/state/plan.svelte.js';
 	import CounterHelper from './CounterHelper.svelte';
 	import FieldIssues from './FieldIssues.svelte';
+	import FourStarStart from './FourStarStart.svelte';
 	import NumberField from './NumberField.svelte';
 	import RadianceSetting from './RadianceSetting.svelte';
 	import Segmented from './Segmented.svelte';
@@ -21,6 +22,8 @@
 	const wp = $derived(store.plan.start.weapon);
 	const rp = $derived(store.plan.start.chronicled);
 	const hasChronicled = $derived(store.plan.objectives.some((o) => o.kind === 'chronicled'));
+	/** The 4★ starts show only with a 4★ tracked, which is all that reads them. */
+	const tracked = $derived(store.plan.fourStars.length > 0);
 	const w2 = $derived(store.counter2Win);
 	/** The odds of each counter: the Unknown prior, or given the helper's 5★s (null if invalid). */
 	const odds = $derived.by(() => {
@@ -125,6 +128,7 @@
 				>
 			</p>
 		</div>
+		{#if tracked}<FourStarStart banner="character" />{/if}
 		<details class="group rounded-md border border-line bg-sunken px-3 py-2">
 			<summary class="cursor-pointer text-sm font-medium select-none">
 				Advanced
@@ -152,6 +156,7 @@
 			</div>
 		</div>
 		<p class="text-xs text-muted">Fate Points are set on the first weapon objective.</p>
+		{#if tracked}<FourStarStart banner="weapon" />{/if}
 	</div>
 
 	{#if hasChronicled}
@@ -168,6 +173,7 @@
 			<p class="text-xs text-muted">
 				The Lightrace Wish shares this pity. Fate Points are set on the first Chronicled objective.
 			</p>
+			{#if tracked}<FourStarStart banner="chronicled" />{/if}
 		</div>
 	{/if}
 </section>

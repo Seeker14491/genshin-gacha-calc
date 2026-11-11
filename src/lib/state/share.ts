@@ -1,17 +1,30 @@
 // Share links (PLAN.md §4.4): the plan as compact JSON → base64url in the URL hash, so the app
 // never needs a server. Display settings and the counter helper's history stay local, and so do
 // the settings the shared plan doesn't use: the currency amounts in pulls mode, the Starglitter
-// slider and pools with Starglitter mode off. The counter-2 setting and the Event pools are included
-// only when set, so a link made with the defaults follows future recalibrations and new characters.
+// slider with Starglitter mode off, the 4★ starts without a tracked 4★, and the Event pools with
+// neither. The counter-2 setting and the Event pools are included only when set, so a link made with
+// the defaults follows future recalibrations and new characters.
 import { sanitizePlan, type UiPlan } from './schema';
+
+const BANNERS = ['character', 'weapon', 'chronicled'] as const;
 
 export const SHARE_PARAM = 'p';
 
 /** Everything that defines the plan, without local preferences. */
 function shareable(plan: UiPlan): unknown {
+	const tracked = plan.fourStars.length > 0;
+	const start = tracked
+		? plan.start
+		: Object.fromEntries(
+				BANNERS.map((b) => {
+					const { fourStar, ...rest } = plan.start[b];
+					void fourStar;
+					return [b, rest];
+				})
+			);
 	return {
 		v: plan.v,
-		start: plan.start,
+		start,
 		objectives: plan.objectives.map((o) => {
 			if (o.kind !== 'weapon') return o;
 			const { secondary, ...rest } = o;
@@ -21,18 +34,14 @@ function shareable(plan: UiPlan): unknown {
 			...(plan.budget.mode === 'pulls'
 				? { mode: 'pulls', pulls: plan.budget.pulls }
 				: { mode: 'currency', currency: plan.budget.currency }),
-			...(plan.budget.starglitter.on && { starglitter: shareableStarglitter(plan) })
+			...(plan.budget.starglitter.on && { starglitter: plan.budget.starglitter })
 		},
+		...(tracked && { fourStars: plan.fourStars }),
+		...(plan.pools && (tracked || plan.budget.starglitter.on) && { pools: plan.pools }),
 		...(plan.settings.counter2Win !== null && {
 			settings: { counter2Win: plan.settings.counter2Win }
 		})
 	};
-}
-
-/** Starglitter mode, with the Event pools only when they are set, so a link follows the defaults. */
-function shareableStarglitter(plan: UiPlan): unknown {
-	const { pool, ...rest } = plan.budget.starglitter;
-	return { ...rest, ...(pool && { pool }) };
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -72,9 +81,16 @@ export function decodeShare(payload: string, keep: UiPlan): UiPlan | null {
 	plan.settings.precision = keep.settings.precision;
 	plan.history = structuredClone(keep.history);
 	if (plan.budget.mode === 'pulls') plan.budget.currency = structuredClone(keep.budget.currency);
-	// A link without Starglitter mode doesn't carry its slider and pools: the reader's stay, off.
+	// What a link leaves out because it doesn't use it stays the reader's: the slider (off), the 4★
+	// starts and the pools.
 	if (!plan.budget.starglitter.on)
 		plan.budget.starglitter = { ...structuredClone(keep.budget.starglitter), on: false };
+	if (!plan.fourStars.length) {
+		plan.start.character.fourStar = structuredClone(keep.start.character.fourStar);
+		plan.start.weapon.fourStar = structuredClone(keep.start.weapon.fourStar);
+		plan.start.chronicled.fourStar = structuredClone(keep.start.chronicled.fourStar);
+		if (!plan.budget.starglitter.on) plan.pools = structuredClone(keep.pools);
+	}
 	return plan;
 }
 

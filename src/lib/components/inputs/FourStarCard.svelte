@@ -1,0 +1,119 @@
+<script lang="ts">
+	// One tracked 4★ (PLAN.md §1.8, §4.2): its name, Character | Weapon, and its role on each
+	// objective, which says where its copies come from.
+	import { FOUR_STAR_ROLES, fourStarName, type FourStarRole } from '#lib/engine/index.js';
+	import { store } from '#lib/state/plan.svelte.js';
+	import { fourStarRole, MAX_NAME_LENGTH, objectiveTitle } from '#lib/state/schema.js';
+	import { objectiveColor } from '../charts/palette';
+	import FieldIssues from './FieldIssues.svelte';
+	import Segmented from './Segmented.svelte';
+
+	let { index }: { index: number } = $props();
+
+	const uid = $props.id();
+	const f = $derived(store.plan.fourStars[index]);
+	const path = $derived(`fourStars.${index}`);
+	const title = $derived(fourStarName(f.name, f.type, index));
+	const objectives = $derived(store.plan.objectives);
+	const LABEL: Record<FourStarRole, string> = {
+		featured: 'Featured',
+		'off-banner': 'Off-banner',
+		'in-list': 'In this wish',
+		none: 'None'
+	};
+	const WISH = {
+		character: 'Character Event',
+		weapon: 'Weapon Event',
+		chronicled: 'Chronicled Wish'
+	};
+
+	/** An Event Wish features 4★s of its own type only. */
+	function options(i: number) {
+		const kind = objectives[i].kind;
+		return FOUR_STAR_ROLES[kind].map((r) => {
+			const other = r === 'featured' && kind !== f.type;
+			return {
+				value: r,
+				label: LABEL[r],
+				disabled: other,
+				title: other ? `A ${WISH[kind]} Wish features 4★ ${kind}s only` : undefined
+			};
+		});
+	}
+	const featuredSomewhere = $derived(
+		objectives.some((_, i) => fourStarRole(store.plan, f, i) === 'featured')
+	);
+</script>
+
+<div class="flex items-center gap-1 border-b border-line py-1.5 pr-2 pl-4">
+	<span class="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+	<button
+		type="button"
+		class="btn-icon hover:text-danger"
+		aria-label="Remove {title}"
+		onclick={() => store.removeFourStar(index)}>✕</button
+	>
+</div>
+<div class="space-y-3 p-4">
+	<div class="flex flex-wrap items-end gap-x-4 gap-y-3">
+		<div class="min-w-0 flex-1 basis-40">
+			<label for="name-{uid}" class="block text-sm font-medium"
+				>4★ {f.type === 'character' ? 'character' : 'weapon'}</label
+			>
+			<input
+				id="name-{uid}"
+				class="mt-1 w-full field"
+				bind:value={f.name}
+				maxlength={MAX_NAME_LENGTH}
+				placeholder={fourStarName('', f.type, index)}
+				autocomplete="off"
+			/>
+		</div>
+		<Segmented
+			legend="Type of {title}"
+			legendHidden
+			size="sm"
+			bind:value={() => f.type, (t) => store.setFourStarType(index, t)}
+			options={[
+				{ value: 'character', label: 'Character' },
+				{ value: 'weapon', label: 'Weapon' }
+			]}
+		/>
+	</div>
+	<FieldIssues issues={[...store.issuesAt(`${path}.id`), ...store.issuesAt(`${path}.type`)]} />
+	{#if objectives.length}
+		<ul class="space-y-2.5">
+			{#each objectives as o, i (o.id)}
+				<li
+					class="series border-l-4 border-l-(--s) pl-2.5"
+					style:--sl={objectiveColor(i).light}
+					style:--sd={objectiveColor(i).dark}
+				>
+					<Segmented
+						legend="{i + 1}. {objectiveTitle(o, i)} · {WISH[o.kind]}"
+						size="sm"
+						bind:value={
+							() => fourStarRole(store.plan, f, i), (r) => store.setFourStarRole(index, i, r)
+						}
+						options={options(i)}
+					/>
+					<FieldIssues issues={store.issuesAt(`${path}.roles.${i}`)} />
+				</li>
+			{/each}
+		</ul>
+		<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+			<button
+				type="button"
+				class="btn px-2 py-1 text-xs"
+				disabled={!featuredSomewhere}
+				title={featuredSomewhere ? undefined : 'No objective features it'}
+				onclick={() => store.onlyWhenFeatured(index)}>Only when featured</button
+			>
+			<span class="text-xs text-muted"
+				>New this version? It drops off-banner only from the next one.</span
+			>
+		</div>
+	{:else}
+		<p class="text-xs text-muted">Its copies come from your objectives' pulls: add one above.</p>
+	{/if}
+</div>

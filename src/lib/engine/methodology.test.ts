@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	fourStarCopyFacts,
 	fourStarFacts,
 	MEASURED_4STAR_MIX,
 	pityFacts,
@@ -79,5 +80,33 @@ describe('methodology facts', () => {
 	it('report a validation run within the error budget', () => {
 		for (const row of STARGLITTER_VALIDATION.rows)
 			expect(row.maxGap - 2 * row.sigma).toBeLessThan(0.2);
+	});
+
+	it('give the 4★ copies of PLAN.md §1.8', () => {
+		const f = fourStarCopyFacts();
+		// Long-run rates of one featured item per pull, 5★ collisions included.
+		expect(f.C0.perPull).toBeCloseTo(0.02889, 5);
+		expect(f.C6.perPull).toBeCloseTo(0.02889, 5);
+		expect(f.R1.perPull).toBeCloseTo(0.02365, 5);
+		expect(f.R5.perPull).toBeCloseTo(0.02365, 5);
+		expect(f.C0.copies).toBeCloseTo(2.7, 2);
+		expect(f.C6.copies).toBeCloseTo(18.34, 1);
+		expect(f.R1.copies).toBeCloseTo(2.046, 2);
+		expect(f.R5.copies).toBeCloseTo(10.23, 1);
+		expect(f.C0due.copies).toBeCloseTo(2.865, 2);
+		expect(f.C0fresh.copies).toBeCloseTo(2.562, 2);
+		// The chance of at least k copies by the end (§2.11), falling with k, adding up to the
+		// expected copies short of the cap.
+		expect(f.C0.atLeast[0]).toBeCloseTo(0.88671, 5);
+		expect(f.C0.atLeast[6]).toBeCloseTo(0.037154, 6);
+		expect(f.C6.atLeast[6]).toBeCloseTo(0.99751, 5);
+		expect(f.R1.atLeast[0]).toBeCloseTo(0.8289, 4);
+		expect(f.R5.atLeast[4]).toBeCloseTo(0.96034, 5);
+		for (const x of [f.C0, f.C6, f.R1, f.R5]) {
+			for (let k = 1; k < x.atLeast.length; k++)
+				expect(x.atLeast[k]).toBeLessThanOrEqual(x.atLeast[k - 1]);
+			// Σ P(≥ k) = E[min(copies, cap)].
+			expect(x.atLeast.reduce((a, p) => a + p, 0)).toBeLessThanOrEqual(x.copies + 1e-12);
+		}
 	});
 });

@@ -14,14 +14,23 @@ import {
 	DEFAULT_COUNTER2_WIN,
 	EVENT_POOL,
 	eventPools,
+	FEATURED_4,
+	FEATURED_4W,
+	FOUR_STAR,
 	MAX_PITY_INPUT,
-	type EventPools
+	type EventPoolInput,
+	type EventPools,
+	type PityBanner
 } from '../model/params';
 import { MAX_WEAPON_COPIES, type Decision, type Slot } from '../model/weapon';
 import {
 	NOT_OWNED,
 	type ChronicledPath,
+	type FourStarRole,
+	type FourStarStart,
+	type FourStarType,
 	type Issue,
+	type Objective,
 	type PlanInput,
 	type WeaponSlot,
 	type WeaponTarget
@@ -65,8 +74,8 @@ export interface NormChronicledObjective {
 	copies: number;
 	/** Fate Points toward the item when the objective starts (from the live wish for the first). */
 	fp: 0 | 1;
-	/** The wish's 5★ and 4★ characters (Starglitter mode). */
-	pool: { characters5: number; characters4: number };
+	/** The wish's 5★ and 4★ characters (Starglitter mode) and 4★ weapons (a tracked 4★ weapon). */
+	pool: { characters5: number; characters4: number; weapons4: number };
 }
 
 export type NormObjective = NormCharacterObjective | NormWeaponObjective | NormChronicledObjective;
@@ -79,18 +88,64 @@ export function milestoneCount(o: NormObjective): number {
 	return o.kind === 'weapon' ? o.a + o.b + (o.b > 0 ? 1 : 0) : o.copies;
 }
 
+/** A tracked 4★ (PLAN.md §1.8) with its role on each objective, by plan index. */
+export interface NormFourStar {
+	id: string;
+	type: FourStarType;
+	roles: FourStarRole[];
+}
+
 export interface NormalizedPlan {
 	counter2Win: number;
-	/** Starglitter mode: the slider t, the Starglitter in hand and the Event Wishes' pools. */
-	starglitter: { t: number; leftover: number; pools: EventPools } | null;
+	/** The Event Wishes' pools, for Starglitter mode and tracked 4★s. */
+	pools: EventPools;
+	/** Starglitter mode: the slider t and the Starglitter in hand. */
+	starglitter: { t: number; leftover: number } | null;
+	/** Each banner's 4★ state is null when Unknown. */
 	start: {
 		/** A known counter, or the odds of each: the Unknown prior, or given the latest 5★s. */
-		character: { pity: number; guaranteed: boolean; counter: Counter | CounterOdds };
-		weapon: { pity: number; guaranteed: boolean };
-		chronicled: { pity: number };
+		character: {
+			pity: number;
+			guaranteed: boolean;
+			counter: Counter | CounterOdds;
+			fourStar: FourStarStart | null;
+		};
+		weapon: { pity: number; guaranteed: boolean; fourStar: FourStarStart | null };
+		/** The Chronicled Wish's 4★ state never has a guarantee. */
+		chronicled: { pity: number; fourStar: FourStarStart | null };
 	};
 	objectives: NormObjective[];
+	fourStars: NormFourStar[];
 }
+
+/** The roles a tracked 4★ can take on an objective of each kind. */
+export const FOUR_STAR_ROLES: Readonly<Record<Objective['kind'], readonly FourStarRole[]>> = {
+	character: ['featured', 'off-banner', 'none'],
+	weapon: ['featured', 'off-banner', 'none'],
+	chronicled: ['in-list', 'none']
+};
+
+/** Featured 4★s on an Event Wish: three characters, or five weapons. */
+export const FEATURED_COUNT = { character: FEATURED_4, weapon: FEATURED_4W } as const;
+
+/**
+ * A tracked 4★'s role on objective `index` when none is set (PLAN.md §4.2): featured on the first
+ * objective of its type, off-banner on the other Event objectives, and not in a Chronicled Wish's
+ * list.
+ */
+export function defaultFourStarRole(
+	kinds: readonly Objective['kind'][],
+	index: number,
+	type: FourStarType
+): FourStarRole {
+	const kind = kinds[index];
+	if (kind === 'chronicled') return 'none';
+	return kind === type && kinds.indexOf(type) === index ? 'featured' : 'off-banner';
+}
+
+/** A tracked 4★'s name as the views show it, numbered by its place when left blank. */
+export const fourStarName = (name: string, type: FourStarType, index: number) =>
+	name.trim() || `4★ ${type} ${index + 1}`;
 
 const isInt = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x);
 
@@ -209,42 +264,64 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 		);
 	}
 
+	/**
+	 * A banner's 4★ state: null when Unknown (left out). The pity reaches hard when a 5★ takes the pull
+	 * a 4★ was due on; a 4★ is then certain on the next pull that isn't a 5★, as it is from hard − 1,
+	 * and the model's hard state stands for any count from hard up.
+	 */
+	const fourStarStart = (
+		banner: PityBanner,
+		x: { pity: number; guaranteed?: boolean } | undefined
+	): FourStarStart | null => {
+		if (x === undefined) return null;
+		const top = FOUR_STAR[banner].hard;
+		if (!isInt(x.pity) || x.pity < 0 || x.pity > top)
+			error(
+				`start.${banner}.fourStar.pity`,
+				'pity-range',
+				`4★ pity must be a whole number from 0 to ${top} (${top} for more).`
+			);
+		return { pity: x.pity, guaranteed: banner !== 'chronicled' && x.guaranteed === true };
+	};
+	const fourStarStarts = {
+		character: fourStarStart('character', ch.fourStar),
+		weapon: fourStarStart('weapon', wp.fourStar),
+		chronicled: fourStarStart('chronicled', input.start.chronicled?.fourStar)
+	};
+
+	const poolInput: EventPoolInput = { ...EVENT_POOL.default };
+	for (const [field, what] of [
+		['standard5', 'Standard 5★ characters'],
+		['characters4', '4★ characters'],
+		['weapons4', 'Standard 4★ weapons']
+	] as const) {
+		const x = input.pools?.[field] ?? poolInput[field];
+		const [lo, hi] = EVENT_POOL.range[field];
+		if (isInt(x) && x >= lo && x <= hi) poolInput[field] = x;
+		else
+			error(`pools.${field}`, 'pool-range', `${what} must be a whole number from ${lo} to ${hi}.`);
+	}
+
 	let starglitter: NormalizedPlan['starglitter'] = null;
 	if (input.starglitter) {
 		const t = input.starglitter.maxedShare;
 		const leftover = input.starglitter.leftover ?? 0;
-		let valid = true;
-		if (typeof t !== 'number' || !(t >= 0 && t <= 1)) {
-			valid = false;
+		if (typeof t !== 'number' || !(t >= 0 && t <= 1))
 			error('starglitter.maxedShare', 'maxed-share', 'The share at C6 must be from 0% to 100%.');
-		}
 		if (!isInt(leftover) || leftover < 0) {
-			valid = false;
 			error(
 				'starglitter.leftover',
 				'leftover-range',
 				'Starglitter in hand must be a whole number, 0 or more.'
 			);
 		}
-		const pool: { standard5: number; characters4: number } = { ...EVENT_POOL.default };
-		for (const [field, what] of [
-			['standard5', 'Standard 5★ characters'],
-			['characters4', '4★ characters']
-		] as const) {
-			const x = input.starglitter.pool?.[field] ?? pool[field];
-			const [lo, hi] = EVENT_POOL.range[field];
-			if (isInt(x) && x >= lo && x <= hi) pool[field] = x;
-			else {
-				valid = false;
-				error(
-					`starglitter.pool.${field}`,
-					'pool-range',
-					`${what} must be a whole number from ${lo} to ${hi}.`
-				);
-			}
-		}
-		if (valid) starglitter = { t, leftover, pools: eventPools(pool) };
+		starglitter = { t, leftover };
 	}
+
+	const fourStars = normalizeFourStars(input, error);
+	/** Whether a tracked 4★ of `type` is in the list of the Chronicled Wish of objective `i`. */
+	const inList = (i: number, type: FourStarType) =>
+		fourStars.some((f) => f.type === type && f.roles[i] === 'in-list');
 
 	/** Constellations: the copies to pull, or null once the error is reported. */
 	const consCopies = (at: string, current: number, target: number): number | null => {
@@ -360,25 +437,30 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				o.path === 'character'
 					? consCopies(path, o.current, o.target)
 					: refineCopies(path, o.current, o.target);
-			// Only Starglitter mode reads the pools, so only it reports them; a weapon path's misses
-			// are weapons, so it reads only the 4★ characters.
+			// Only what reads a pool reports it: Starglitter mode the characters (a weapon path's misses
+			// are weapons, so only the 4★ ones), a tracked 4★ in the wish's list the 4★s of its type.
 			const pool: NormChronicledObjective['pool'] = { ...CHRONICLED_POOL.default };
-			const fields = [
-				['characters5', '5★'],
-				['characters4', '4★']
-			] as const;
-			if (input.starglitter)
-				for (const [field, what] of o.path === 'character' ? fields : fields.slice(1)) {
-					const x = o.pool?.[field] ?? pool[field];
-					const [lo, hi] = CHRONICLED_POOL.range[field];
-					if (isInt(x) && x >= lo && x <= hi) pool[field] = x;
-					else
-						error(
-							`${path}.pool.${field}`,
-							'pool-range',
-							`The wish's ${what} characters must be a whole number from ${lo} to ${hi}.`
-						);
-				}
+			const read = {
+				characters5: !!input.starglitter && o.path === 'character',
+				characters4: !!input.starglitter || inList(i, 'character'),
+				weapons4: inList(i, 'weapon')
+			};
+			for (const [field, what] of [
+				['characters5', '5★ characters'],
+				['characters4', '4★ characters'],
+				['weapons4', '4★ weapons']
+			] as const) {
+				if (!read[field]) continue;
+				const x = o.pool?.[field] ?? pool[field];
+				const [lo, hi] = CHRONICLED_POOL.range[field];
+				if (isInt(x) && x >= lo && x <= hi) pool[field] = x;
+				else
+					error(
+						`${path}.pool.${field}`,
+						'pool-range',
+						`The wish's ${what} must be a whole number from ${lo} to ${hi}.`
+					);
+			}
 			if (copies === null) return;
 			objectives.push({
 				kind: 'chronicled',
@@ -404,15 +486,101 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 	return {
 		plan: {
 			counter2Win,
+			pools: eventPools(poolInput),
 			starglitter,
 			start: {
-				character: { pity: ch.pity, guaranteed: ch.guaranteed, counter: counter! },
-				weapon: { pity: wp.pity, guaranteed: wp.guaranteed },
-				chronicled: { pity: chronicledPity }
+				character: {
+					pity: ch.pity,
+					guaranteed: ch.guaranteed,
+					counter: counter!,
+					fourStar: fourStarStarts.character
+				},
+				weapon: { pity: wp.pity, guaranteed: wp.guaranteed, fourStar: fourStarStarts.weapon },
+				chronicled: { pity: chronicledPity, fourStar: fourStarStarts.chronicled }
 			},
-			objectives
+			objectives,
+			fourStars
 		},
 		issues
+	};
+}
+
+/**
+ * The tracked 4★s with a role on every objective (PLAN.md §4.2): a role must suit the objective's
+ * kind, only an item of the card's type can be featured, and a card features at most 3 characters or
+ * 5 weapons among them.
+ */
+function normalizeFourStars(
+	input: PlanInput,
+	error: (path: string, code: string, message: string) => void
+): NormFourStar[] {
+	const kinds = input.objectives.map((o) => o.kind);
+	const ids = new Set<string>();
+	const out: NormFourStar[] = [];
+	/** Each entry's index in the input, for its issues. */
+	const at: number[] = [];
+	(input.fourStars ?? []).forEach((f, j) => {
+		const path = `fourStars.${j}`;
+		if (!f.id || ids.has(f.id))
+			error(`${path}.id`, 'four-star-id', 'Each tracked 4★ needs a unique id.');
+		ids.add(f.id);
+		if (f.type !== 'character' && f.type !== 'weapon') {
+			error(`${path}.type`, 'four-star-type', 'A tracked 4★ must be a character or a weapon.');
+			return;
+		}
+		const roles = input.objectives.map((o, i) => {
+			// Own entries only: an id like `constructor` must not read Object's.
+			const set = f.roles && Object.hasOwn(f.roles, o.id) ? f.roles[o.id] : undefined;
+			const role = set ?? defaultFourStarRole(kinds, i, f.type);
+			if (!FOUR_STAR_ROLES[o.kind].includes(role)) {
+				error(
+					`${path}.roles.${i}`,
+					'four-star-role',
+					o.kind === 'chronicled'
+						? 'On a Chronicled Wish a 4★ is in its list or not.'
+						: 'On an Event Wish a 4★ is featured, off-banner or not dropping.'
+				);
+			} else if (role === 'featured' && o.kind !== f.type) {
+				error(
+					`${path}.roles.${i}`,
+					'four-star-featured-type',
+					o.kind === 'character'
+						? 'A Character Event Wish features 4★ characters, not weapons.'
+						: 'A Weapon Event Wish features 4★ weapons, not characters.'
+				);
+			}
+			return role;
+		});
+		out.push({ id: f.id, type: f.type, roles });
+		at.push(j);
+	});
+	input.objectives.forEach((o, i) => {
+		if (o.kind === 'chronicled') return;
+		const featured = at.filter((_, n) => out[n].roles[i] === 'featured' && out[n].type === o.kind);
+		const cap = FEATURED_COUNT[o.kind];
+		for (const j of featured.slice(cap))
+			error(
+				`fourStars.${j}.roles.${i}`,
+				'four-star-featured-count',
+				o.kind === 'character'
+					? `A Character Event Wish features ${cap} 4★ characters, and ${featured.length} are featured here.`
+					: `A Weapon Event Wish features ${cap} 4★ weapons, and ${featured.length} are featured here.`
+			);
+	});
+	return out;
+}
+
+/** The start state as the 5★ results read it (their cache keys): the 4★ states never change them. */
+export function fiveStarStart(plan: NormalizedPlan) {
+	const { character, weapon, chronicled } = plan.start;
+	return {
+		character: {
+			pity: character.pity,
+			guaranteed: character.guaranteed,
+			counter: character.counter
+		},
+		weapon: { pity: weapon.pity, guaranteed: weapon.guaranteed },
+		chronicled: { pity: chronicled.pity }
 	};
 }
 

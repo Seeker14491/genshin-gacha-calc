@@ -4,7 +4,7 @@
 //
 // The eight slots are the validated default categorical palette (dataviz skill, palette.md), in its
 // order. Ramps are computed in OKLCH at the slot's hue, with chroma reduced only as far as the sRGB
-// gamut requires. `scripts/check-palette.ts` prints them for the validator (`--ordinal`).
+// gamut requires. Tracked 4★s take the slots from the other end, ramped across their copies.
 
 export interface ModeColor {
 	light: string;
@@ -24,6 +24,9 @@ export const SLOTS: readonly ModeColor[] = [
 ];
 
 export const MAX_SERIES_HUES = SLOTS.length;
+
+/** "No milestone yet" in an outcome bar. */
+export const NONE_COLOR: ModeColor = { light: '#c3c2b7', dark: '#4a4945' };
 
 // -- OKLab ⇄ sRGB ---------------------------------------------------------------------------------
 
@@ -103,9 +106,16 @@ function rampLightness(mode: 'light' | 'dark', n: number): number[] {
 
 export const objectiveColor = (index: number): ModeColor => SLOTS[index % SLOTS.length];
 
-/** One color per milestone of an objective: its slot color alone, or a ramp of the slot's hue. */
-export function milestoneColors(index: number, n: number): ModeColor[] {
-	const slot = objectiveColor(index);
+/**
+ * A tracked 4★'s hue: the slots in reverse order, so up to four objectives and four 4★s never share
+ * one across the tabs. Reversing keeps the same adjacent pairs, the ones the validator checks for
+ * lines.
+ */
+export const fourStarColor = (index: number): ModeColor =>
+	SLOTS[SLOTS.length - 1 - (index % SLOTS.length)];
+
+/** n colors in order: the slot color alone, or a lightness ramp of the slot's hue. */
+export function rampColors(slot: ModeColor, n: number): ModeColor[] {
 	if (n === 1) return [slot];
 	const ramp = (mode: 'light' | 'dark') => {
 		const [, C, h] = hexToOklch(slot[mode]);
@@ -115,3 +125,11 @@ export function milestoneColors(index: number, n: number): ModeColor[] {
 	const dark = ramp('dark');
 	return light.map((l, i) => ({ light: l, dark: dark[i] }));
 }
+
+/** One color per milestone of an objective. */
+export const milestoneColors = (index: number, n: number): ModeColor[] =>
+	rampColors(objectiveColor(index), n);
+
+/** One color per copy milestone of a tracked 4★. */
+export const fourStarColors = (index: number, n: number): ModeColor[] =>
+	rampColors(fourStarColor(index), n);

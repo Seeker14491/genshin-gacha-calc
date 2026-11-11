@@ -71,6 +71,44 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			expect(await axe(page)).toEqual([]);
 		});
 
+		test('planner: tracked 4★s, with 4★ starts, a Chronicled list and the pools', async ({
+			page
+		}) => {
+			await page.goto('/');
+			await page.getByRole('button', { name: '+ Weapon' }).click();
+			await page.getByRole('button', { name: '+ Chronicled' }).click();
+			await page.getByRole('button', { name: '+ 4★' }).click();
+			await page.getByRole('button', { name: '+ 4★' }).click();
+			const fourStars = page.getByRole('region', { name: 'Also count a 4★' });
+			await fourStars
+				.getByRole('group', { name: 'Type of 4★ character 2' })
+				.getByText('Weapon')
+				.click();
+			await fourStars
+				.getByRole('group', { name: '3. Character 3 · Chronicled Wish' })
+				.last()
+				.getByText('In this wish')
+				.click();
+			const known = page.getByRole('switch', { name: 'Enter my 4★ pity' });
+			await expect(known).toHaveCount(3);
+			for (let i = 0; i < 3; i++) await known.nth(i).check({ force: true });
+			for (const d of await page.locator('details').all())
+				await d.evaluate((e) => e.setAttribute('open', ''));
+			await expect(page.getByRole('spinbutton', { name: '4★ weapons', exact: true })).toBeVisible();
+			await settled(page);
+			expect(await axe(page)).toEqual([]);
+			// The 4★ tab: copy milestones in the panel, the curves (with their crosshair and tooltip
+			// at a pull count), pulls needed and the table.
+			await page.getByRole('tab', { name: '4★ copies' }).click();
+			await expect(results(page).locator('[data-four-star] [data-milestone]')).toHaveCount(12);
+			await settled(page);
+			const chart = page.getByRole('figure', { name: 'Chance of reaching each 4★ milestone' });
+			await chart.getByRole('slider', { name: 'Read the curves at a number of pulls' }).focus();
+			await page.keyboard.press('End');
+			await expect(chart.locator('svg path')).toHaveCount(12);
+			expect(await axe(page)).toEqual([]);
+		});
+
 		test('planner: input errors', async ({ page }) => {
 			await page.goto('/');
 			await page.getByRole('spinbutton', { name: 'Pity' }).first().fill('95');

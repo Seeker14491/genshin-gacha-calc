@@ -2,7 +2,7 @@
 // the docs cannot drift from the code. Sources and derivations: PLAN.md §1 and research/.
 
 /** Bump whenever a number below changes; results and share links record it. */
-export const MODEL_VERSION = '2026.11.10';
+export const MODEL_VERSION = '2026.11.10-2';
 
 /** The two Event banners. */
 export type Banner = 'character' | 'weapon';
@@ -87,15 +87,28 @@ export const COPIES_TO_C6 = 7;
 /** Featured 4★ characters on a Character Event banner. */
 export const FEATURED_4 = 3;
 
+/** Featured 4★ weapons on a Weapon Event banner. */
+export const FEATURED_4W = 5;
+
 /**
- * The Event Wishes' character pools, which only Starglitter mode reads. They grow as characters
- * are released, so they are inputs (an advanced setting) with the current figures as defaults:
+ * Standard 4★ weapons among a Weapon Event banner's five featured ones: 2 to 5 on 6.1–7.1's banners,
+ * 4 the median, so the banner drops 14 of the 18 off-banner (13–16 measured; `research/fourstar_items.py`).
+ */
+export const WEAPON_BANNER_STANDARD_4W = 4;
+
+/**
+ * The Event Wishes' pools. They grow as items are released, so they are inputs (an advanced
+ * setting) with the current figures as defaults:
  * - `standard5`: the standard 5★ characters a lost 50/50 gives. 8 since 5.5: Diluc, Jean, Keqing,
  *   Mona, Qiqi, Tighnari, Dehya and Mizuki.
  * - `characters4`: the 4★ characters on the Character Event Wish, its three featured included,
  *   the rest the off-banner pool. A new 4★ is featured on its debut banner and joins the off-banner
  *   pool from the next version. 49 as of 7.2, on Valeriy's debut banner and from 7.3; 48 on a 7.2
  *   banner without Valeriy. Starters Amber, Kaeya and Lisa are on no Event Wish.
+ * - `weapons4`: the standard 4★ weapons, all off-banner on the Character Event Wish (Paimon.moe:
+ *   18 on every 6.1–7.1 banner, equally likely). The Weapon Event Wish drops those it doesn't
+ *   feature (`WEAPON_BANNER_STANDARD_4W`). Weapon-banner exclusives drop only when featured. Only
+ *   the 4★ copies a plan tracks read it (PLAN.md §1.8).
  * The weapon banner's 4★ characters are all of them, the character banner's three featured
  * included: Paimon.moe sees 48 on each 7.1 weapon banner, the trio as often as the rest. During a
  * new 4★'s debut phase the weapon banner holds one fewer, which the model ignores.
@@ -103,33 +116,52 @@ export const FEATURED_4 = 3;
 export const EVENT_POOL = {
 	/** The version the defaults are from. */
 	asOf: '7.2',
-	default: { standard5: 8, characters4: 49 },
-	/** Allowed inputs: the pools only grow; below 40 4★ characters the refund model is unchecked. */
-	range: { standard5: [1, 20], characters4: [40, 99] }
+	default: { standard5: 8, characters4: 49, weapons4: 18 },
+	/**
+	 * Allowed inputs: the pools only grow; below 40 4★ characters the refund model is unchecked, and
+	 * the weapon banner needs a standard weapon beyond those it features.
+	 */
+	range: {
+		standard5: [1, 20],
+		characters4: [40, 99],
+		weapons4: [WEAPON_BANNER_STANDARD_4W + 1, 60]
+	}
 } as const;
 
+export type EventPoolInput = { standard5: number; characters4: number; weapons4: number };
+
 /**
- * The Event pools as the model reads them: the standard 5★s, and the 4★ characters a non-featured
- * 4★ character comes from, on the character banner (its off-banner ones) and on the weapon banner
- * (all of them).
+ * The Event pools as the model reads them: the standard 5★s, the 4★ characters a non-featured 4★
+ * character comes from on the character banner (its off-banner ones) and on the weapon banner (all
+ * of them), and likewise the 4★ weapons (the standard ones, less those the weapon banner features).
  */
 export interface EventPools {
 	standard5: number;
 	offBanner4: number;
 	weapon4: number;
+	offBannerW4: number;
+	weaponW4: number;
 }
 
-export const eventPools = (
-	p: { standard5: number; characters4: number } = EVENT_POOL.default
-): EventPools => ({
-	standard5: p.standard5,
-	offBanner4: p.characters4 - FEATURED_4,
-	weapon4: p.characters4
-});
+/** The pools the model reads, from inputs (the defaults for any left out). */
+export function eventPools(input: Partial<EventPoolInput> = {}): EventPools {
+	const p = { ...EVENT_POOL.default, ...input };
+	return {
+		standard5: p.standard5,
+		offBanner4: p.characters4 - FEATURED_4,
+		weapon4: p.characters4,
+		offBannerW4: p.weapons4,
+		weaponW4: p.weapons4 - WEAPON_BANNER_STANDARD_4W
+	};
+}
 
 /** The 4★ characters a non-featured 4★ character on an Event banner comes from. */
 export const eventPool4 = (pools: EventPools, banner: Banner) =>
 	banner === 'weapon' ? pools.weapon4 : pools.offBanner4;
+
+/** The 4★ weapons a non-featured 4★ weapon on an Event banner comes from. */
+export const eventPoolW4 = (pools: EventPools, banner: Banner) =>
+	banner === 'weapon' ? pools.weaponW4 : pools.offBannerW4;
 
 /**
  * 4★ rates (community model, matches Paimon.moe): `base` per pull, `soft` on the soft-pity pull
@@ -172,16 +204,18 @@ export const FOUR_STAR: Readonly<
 };
 
 /**
- * A Chronicled or Lightrace Wish's character pools, from its notice: the 5★ characters (the
- * Designated Item among them on a character path) and the 4★ characters. Starglitter mode needs
- * them: a miss on a character path is one of the other 5★ characters, and 4★ characters pay by
- * ownership in the wish's list. The default is Dewlit Tranquility (Luna VI), the latest Chronicled
- * Wish; the 7.2 one also has 5 characters. Others: Ode to the Dawn Breeze 6 and 12–13, Remembrance
- * of Jade and Stone 7 and 10, Thunder Rends the Plains on High 8 and 7, Roving Chalice of Dewgrass
- * 6 and 7, and the Lightrace Wish Heavenlit Prophecy 5 and 50.
+ * A Chronicled or Lightrace Wish's pools, from its notice: the 5★ characters (the Designated Item
+ * among them on a character path), the 4★ characters and the 4★ weapons. Starglitter mode needs the
+ * characters: a miss on a character path is one of the other 5★ characters, and 4★ characters pay
+ * by ownership in the wish's list. A tracked 4★ weapon needs the weapons (PLAN.md §1.8). The default
+ * is Dewlit Tranquility (Luna VI), the latest Chronicled Wish; the 7.2 one also has 5 characters.
+ * Others: Ode to the Dawn Breeze 6 and 12–13, Remembrance of Jade and Stone 7 and 10, Thunder Rends
+ * the Plains on High 8 and 7, Roving Chalice of Dewgrass 6 and 7, and the Lightrace Wish Heavenlit
+ * Prophecy 5 and 50. Their 4★ weapons are the 18 standard ones and the region's: 20–22 on the
+ * wishes Paimon.moe has published, 22 on Dewlit Tranquility (`research/chronicled_fourstar.py`).
  */
 export const CHRONICLED_POOL = {
-	default: { characters5: 5, characters4: 4 },
+	default: { characters5: 5, characters4: 4, weapons4: 22 },
 	/** Allowed inputs: a miss needs a second 5★ character. */
-	range: { characters5: [2, 20], characters4: [1, 99] }
+	range: { characters5: [2, 20], characters4: [1, 99], weapons4: [1, 99] }
 } as const;

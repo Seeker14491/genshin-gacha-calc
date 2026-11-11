@@ -1,10 +1,16 @@
 <script lang="ts">
 	// Results table (PLAN.md §4.3, item 4): the accessible twin of the charts, in milestone order,
-	// with copy-as-text (tab-separated, so it pastes into a spreadsheet).
-	import { formatProb, type Precision } from '#lib/engine/index.js';
+	// with copy-as-text (tab-separated, so it pastes into a spreadsheet). The `copies` variant lists
+	// tracked 4★s' copy milestones (§2.11), with their chance by the plan's end in place of a
+	// guarantee and no mean, then their expected copies in a table of their own, copied with it. In
+	// Starglitter mode the budget is in fates, so it gives the plan-end values only. While newer
+	// results are on their way (`pending`) it dims, and copying waits for them.
+	import { formatProb, probAt, type Precision } from '#lib/engine/index.js';
 	import {
+		formatCopies,
 		tableRows,
 		unitWords,
+		type FourStarRow,
 		type Series,
 		type TableRow,
 		type Unit
@@ -12,24 +18,36 @@
 	import ScrollTable from '../ScrollTable.svelte';
 
 	let {
+		variant = 'objectives',
 		series,
 		unit,
 		at,
 		confidence,
 		precision,
+		fourStars = [],
+		empty = '',
+		pending = false,
 		highlight = $bindable(null)
 	}: {
+		variant?: 'objectives' | 'copies';
 		series: Series[];
 		unit: Unit;
 		/** The pull count the results read at. */
 		at: number | null;
 		confidence: number;
 		precision: Precision;
+		fourStars?: FourStarRow[];
+		/** Said in place of the milestone table when it has no rows. */
+		empty?: string;
+		/** Its rows are the previous results', newer ones being on their way. */
+		pending?: boolean;
 		highlight?: string | null;
 	} = $props();
 
-	type Key = 'milestone' | 'budget' | 'possible' | 'median' | 'mean' | 'conf' | 'guaranteed';
+	type Key =
+		'milestone' | 'budget' | 'end' | 'possible' | 'median' | 'mean' | 'conf' | 'guaranteed';
 	let copied = $state<'yes' | 'no' | null>(null);
+	const uid = $props.id();
 
 	const colorOf = $derived(new Map(series.map((s) => [s.m.id, s.color])));
 	const confLabel = $derived(`${Math.round(confidence * 100)}%`);
@@ -40,32 +58,61 @@
 			confidence
 		)
 	);
-	const columns: { key: Key; label: () => string; numeric: boolean }[] = [
-		{ key: 'milestone', label: () => 'Milestone', numeric: false },
-		{ key: 'budget', label: () => `At ${at ?? '—'} ${unitWords(unit).many}`, numeric: true },
-		{ key: 'possible', label: () => 'Possible from', numeric: true },
-		{ key: 'median', label: () => 'Median', numeric: true },
-		{ key: 'mean', label: () => 'Mean', numeric: true },
-		{ key: 'conf', label: () => `${confLabel} by`, numeric: true },
-		{ key: 'guaranteed', label: () => 'Guaranteed from', numeric: true }
-	];
-	const fmt = (n: number) => n.toLocaleString('en-US');
+	const ALL: Record<Key, { label: () => string; numeric: boolean }> = {
+		milestone: { label: () => 'Milestone', numeric: false },
+		budget: { label: () => `At ${at ?? '—'} ${unitWords(unit).many}`, numeric: true },
+		end: { label: () => 'By plan end', numeric: true },
+		possible: { label: () => 'Possible from', numeric: true },
+		median: { label: () => 'Median', numeric: true },
+		mean: { label: () => 'Mean', numeric: true },
+		conf: { label: () => `${confLabel} by`, numeric: true },
+		guaranteed: { label: () => 'Guaranteed from', numeric: true }
+	};
+	const keys = $derived<Key[]>(
+		variant === 'objectives'
+			? ['milestone', 'budget', 'possible', 'median', 'mean', 'conf', 'guaranteed']
+			: unit === 'pulls'
+				? ['milestone', 'budget', 'end', 'possible', 'median', 'conf']
+				: ['milestone', 'end']
+	);
+	const columns = $derived(keys.map((key) => ({ key, ...ALL[key] })));
+	const fmt = (n: number | null) => (n === null ? '—' : n.toLocaleString('en-US'));
 	const cell = (r: TableRow, k: Key): string =>
 		({
 			milestone: () => r.m.label,
 			budget: () => (r.atBudget ? formatProb(r.atBudget, precision).text : '—'),
+			end: () => formatProb(probAt(r.m, r.m.guaranteedFrom), precision).text,
 			possible: () => fmt(r.needed.possibleFrom),
 			median: () => fmt(r.needed.median),
-			mean: () => r.needed.mean.toFixed(1),
+			mean: () => r.needed.mean?.toFixed(1) ?? '—',
 			conf: () => fmt(r.atConfidence),
 			guaranteed: () => fmt(r.needed.guaranteedFrom)
 		})[k]();
 
+	/** Copies within the count read at show in pulls mode only (Starglitter mode's is in fates). */
+	const fourStarColumns = $derived([
+		'4★',
+		...(unit === 'pulls' ? [`At ${at ?? '—'} pulls`] : []),
+		'By plan end'
+	]);
+	const fourStarCells = (r: FourStarRow) => [
+		r.name,
+		...(unit === 'pulls' ? [r.within === null ? '—' : formatCopies(r.within)] : []),
+		r.total === null ? '—' : formatCopies(r.total)
+	];
+
 	async function copy() {
-		const text = [
+		const lines = [
 			columns.map((c) => c.label()).join('\t'),
 			...rows.map((r) => columns.map((c) => cell(r, c.key)).join('\t'))
-		].join('\n');
+		];
+		if (fourStars.length)
+			lines.push(
+				'',
+				`${fourStarColumns.join('\t')}`,
+				...fourStars.map((r) => fourStarCells(r).join('\t'))
+			);
+		const text = lines.join('\n');
 		try {
 			await navigator.clipboard.writeText(text);
 			copied = 'yes';
@@ -76,60 +123,108 @@
 	}
 </script>
 
-<section class="space-y-2" aria-labelledby="table-title">
+<section
+	class="space-y-2 transition-opacity"
+	class:opacity-70={pending}
+	aria-busy={pending}
+	aria-labelledby="table-title-{uid}"
+>
 	<div class="flex flex-wrap items-center justify-between gap-2">
-		<h2 id="table-title" class="text-base font-semibold">All milestones</h2>
+		<h2 id="table-title-{uid}" class="text-base font-semibold">
+			{variant === 'copies' ? 'All 4★ milestones' : 'All milestones'}
+		</h2>
 		<div class="flex items-center gap-2">
+			{#if pending}<span class="text-xs text-muted">Updating…</span>{/if}
 			<span class="text-xs text-muted" aria-live="polite"
 				>{copied === 'yes' ? 'Copied' : copied === 'no' ? 'Copy failed' : ''}</span
 			>
-			<button type="button" class="btn px-2 py-1 text-xs" onclick={copy}>Copy as text</button>
+			<button type="button" class="btn px-2 py-1 text-xs" disabled={pending} onclick={copy}
+				>Copy as text</button
+			>
 		</div>
 	</div>
-	<ScrollTable label="Milestone table" class="overflow-x-auto rounded-lg border border-line">
-		<table class="w-full min-w-[34rem] text-sm">
-			<thead class="bg-sunken text-xs text-muted">
-				<tr>
-					{#each columns as c (c.key)}
-						<th
-							scope="col"
-							class="px-2 py-1.5 font-medium {c.numeric ? 'text-right' : 'text-left'}"
-						>
-							{c.label()}
-						</th>
-					{/each}
-				</tr>
-			</thead>
-			<tbody>
-				{#each rows as r (r.m.id)}
-					{@const color = colorOf.get(r.m.id)!}
-					<tr
-						class="border-t border-line"
-						class:bg-sunken={highlight === r.m.id}
-						onpointerenter={() => (highlight = r.m.id)}
-						onpointerleave={() => (highlight = null)}
-					>
+	{#if !rows.length}
+		<p class="text-sm text-muted">{empty}</p>
+	{:else}
+		<ScrollTable
+			label={variant === 'copies' ? '4★ milestone table' : 'Milestone table'}
+			class="overflow-x-auto rounded-lg border border-line"
+		>
+			<table class="w-full text-sm {keys.length > 2 ? 'min-w-[34rem]' : ''}">
+				<thead class="bg-sunken text-xs text-muted">
+					<tr>
 						{#each columns as c (c.key)}
-							{#if c.key === 'milestone'}
-								<th
-									scope="row"
-									class="series px-2 py-1.5 text-left font-medium"
-									style:--sl={color.light}
-									style:--sd={color.dark}
-								>
-									<span class="mr-1.5 inline-block size-2 rounded-full bg-(--s)" aria-hidden="true"
-									></span>{r.m.label}
-								</th>
-							{:else}
-								<td
-									class="px-2 py-1.5 text-right tabular-nums"
-									class:font-semibold={c.key === 'budget'}>{cell(r, c.key)}</td
-								>
-							{/if}
+							<th
+								scope="col"
+								class="px-2 py-1.5 font-medium {c.numeric ? 'text-right' : 'text-left'}"
+							>
+								{c.label()}
+							</th>
 						{/each}
 					</tr>
-				{/each}
-			</tbody>
-		</table>
-	</ScrollTable>
+				</thead>
+				<tbody>
+					{#each rows as r (r.m.id)}
+						{@const color = colorOf.get(r.m.id)!}
+						<tr
+							class="border-t border-line"
+							class:bg-sunken={highlight === r.m.id}
+							onpointerenter={() => (highlight = r.m.id)}
+							onpointerleave={() => (highlight = null)}
+						>
+							{#each columns as c (c.key)}
+								{#if c.key === 'milestone'}
+									<th
+										scope="row"
+										class="series px-2 py-1.5 text-left font-medium"
+										style:--sl={color.light}
+										style:--sd={color.dark}
+									>
+										<span
+											class="mr-1.5 inline-block size-2 rounded-full bg-(--s)"
+											aria-hidden="true"
+										></span>{r.m.label}
+									</th>
+								{:else}
+									<td
+										class="px-2 py-1.5 text-right tabular-nums"
+										class:font-semibold={c.key === 'budget'}>{cell(r, c.key)}</td
+									>
+								{/if}
+							{/each}
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</ScrollTable>
+	{/if}
+	{#if fourStars.length}
+		<h3 id="four-star-table-{uid}" class="pt-2 text-sm font-semibold">Expected copies</h3>
+		<div class="overflow-hidden rounded-lg border border-line">
+			<table class="w-full text-sm" aria-labelledby="four-star-table-{uid}">
+				<thead class="bg-sunken text-xs text-muted">
+					<tr>
+						{#each fourStarColumns as c, i (c)}
+							<th scope="col" class="px-2 py-1.5 font-medium {i ? 'text-right' : 'text-left'}"
+								>{c}</th
+							>
+						{/each}
+					</tr>
+				</thead>
+				<tbody>
+					{#each fourStars as r (r.id)}
+						<tr class="border-t border-line">
+							{#each fourStarCells(r) as c, i (i)}
+								{#if i === 0}
+									<th scope="row" class="px-2 py-1.5 text-left font-medium">{c}</th>
+								{:else}
+									<td class="px-2 py-1.5 text-right tabular-nums">{c}</td>
+								{/if}
+							{/each}
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+	{/if}
 </section>

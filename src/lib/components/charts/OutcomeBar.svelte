@@ -1,39 +1,26 @@
 <script lang="ts">
-	// "Where you'll end up" (PLAN.md §4.3, item 2): the distribution of the furthest milestone reached
-	// within the budget, as one stacked bar with a value list below it (so nothing is hover-only),
-	// read down its columns.
-	import { formatProb, type PlanResult, type Precision } from '#lib/engine/index.js';
-	import { outcomesAt, type Series } from '#lib/state/results.js';
+	// "Where you'll end up" (PLAN.md §4.3, item 2): a distribution over outcomes, as one stacked bar
+	// with a value list below it (so nothing is hover-only), read down its columns. For the
+	// objectives, the furthest milestone reached; for a tracked 4★, its copies.
+	import { formatProb, type Precision, type Prob } from '#lib/engine/index.js';
 	import type { ModeColor } from './palette';
 
 	let {
-		result,
-		series,
-		at,
+		steps: raw,
+		title,
 		precision,
 		highlight = $bindable(null)
 	}: {
-		result: PlanResult;
-		series: Series[];
-		at: number;
+		/** The outcomes in order; `id` matches a milestone's for the highlight. */
+		steps: { id: string; label: string; color: ModeColor; prob: Prob }[];
+		title: string;
 		precision: Precision;
 		/** The milestone pointed at anywhere in the results. */
 		highlight?: string | null;
 	} = $props();
 
-	const NONE: ModeColor = { light: '#c3c2b7', dark: '#4a4945' };
-	/** The "no milestone yet" step's highlight key (milestone ids are `objective#n`). */
-	const NONE_ID = 'none';
-	const colorOf = $derived(new Map(series.map((s) => [s.m.id, s.color])));
-	const steps = $derived(
-		outcomesAt(result, at).map((o) => ({
-			...o,
-			id: o.m ? o.m.id : NONE_ID,
-			label: o.m ? o.m.label : 'No milestone yet',
-			color: o.m ? colorOf.get(o.m.id)! : NONE,
-			text: formatProb(o.prob, precision).text
-		}))
-	);
+	const uid = $props.id();
+	const steps = $derived(raw.map((s) => ({ ...s, text: formatProb(s.prob, precision).text })));
 	let width = $state(400);
 	/** Milestones off the chain (a two-weapon objective's copies) fade nothing. */
 	const faded = (id: string) =>
@@ -43,10 +30,8 @@
 	const shown = $derived(steps.map((s, i) => ({ ...s, i })).filter((s) => s.prob.p >= 0.0005));
 </script>
 
-<figure class="@container space-y-2" aria-labelledby="outcome-title">
-	<figcaption id="outcome-title" class="text-sm font-semibold">
-		Where you’ll end up: the furthest milestone reached
-	</figcaption>
+<figure class="@container space-y-2" aria-labelledby="outcome-{uid}">
+	<figcaption id="outcome-{uid}" class="text-sm font-semibold">{title}</figcaption>
 	<div class="flex h-6 gap-0.5 overflow-hidden rounded" bind:clientWidth={width} aria-hidden="true">
 		{#each shown as s (s.i)}
 			{@const w = s.prob.p * width}

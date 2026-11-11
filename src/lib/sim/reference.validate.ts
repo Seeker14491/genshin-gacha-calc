@@ -197,14 +197,14 @@ describe(`Starglitter on: error under ${BUDGET_PP} pp beyond noise`, () => {
 		{
 			name: 'C6 + R5, 40 4★ characters, t = 0',
 			input: sgPlan([char('c', -1, 6), weapon('w', 5)], 0, {
-				starglitter: { maxedShare: 0, pool: { characters4: 40 } }
+				pools: { characters4: 40 }
 			}),
 			runs: 1e6
 		},
 		{
 			name: 'C2 + R1, 20 standard 5★s and 99 4★ characters, t = 0.5',
 			input: sgPlan([char('c', -1, 2), weapon('w', 1)], 0.5, {
-				starglitter: { maxedShare: 0.5, pool: { standard5: 20, characters4: 99 } }
+				pools: { standard5: 20, characters4: 99 }
 			}),
 			runs: 1e6
 		},

@@ -120,7 +120,8 @@ function engineInput(c: Case): PlanInput {
 			chronicled: { pity: c.chronicledPity ?? 0 }
 		},
 		objectives,
-		starglitter: { maxedShare: c.t, ...(c.pool && { pool: c.pool }) }
+		starglitter: { maxedShare: c.t },
+		...(c.pool && { pools: c.pool })
 	};
 }
 

@@ -1,12 +1,13 @@
 <script lang="ts">
 	// One Designated Item on a Chronicled or Lightrace Wish (PLAN.md §1.7, §4.2): a character or a
-	// weapon, its levels, on the first such card the live wish's Fate Points, and in Starglitter mode
-	// how many characters the wish holds.
+	// weapon, its levels, on the first such card the live wish's Fate Points, and what the wish holds,
+	// as far as Starglitter mode or a tracked 4★ in its list reads it.
 	import { CHRONICLED_POOL, fourStarRefundShare, type ChronicledPath } from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
 	import {
 		chronicledLevels,
 		chronicledName,
+		inWishList,
 		MAX_NAME_LENGTH,
 		type UiChronicled
 	} from '#lib/state/schema.js';
@@ -33,6 +34,12 @@
 	]);
 	const sg = $derived(store.plan.budget.starglitter);
 	const RANGE = CHRONICLED_POOL.range;
+	/** The fields shown: what Starglitter mode and the tracked 4★s in its list read. */
+	const shows = $derived({
+		characters5: sg.on && o.path === 'character',
+		characters4: sg.on || inWishList(store.plan, index, 'character'),
+		weapons4: inWishList(store.plan, index, 'weapon')
+	});
 	const poolNote = $derived(
 		`From the wish's details. Starglitter from ${o.path === 'character' ? 'a 5★ that misses your item or ' : ''}a 4★ character depends on how many there are to collect.`
 	);
@@ -144,12 +151,12 @@
 		</p>
 	{/if}
 
-	{#if sg.on}
+	{#if shows.characters4 || shows.weapons4}
 		<fieldset class="space-y-2 rounded-lg border border-line p-3">
-			<legend class="px-1 text-sm font-medium">Characters on this wish</legend>
-			<p class="text-xs text-muted">{poolNote}</p>
+			<legend class="px-1 text-sm font-medium">On this wish</legend>
+			{#if sg.on}<p class="text-xs text-muted">{poolNote}</p>{/if}
 			<div class="flex flex-wrap gap-4">
-				{#if o.path === 'character'}
+				{#if shows.characters5}
 					<NumberField
 						label="5★ characters"
 						bind:value={o.pool.characters5}
@@ -159,17 +166,29 @@
 						issues={store.issuesAt(`${path}.pool.characters5`)}
 					/>
 				{/if}
-				<NumberField
-					label="4★ characters"
-					bind:value={o.pool.characters4}
-					min={RANGE.characters4[0]}
-					max={RANGE.characters4[1]}
-					issues={store.issuesAt(`${path}.pool.characters4`)}
-				/>
+				{#if shows.characters4}
+					<NumberField
+						label="4★ characters"
+						bind:value={o.pool.characters4}
+						min={RANGE.characters4[0]}
+						max={RANGE.characters4[1]}
+						issues={store.issuesAt(`${path}.pool.characters4`)}
+					/>
+				{/if}
+				{#if shows.weapons4}
+					<NumberField
+						label="4★ weapons"
+						bind:value={o.pool.weapons4}
+						min={RANGE.weapons4[0]}
+						max={RANGE.weapons4[1]}
+						issues={store.issuesAt(`${path}.pool.weapons4`)}
+					/>
+				{/if}
 			</div>
 			<p class="text-xs text-muted">
-				Dewlit Tranquility has 5 and 4, Ode to the Dawn Breeze 6 and 13, the Lightrace Wish
-				Heavenlit Prophecy 5 and 50.
+				{#if shows.characters4}Dewlit Tranquility has 5 and 4 characters, Ode to the Dawn Breeze 6
+					and 13, the Lightrace Wish Heavenlit Prophecy 5 and 50.{/if}
+				{#if shows.weapons4}Past wishes had 20 to 22 4★ weapons; count them in the wish's Details.{/if}
 			</p>
 			{#if payback !== null}
 				<p class="text-xs text-muted" aria-live="polite">

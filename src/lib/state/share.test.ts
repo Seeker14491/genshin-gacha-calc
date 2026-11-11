@@ -17,10 +17,10 @@ function plan(): UiPlan {
 		current: 0,
 		target: 2,
 		banner: { fatePoints: 1 },
-		pool: { characters5: 6, characters4: 13 }
+		pool: { characters5: 6, characters4: 13, weapons4: 22 }
 	});
-	p.start.character = { pity: 33, guaranteed: true, counter: 2 };
-	p.start.chronicled = { pity: 12 };
+	p.start.character = { ...p.start.character, pity: 33, guaranteed: true, counter: 2 };
+	p.start.chronicled.pity = 12;
 	return p;
 }
 
@@ -64,36 +64,60 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(decodeShare(encodeShare(p), defaultPlan())!.budget.starglitter.on).toBe(false);
 		p.budget.starglitter.on = true;
 		const got = decodeShare(encodeShare(p), defaultPlan())!;
-		expect(got.budget.starglitter).toEqual({ on: true, maxedShare: 0.8, pool: null });
+		expect(got.budget.starglitter).toEqual({ on: true, maxedShare: 0.8 });
 		expect(samePlan(got, p)).toBe(true);
 	});
 
-	it('include the Event pools only when set', () => {
+	it('include the Event pools only when set and read', () => {
 		const p = plan();
 		const json = (q: UiPlan) => atob(encodeShare(q).replace(/-/g, '+').replace(/_/g, '/'));
+		p.pools = { standard5: 9, characters4: null, weapons4: 20 };
+		expect(json(p)).not.toContain('pools');
 		p.budget.starglitter.on = true;
 		expect(json(p)).toContain('"starglitter":{"on":true,"maxedShare":0.5}');
-		p.budget.starglitter.pool = { standard5: 9, characters4: null };
-		expect(json(p)).toContain('"pool":{"standard5":9,"characters4":null}');
-		const got = decodeShare(encodeShare(p), defaultPlan())!;
-		expect(got.budget.starglitter.pool).toEqual({ standard5: 9, characters4: null });
+		expect(json(p)).toContain('"pools":{"standard5":9,"characters4":null,"weapons4":20}');
+		let got = decodeShare(encodeShare(p), defaultPlan())!;
+		expect(got.pools).toEqual(p.pools);
 		expect(samePlan(got, p)).toBe(true);
+		p.budget.starglitter.on = false;
+		p.fourStars = [{ id: 'x', name: 'Bennett', type: 'character', roles: {} }];
+		got = decodeShare(encodeShare(p), defaultPlan())!;
+		expect(got.pools).toEqual(p.pools);
+		p.pools = null;
+		expect(json(p)).not.toContain('pools');
 	});
 
 	it("keep the reader's Starglitter slider and pools when the link has the mode off", () => {
 		const reader = defaultPlan();
-		reader.budget.starglitter = {
-			on: true,
-			maxedShare: 0.3,
-			pool: { standard5: 9, characters4: 55 }
-		};
+		reader.budget.starglitter = { on: true, maxedShare: 0.3 };
+		reader.pools = { standard5: 9, characters4: 55, weapons4: 18 };
 		const got = decodeShare(encodeShare(plan()), reader)!;
 		expect(got.budget.starglitter).toEqual({ ...reader.budget.starglitter, on: false });
+		expect(got.pools).toEqual(reader.pools);
 		// Nothing of the reader's is lost, so a saved plan that differs only there needs no backup.
 		const link = plan();
 		const saved = structuredClone(link);
 		saved.budget.starglitter = { ...reader.budget.starglitter, on: false };
+		saved.pools = reader.pools;
 		expect(samePlan(saved, decodeShare(encodeShare(link), saved)!)).toBe(true);
+	});
+
+	it('carry tracked 4★s with their 4★ starts, and keep the reader’s starts without them', () => {
+		const p = plan();
+		p.start.weapon.fourStar = { known: true, pity: 5, guaranteed: true };
+		const reader = defaultPlan();
+		reader.start.character.fourStar = { known: true, pity: 2, guaranteed: false };
+		let got = decodeShare(encodeShare(p), reader)!;
+		expect(got.fourStars).toEqual([]);
+		expect(got.start.weapon.fourStar).toEqual(reader.start.weapon.fourStar);
+		expect(got.start.character.fourStar).toEqual(reader.start.character.fourStar);
+		p.fourStars = [
+			{ id: 'x', name: 'Favonius Sword', type: 'weapon', roles: { [p.objectives[1].id]: 'none' } }
+		];
+		got = decodeShare(encodeShare(p), reader)!;
+		expect(got.fourStars).toEqual(p.fourStars);
+		expect(got.start).toEqual(p.start);
+		expect(samePlan(got, p)).toBe(true);
 	});
 
 	it('include the counter-2 setting only when non-default', () => {

@@ -1,11 +1,13 @@
 # Genshin Gacha Calc — Implementation Plan
 
-_Status: phases 0–8 implemented (phase 8: the Chronicled Wish in Starglitter mode) · 2026-11-09 · Stack: SvelteKit + Svelte 5 (runes) + Tailwind CSS v4 + TypeScript, static build_
+_Status: phases 0–9 implemented (phase 9: 4★ copies and copy counts, §1.8) · 2026-11-10 · Stack: SvelteKit + Svelte 5 (runes) + Tailwind CSS v4 + TypeScript, static build_
 
 A web app that, from a player's banner state and an **ordered list of wish objectives**, shows the
 probability of reaching **every milestone** (each character copy / weapon copy) as a function of the
 number of pulls, for the Character Event and Weapon Event banners and the Chronicled Wish (§1.7).
-v1 covers 5★ items only. The architecture leaves room for 4★ objectives later.
+Objectives are 5★ items. Phase 9 (§1.8) adds the expected copies of chosen 4★s that the plan's
+pulls give along the way, and the chance of each constellation or refinement. 4★ objectives come
+later.
 
 ---
 
@@ -18,6 +20,7 @@ v1 covers 5★ items only. The architecture leaves room for 4★ objectives late
 | Fate Point strategy | Two-weapon objectives follow the fixed **min-E** policy (fewest expected 5★s), deciding before the first pull and after every 5★. It gives up a Fate Point when the other weapon needs enough more copies. On the tested grid it is within **4.52 pp** of the true per-pull optimum, and within 1.81 pp outside A×1 + B×1 with a Fate Point and no guarantee (§2.4). A budget-dependent switch timing was built, then removed: hard to understand, complex, and it only matters with 3 or more featured weapons from one banner, where players top up rather than hold a fixed budget. |
 | Exact 0% / 100% | A separate **exact support analysis** in integer arithmetic gives, per milestone, the smallest budget at which it becomes possible and the budget from which it is guaranteed. "0%" and "100%" appear only from that analysis. In Starglitter mode, "100%" uses a conservative worst case: never early, possibly slightly late. Every other value is shown from whichever of *p* (success) or *q* (failure) is smaller. Both are computed with sums of non-negative terms only, so tiny values keep their precision. |
 | Starglitter | Optional; the budget is then in fates. 5★ Starglitter is modeled **exactly** per outcome. The current constellation of each target is known; for everyone else the slider sets the share of each group already at C6 at plan start ("owns nothing" ↔ "everything at C6"). 4★ Starglitter is a **random refund** with its distribution given the pull count, from the 4★ pity chain and Paimon.moe's measured 4★ mix. A Chronicled card asks for its wish's 5★ and 4★ character counts, which each card takes afresh. It is **pigeonhole-aware**: copies pulled during the plan become duplicates, so at low t the refund grows over a long run. Refunds fund pulls only after they arrive. The mode is approximate, **validated against a pull-by-pull simulation to 0.2 pp** for objectives that share no characters (§1.7). "Guaranteed" uses the **worst-case Starglitter** the mechanics allow (fewest 4★s, cheapest types under pigeonhole limits), which is usually not zero. |
+| 4★ copies (phase 9) | The expected copies of a chosen 4★ character or weapon that the 5★ plan's pulls give, within N pulls and by the plan's end, by objective. Its role on each objective (featured, off-banner, none) is an input. **Exact** in pull mode: one pull-by-pull DP per banner over (5★s so far, 5★ pity, 4★ pity, 4★ guarantee), placed in the plan by the other banners' pull counts (§2.10). Checked against Paimon.moe: one featured item drops at 2.89% (character banner) and 2.37% (weapon banner) per pull, as modeled. Also the **copy counts**, exact as well: the chance of each constellation or refinement (C0–C6, R1–R5) within N pulls, on a "4★ copies" results tab with its own panel, curves, pulls needed and table (§2.11). Not a 4★ objective: the pulls stay the 5★ plan's. |
 | Charts | Hand-built SVG Svelte components on `d3-scale` and `d3-shape`, with **linear axes only**. Near-0% and near-100% values are told apart in numeric labels and tooltips, never by distorting the chart. |
 | Hosting | `@sveltejs/adapter-static`, fully client-side, no backend. |
 
@@ -257,6 +260,9 @@ With Starglitter on, some extra state also carries over:
 
 §2.5 and §2.7 cover how each is carried.
 
+With a 4★ tracked (§1.8, phase 9), each banner's 4★ pity and 4★ guarantee carry across its
+objectives. The 4★ DP follows them banner by banner, so they never enter κ (§2.10).
+
 The player's starting state applies to the **first** objective on each banner:
 - Character: pity, guarantee, Radiance counter (or Unknown).
 - Weapon: pity, guarantee.
@@ -264,6 +270,8 @@ The player's starting state applies to the **first** objective on each banner:
   banner: Fate Points 0/1, charted to A/B"), because they belong to that specific banner.
 - Chronicled: pity. Fate Points toward the item are set on the **first Chronicled card** ("This is
   the current wish"); every later one starts at 0, whether on the same wish or a new one.
+- Phase 9, with a 4★ tracked: each banner's 4★ pity and 4★ guarantee (none on the Chronicled
+  Wish), optional, Unknown by default (§1.8).
 
 ### 1.5 Starglitter (Masterless Starglitter, Fandom table)
 
@@ -505,6 +513,108 @@ the Dawn Breeze 6 and 13 (12 on its first run), Heavenlit Prophecy (Lightrace) 5
   in each pool, unowned, in place of a non-target member: Navia then Clorinde on Dewlit Tranquility
   at t = 1 may miss to Clorinde for 0, so Navia is Guaranteed from 174 fates, not 169. Both stay
   sound; the best case is exact when only one of losses and misses happens and no target can be one.
+
+### 1.8 4★ copies along the way (phase 9, 2026-11-10)
+
+The player names a 4★ character or weapon. The app then shows how many copies of it the plan's own
+pulls are expected to give, both within N pulls (read at the budget and the gold line) and by the
+plan's end, with a breakdown by objective. It is a by-product of the 5★ plan, not a 4★ objective:
+there are no odds of reaching a constellation and no pulling for the 4★ itself (§7, Later).
+
+**Roles.** On each objective's banner the item has one role, set on its card:
+
+| Banner | Featured | Off-banner | One item per pull (model, 7.2 pools) |
+|---|---|---|---|
+| Character Event | one of the 3 featured characters | another 4★ character (46 off-banner), or a standard 4★ weapon (18) | featured 2.889% · character 0.0143% · weapon 0.204% |
+| Weapon Event | one of the 5 featured weapons | any 4★ character (49), or a standard 4★ weapon not featured (13–16) | featured 2.365% · character 0.0552% · weapon ≈ 0.018% |
+| Chronicled / Lightrace | — (no featured 4★s) | in the wish's 4★ list: half the 4★s are its characters, half 4★ weapons | 13.0% × ½ / list size |
+
+- The 4★ chain is §1.5's, with 5★ priority: P(5★) = r₅(p₅ + 1), else P(4★) = r₄(p₄ + 1), then the
+  4★ 50/50 (75/25 on the weapon banner) with its guarantee. The rates above are long-run rates per
+  pull with 5★ collisions included (`research/fourstar_copies.mjs`).
+- **Featured:** uniform over the 3 featured characters or the 5 featured weapons.
+- **Off-banner:** a character with the measured share (`FOUR_STAR.offCharacter`), else a weapon,
+  then uniform over that type's pool:
+  - characters: `EVENT_POOL` (§1.5), i.e. 46 off-banner on the character banner and all 49 on the
+    weapon banner
+  - weapons: the 18 standard 4★ weapons on the character banner. On the weapon banner, the standard
+    weapons not featured there: 13–16 on 6.1–7.1 banners. The model takes 14, the median; the
+    range moves one item's rate by ±0.002% per pull.
+- **Which 4★s drop off-banner:**
+  - every 4★ character, from the version after its debut
+  - standard 4★ weapons, always
+  - limited 4★ weapons (weapon-banner exclusives) only when featured
+- **Chronicled:** the item drops only on a card whose wish lists it, at ½ / list size of each 4★
+  (`CHRONICLED_POOL`, plus a 4★ weapon count for a tracked weapon).
+- A phase's two Character Event Wishes share the featured three, so the item is featured on both
+  cards.
+
+**Checked against Paimon.moe** (`research/fourstar_items.py`; data as of 2026-10-19, 18 character
+and 17 weapon banners from 6.1 to 7.1):
+- **Featured rates:** one featured 4★ character drops at 2.859–2.911% per pull (model 2.889%), one
+  featured weapon at 2.360–2.383% (model 2.365%).
+- **Uniformity:** featured items are equally likely on every character banner (χ² p ≥ 0.07) and on
+  all weapon banners but one (p < 0.01).
+- **Off-banner pools:**
+  - Character banner: 18 weapons, uniform, 0.206% each; 42 → 45 characters (6.1 → 7.1), about
+    0.0145% each.
+  - Weapon banner: 44 → 48 characters (every 4★ character, the character banner's three
+    included), 0.057–0.062% each.
+  - Items featured on an adjacent banner carry pulls credited to the wrong phase. Without them, the
+    pools are uniform.
+- **Debut rule:** Jahoda (6.2), Illuga (6.3), Prune (6.6) and Alyosha (7.0) dropped off-banner at
+  0.00–0.01× a typical character during their debut version, on its weapon banners and its other
+  character phase. From the next version they dropped at 0.92–1.16×.
+- **Audit (phase 9a, 2026-11-10).** The rate of one featured item agrees with the model, but its two
+  factors don't. Pooled over the same banners, with standard errors from their spread:
+  - **Counting.** Paimon.moe's client (`src/functions/wish.js`) puts every pull and every 4★ of a
+    banner in `total.all` and `total.rare`. The unfinished intervals it drops bias only its per-pity
+    4★ rates (phase 8 notes), not 4★ per pull.
+  - **4★ per pull** is 13.054% ± 0.007 (character) and 14.831% ± 0.006 (weapon). The engine's
+    collision rule, (1 − r₅)·r₄, gives 13.002% and 14.778%, low by 0.052 points on both.
+    min(r₄, 1 − r₅) gives 13.057% and 14.857%, which fits the character banner but is 0.026 high on
+    the weapon banner. Neither rule explains both.
+  - **The 4★ 50/50 is fair.** Guaranteed drops are 49.93% of featured ones (model 50%) and 24.72% on
+    the weapon banner (model 25%). The featured share, 66.44% (model 2/3) and 79.90% (model 4/5), is
+    low because 0.38% and 0.35% of 4★s are off-banner drops with no guaranteed drop after them on
+    the same banner's record: pulls credited to the wrong phase, and guarantees carried past an
+    upload's end.
+  - **One featured item per pull**, the figure this feature shows, is 2.891% and 2.370% in the data.
+    The engine's rule gives 2.889% and 2.365%; min(r₄, 1 − r₅) gives 2.902% and 2.377%.
+  - **Decision:** the engine's rule stays. It is closer on the figure shown, on both banners. A
+    switch would change Starglitter mode's refunds too, and the data doesn't single out a rule (the
+    lesson of §1.2). `research/fourstar_items.py` reruns the audit.
+
+**What it shows:**
+- **E[copies within N pulls]**, for N from 0 to the plan's last guarantee. It counts only pulls
+  made: the plan stops when its last objective completes, so the curve flattens at the plan-end
+  value.
+- **Raw copies.** A copy past C6 or R5 still counts; capping needs the distribution (Later).
+- **Starglitter mode** shows the plan-end values only. They don't depend on how pulls are funded. At
+  a fates budget the value would need the pulls made, which the cost domain doesn't track.
+- **4★ start state:** each banner's 4★ pity (0–10, or 0–9 on the weapon banner) and 4★ guarantee
+  are optional inputs. The top value is the count after a 5★ takes the pull a 4★ was due on, and
+  stands for any count past it: from it, as from one below, a 4★ is certain on the next pull that
+  isn't a 5★.
+  - Known, they move a C0 run by up to 0.30 copies early on and by 0.17 at its end.
+  - Unknown, the prior is the joint chain's long-run 4★ state given the entered 5★ pity: just after
+    a 5★, a pushed 4★ is likely. Starglitter mode uses the 4★-only stationary state instead, and so
+    does the simulator when no 4★ is tracked.
+
+Reference values (`research/fourstar_copies.mjs`, exact; pity 0, counter 1, 4★ state unknown; one
+featured item):
+
+| Objective | E[copies] by its end |
+|---|---|
+| Character, not owned → C0 | 2.700 (2.865 with 4★ pity 9 and the 4★ guarantee) |
+| Character → C2 (3 copies) | 7.854 |
+| Character → C6 (7 copies) | 18.340 |
+| Weapon R1 | 2.046 |
+| Weapon R5 | 10.230 |
+
+From 5★ pity 0 with the 4★ state unknown, these are exactly the long-run rate × E[pulls]
+(renewal–reward: every 5★ interval starts from the state just after a 5★, and the objective ends on
+a 5★ drawn independently of the 4★s). Within N they differ from it by up to 0.027 copies.
 
 ---
 
@@ -857,6 +967,20 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
   detach them. Input validation also runs on the main thread, so errors show without a round trip.
 - The client wrapper debounces input by ~120 ms, tags each request with a generation number, and
   keeps only the latest response.
+- **Tracked 4★s** (phase 9, §2.10, §2.11) add two messages per request: the expected copies, then
+  the copy counts. The plan message says whether they follow. The worker runs the 4★ task in
+  slices of about 30 ms with a macrotask between them (`worker/run.ts`, `FourStarRunner`), posting
+  the expected copies as soon as they are in, and stops when a newer request comes in, unless that
+  request's 4★ input is the same (`fourStarKey`: the input without the objectives' names). That
+  one takes the task over, in flight or done, and gets what it has posted at once, so typing a name
+  never restarts the counts; a tracked 4★'s name isn't in the input at all. Until each message
+  arrives the update keeps the previous values, marked pending (`fourStarsPending`,
+  `countsPending`, and from the edit on while the plan is queued or computing), and the views
+  match them by id; previous counts are kept only for an item with
+  the same cap, and a result whose cap isn't the item's type's (a type change keeps the id) is no
+  result for it. If the 4★ part fails, `fourStarsError` says so on the 4★ tab, and this request's
+  expected copies stay if they came first, without counts. The main-thread fallback runs the same
+  slices. A disposed client sends and delivers nothing, and its fallback slices stop.
 - Curves cover the whole budget range and the budget is not an engine input (§2.4), so **changing
   the budget never recomputes**: the store sends a computation only when the engine input's JSON
   changes. The one exception is a currency budget in Starglitter mode, whose Starglitter left over
@@ -884,6 +1008,171 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
     1,500 pulls at t = 0), which is where the slowdown above comes from. A walk needs the off-banner
     ownership by pulls instead of by 4★s: a second approximation, not taken. Cold runs also spend
     part of their time in code V8 has not fully optimized yet.
+
+### 2.10 4★ copies (phase 9, 2026-11-10)
+
+An expectation is a sum over pulls of P(that pull gives the item), so the joint copy counts the 5★
+milestones need are not needed here. Two facts make the sum exact and cheap:
+- **Banners are independent.** Each banner has its own 5★ pity, 4★ pity and 4★ guarantee, and its
+  outcomes depend only on its own objectives (the Radiance counter couples character objectives
+  only).
+- **On one banner, timing ignores outcomes.** Which 5★ drops never changes (p₅, p₄, g₄), and an
+  objective ends at a 5★ count drawn independently of timing (§2.1).
+
+For banner b, number the plan's pulls on it ℓ = 1, 2, … across all its objectives, and let m be the
+number of b's 5★s before pull ℓ.
+
+- **One DP per banner** over (m, p₅, p₄ ∈ 0 … hard, g₄) from the banner's start state, pull by pull.
+  p₄ ≥ hard behaves like hard: the next pull that isn't a 5★ is a 4★. It gives:
+  - F_b(ℓ, m) = P(m 5★s before ℓ and pull ℓ is a featured 4★)
+  - O_b(ℓ, m), the same for an off-banner 4★ (on the Chronicled Wish, any 4★)
+
+  It depends on neither the item nor the budget, and on the objectives only through the bound on
+  m. Cache it by banner and start state, and extend it on demand.
+- **Active weights:** a_{b,k}(m) = P(C_{k−1} ≤ m < C_k), where C_k counts b's 5★s through objective
+  k. They come from the outcome chains in 5★-count space: chained through the counter on the
+  character banner (the kernels' end states), independent convolutions elsewhere.
+- **Per objective:** x_{b,k}(ℓ) = Σ_m a_{b,k}(m)·[w_feat·F_b(ℓ, m) + w_off·O_b(ℓ, m)], where w is
+  the item's share of a featured or off-banner 4★ on objective k (1/3, 1/5, share/pool, ½/list or
+  0). Every tracked item is one more scalar combination of the same arrays.
+- **Placement in the plan:** during objective k, b's pull ℓ is the plan's pull ℓ + V_k. V_k is the
+  number of pulls on other banners' objectives that come before k. It is independent of everything
+  on b. Its pmf is a convolution of the other banners' prefix durations: the composer run on each
+  banner's own objectives, reusing the cached 5★ kernels. Then
+
+  ```
+  E[copies within N] = Σ_k Σ_ℓ x_{b,k}(ℓ) · P(V_k ≤ N − ℓ)
+  ```
+
+  This is a convolution and a prefix sum per objective. The per-objective terms are the breakdown;
+  their sums over ℓ are the plan-end values.
+- Like pull mode's curves, it uses only sums of non-negative terms over finite support, with no
+  truncation (§2.8). Pull mode stays exact.
+
+**Cost** (`research/fourstar_copies.mjs`, the DP alone, Node; machine-dependent):
+
+| Objective | Cost |
+|---|---|
+| C2 (m < 6, 540 pulls) | 10 ms |
+| C6 (m < 14) | 55 ms |
+| C6 + C6 (m < 28) | 230 ms |
+| R5/R5 (m < 20) | 78 ms |
+| 2 × R5/R5 (m < 40) | 318 ms |
+
+Typical plans fit the 50 ms target; extreme ones don't. So:
+- The 4★ part runs only with a 4★ tracked.
+- It goes out as a **second worker message**, so 5★ results never wait on it.
+- Its DP is cached across edits. Budget changes never recompute it.
+- If that is not enough, optimize the inner loop (an m window, zero rows skipped) rather than
+  approximate.
+
+**Interface.** Shapes change without migration (the app isn't deployed):
+
+```ts
+type FourStarRole = 'featured' | 'off-banner' | 'none'; // Chronicled objectives: 'in-list' | 'none'
+interface FourStarTrack {
+  id: string; name: string; type: 'character' | 'weapon';
+  roles: Record<string, FourStarRole>; // by objective id; a missing entry takes the default (§4.2)
+}
+PlanInput.fourStars?: FourStarTrack[];
+PlanInput.start.character.fourStar?: { pity: number; guaranteed: boolean }; // absent: Unknown
+PlanInput.start.weapon.fourStar?: { pity: number; guaranteed: boolean };
+PlanInput.start.chronicled.fourStar?: { pity: number };
+PlanInput.pools?: { standard5?: number; characters4?: number; weapons4?: number }; // was starglitter.pool
+ChronicledObjective.pool.weapons4?: number; // the wish's 4★ weapons, for a tracked weapon
+
+interface FourStarResult {
+  id: string;
+  expected: Float64Array; // E[copies within N pulls], N = 0 … the plan's last guarantee
+  total: number;          // by plan end
+  byObjective: { objectiveId: string; role: FourStarRole; total: number }[];
+}
+PlanResult.fourStars: FourStarResult[]; // in the second worker message
+```
+
+**Rejected alternatives (measured):**
+- **Long-run rate × expected pulls within N.**
+  - It is exact only at the plan's end from 5★ pity 0 with the 4★ state unknown. Within N it is off
+    by up to 0.027 copies (C2 at N = 73, from 0.025 at N = 8 on a C0).
+  - From Starglitter mode's 4★-only stationary state it would be 0.021 copies too high per
+    character objective at the end (0.017 per weapon objective): it credits the final pull, a 5★,
+    with a 4★ chance, and the 4★ it pushes lands after the end. The joint prior brings that pushed
+    4★ in at the start, which balances it exactly.
+  - It is 2× too high on a short objective: 0.054 vs 0.026 for a guaranteed C0 from pity 80.
+  - It can't use a known 4★ state. For a C0 with 4★ pity 9 and the guarantee it is 0.30 copies low
+    at N = 1 and 0.17 low at the end.
+- **Renewal inside the existing composer.** The first 5★ interval is exact, and every later one
+  starts from the long-run 4★ state right after a 5★. It would cost almost nothing (one more
+  accumulator in the `B_n` loop). It is within 3.5 × 10⁻⁴ copies with the 4★ state unknown, but up
+  to 5.8 × 10⁻³ with an extreme known state. It would be the first approximation in pull mode.
+
+### 2.11 4★ copy counts (phase 9, 2026-11-10)
+
+Per tracked 4★, P(exactly c copies within N pulls) for c = 0 … cap and N = 0 … the plan's last
+guarantee, flat after it. The cap (`COPY_CAP`) is 7 for a character (C6) and 5 for a weapon (R5),
+and the top count means that many or more. The milestone "at least k copies" is constellation
+C(k − 1) or refinement Rk. Linearity gave the expected copies (§2.10); a distribution needs the
+joint process, in `plan/copycount.ts`:
+
+- **Per banner, a pull-by-pull DP** over (row, 5★ pity, 4★ pity, 4★ guarantee, copies). Copies
+  are capped and absorbing. The row says where the banner's objective chain stands:
+  - **Count rows**, when the item has the same shares on all the banner's objectives (always so
+    with one): the row is m, the banner's 5★s so far. The pulls and copies are then independent of
+    the chain, which enters through a_j(m) = P(C_{j−1} ≤ m < C_j) and P(C_j = m + 1), from
+    `activeWeights`.
+  - **Chain rows**, when the shares differ (the default roles do, for two objectives of the item's
+    type): one node per objective and start carry, the first objective's carries merged, with x
+    5★s into it. A 5★ moves on by the hazard from the objective's kernel, so the chain enters only
+    through it: outcomes never depend on timing or 4★s.
+  - The DP records A_j(ℓ, c) = P(banner pull ℓ is in objective j, c copies after it),
+    G_j(ℓ, c) = P(pull ℓ is in j and gives a copy, c < cap copies before it) and
+    E_j(ℓ, c) = P(j ends at pull ℓ with c copies), per row once per pull. A row's 5★s move on at
+    once, by 4★ state and copies, so a jump costs O(4★ states × copies), not a pass over its pity.
+- **Across banners**: banners are independent, so plan pull N in objective i (banner b, its j-th)
+  is b's pull N − V, with (V, Z′) the other banners' pulls and copies through their objectives
+  before i, a 2D convolution of their E. P(N in i, Z_N = c) = Σ (V, Z′) ∗ A_j with the copies added
+  and capped, and past the plan's end Z_N = Z_T, from the convolution of every banner's last E.
+  The same sum with G_j gives `gain`, P(plan pull N gives a copy with c before it), keeping
+  c + c′ < cap: the chance the (c + 1)-th copy comes on pull N. Direct convolutions: FFT loses the
+  tails' relative precision.
+- **Exact**: every step adds non-negative products, with no truncation, pruning or cancellation.
+  The brute force (`testing/bruteforce.ts`, now carrying one item's copies, with Neumaier sums) and
+  the engine agree to 1e-12 relative on six plans, and both totals are 1 − 2.9 × 10⁻¹⁴, the
+  model's own deficit. The simulator agrees too (§6, test 10).
+- **Cost and slicing**: the task is a generator (`fourStarTask`) that yields the expected copies
+  before the counts, and undefined between slices. Its loops count their work into one budget
+  (`plan/slice.ts`): DP state slots scanned (zeros too: a DP's tail is mostly zeros) and
+  convolution products, after each pull of the expected copies' DP, each row of the counts' DP and
+  each entry of a convolution, the placement's included. The task yields once the budget reaches
+  10⁶, whichever loop the work came from, so a step counts at most that plus one chunk (about
+  1.1·10⁶ measured). The unit tests check this by counted work, not time; `slicing.validate.ts`
+  prints the time between yields (longest 25–37 ms cold, a few ms warm). Banner DPs are cached
+  (`Lru` of 16) by banner, start state, model, objectives and the item's cap and shares. Measured
+  in Node, cold, two tracked 4★s (a character and a weapon, default roles): C0 37 ms; C2 + R1
+  235 ms; C0, Chronicled C6, R1 88 ms; C6 + R5 1.5 s; R5/R5 1.6 s; C2 + R1 + C2 + R1 1.6 s;
+  C6 + C6 7.3 s. The last two use chain rows, about 3× the cost of count rows (C6 + C6: 5.8 s
+  against 1.8 s), since the second objective needs a node per Radiance counter state it can start
+  in. Warm (an edit that keeps start states and shares): at most 280 ms, the convolutions (two per
+  objective, for `dist` and `gain`); eight objectives on two banners (C6 + R5 four times) take
+  12 s warm, 18 s cold, nearly all convolutions across the banners. The 5★ results and the
+  expected copies never wait, and renaming an objective restarts nothing (§2.9).
+- **Display** (`state/results.ts`): each milestone is a capped `Curve` (`capped: true`), whose
+  `guaranteedFrom` is where it levels off, the plan's last guarantee, and whose `probAt` past it is
+  the plan-end chance, never Guaranteed. cdf sums the counts from k up and sf those below k; the
+  pmf, the chance the k-th copy comes on pull N, is `gain` at k − 1. Differencing cdfs lost tail
+  chances below their rounding: P(the first copy on pull 179) of a C0 from pity 0 with counter 1
+  and 4★ pity 0 is 2.4 × 10⁻¹⁹, and came out 0. A quantile the plan never reaches is null, and
+  there is no mean. The outcome bar reads the exact counts directly.
+  Milestones the plan's pulls can't reach are left out.
+
+**Rejected (measured or worked through):**
+- **The PGF in z at points, with interpolation**: catastrophic loss of precision.
+- **Renewal over 5★ events** with per-interval matrices: more work than stepping pull by pull.
+- **Merging the start carries of later objectives**: inexact, since a carry correlates with the
+  copies through the 5★s before it.
+- **Rows of (phase entry, 5★ count)** for differing shares: about 3× the rows of chain rows.
+- **Summing the flat-pity region** (p₅ below soft pity) as one aggregate: about 2.5× faster, but
+  keeping it needs a subtraction, which cancels.
 
 ---
 
@@ -929,6 +1218,8 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
     or the odds from the "Find my counter" helper, shown as e.g. "1 or 2").
   - Weapon Event: pity, guaranteed.
   - Chronicled Wish (shown only with a Chronicled card): pity, shared with the Lightrace Wish.
+  - Phase 9, shown only with a 4★ tracked: "4★ pity" and "4★ guaranteed" per banner (no guarantee
+    on the Chronicled Wish), Unknown by default (§1.8).
 - **Objectives**: an ordered list of cards. Reorder by drag handle, with ↑/↓ buttons for keyboard and
   touch.
   - *Character card*: name (free text), current (Not owned, C0…C6), target (C0…C6, must be above
@@ -947,6 +1238,16 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
     type. Switching the path picks another item, so it resets the levels and the Fate Points. The
     first Chronicled card has "This is the current wish" with the rule in one line and Fate Points
     0/1 toward the item; later ones say they start at 0.
+- **"Also count a 4★"** (phase 9, §1.8): small cards below the objectives.
+  - Each card has a name (free text) and Character | Weapon.
+  - It has one row per objective with Featured | Off-banner | None. Chronicled rows offer
+    In this wish | None, and need the wish's 4★ weapon count for a weapon.
+  - Defaults: Featured on the first objective of the item's type, Off-banner on the other Event
+    objectives, None on Chronicled ones.
+  - "Only when featured" sets every other row to None, for a limited weapon or a character in its
+    debut version. The hint reads "New this version? It drops off-banner only from the next one."
+  - Validation: Featured only on a card of the item's type, and never on a Chronicled card. At most
+    3 tracked items featured on one character card, or 5 on a weapon card.
 - **Budget.** Tabs "Total pulls" | "From currency".
   - Currency: Intertwined Fates, Primogems, Genesis Crystals, Starglitter, each with an include
     toggle and a live breakdown.
@@ -958,7 +1259,9 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
   Methodology page explains it.
 - **Starglitter mode → Advanced → the Event pools** (§1.5): standard 5★ characters and 4★
   characters, with 7.2's defaults, a "custom pools" badge and a reset link. Left at the defaults,
-  saved plans and share links carry no value and follow the app's.
+  saved plans and share links carry no value and follow the app's. Phase 9 also shows them with a
+  4★ tracked, and adds the standard 4★ weapons (18). The input then moves from `starglitter.pool`
+  to a top-level `pools`.
 
 ### 4.3 Visualizations
 
@@ -987,12 +1290,29 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
    - **"Where you'll end up"**: a stacked bar of the distribution over the furthest milestone
      reached. Two-weapon objectives show their completion step, and their A/B copy odds appear in a
      small sub-table. Its list also reads down its columns.
+   - Phase 9: the tracked 4★s are on their own tab (below).
 3. **Pulls needed** chart: per milestone, a horizontal range from "possible" to "guaranteed", with a
    25–75% box, 5–95% whiskers, a median dot, a mean tick and a confidence picker (50/80/90/95/99%)
    that lists the pulls needed. Each milestone's name and pulls sit on a line above its row, so
    the plot keeps the curves' margins.
 4. **Results table**: the accessible version of all of the above, in the plan's milestone order,
    with copy-as-text.
+5. Phase 9: with a 4★ tracked, **tabs** ("5★ objectives" | "4★ copies", the ARIA tabs pattern) switch
+   the panel's body, the charts and the table. The panel's header, the pull count read at (the gold
+   line) and the x range stay, so switching moves nothing else. The 4★ tab (§2.11):
+   - **Panel**: per tracked 4★, its expected copies within the count read at and by plan end, the
+     chance of each copy milestone (C0–C6 or R1–R5) as big numbers like the objectives', and where
+     its copies end up (an outcome bar of exact counts, "No copies" to C6), with the plan-end copies
+     by objective in a disclosure.
+   - **Curves** and **pulls needed** of the copy milestones, on the same x frame. A curve levels off
+     at a dot at the plan's last guarantee. Pulls needed has no mean tick, and a 5–95% or 25–75%
+     range the plan never completes runs, dashed, to its end; the confidence column shows "—".
+   - **Table**: Milestone | At N pulls | By plan end | Possible from | Median | X% by, then the
+     expected copies, copied with it.
+   - A 4★'s hue is a categorical slot taken in reverse order, so up to four objectives and four 4★s
+     never share one, ramped across its copies like an objective's milestones.
+   - In Starglitter mode the budget is in fates, which the copies don't follow: the panel and the
+     table read them at the plan's end, and there are no charts.
 
 Pointing at a milestone anywhere (panel rows, the outcome bar and its list, the legend, pulls-needed
 rows, table rows, the objective cards' chips) marks it in every view: lists highlight it, charts fade
@@ -1011,6 +1331,8 @@ at most four, and the results table for everything.
   from the default (§1.2).
 - A counter from the helper goes into share links as its 5★ results, with the 5.0 start. The
   helper opens with them; its own list, saved for a counter picked by hand, stays local.
+- Phase 9: saved plans and share links carry the tracked 4★s, their roles by objective and the 4★
+  start states. The pools still carry no value while at the defaults (§4.2).
 
 ---
 
@@ -1040,6 +1362,8 @@ genshin-gacha-calc/
 │  │  │  ├─ plan/cost.ts        # Starglitter-mode composition (deficit distributions)
 │  │  │  ├─ plan/support-sg.ts  # Starglitter-mode support walks
 │  │  │  ├─ plan/compute.ts     # computePlan(input) → PlanResult
+│  │  │  ├─ plan/fourstar.ts    # phase 9: expected 4★ copies (per-banner DP, active weights, placement), the 4★ task
+│  │  │  ├─ plan/copycount.ts   # phase 9: 4★ copy counts (count or chain rows, 2D convolutions; §2.11)
 │  │  │  ├─ model/history.ts    # "Find my counter": replay the latest 5★ results
 │  │  │  ├─ testing/            # test oracles: pull-by-pull brute force, BigInt rational chain, path enumeration, per-pull Fate Point optimum, Starglitter support search
 │  │  │  ├─ methodology.ts      # the methodology page's figures, computed from params.ts
@@ -1047,16 +1371,16 @@ genshin-gacha-calc/
 │  │  │  ├─ currency.ts
 │  │  │  └─ format.ts
 │  │  ├─ sim/reference.ts       # pull-by-pull Monte Carlo of the real mechanics (tests only); *.validate.ts for npm run validate
-│  │  ├─ worker/engine.worker.ts, worker/client.ts, worker/protocol.ts
+│  │  ├─ worker/engine.worker.ts, worker/client.ts, worker/protocol.ts, worker/run.ts (the plan message, and the 4★ task in slices)
 │  │  ├─ state/schema.ts        # UiPlan (editable state), defaults, sanitizing, → PlanInput
 │  │  ├─ state/share.ts, state/storage.ts, state/strategy.ts (a weapon card's first move in words)
 │  │  ├─ state/plan.svelte.ts   # $state store: validation, autosave, share links, engine results
-│  │  ├─ state/results.ts       # chart views of a PlanResult: series, outcome chain, quantiles, x range, table rows
+│  │  ├─ state/results.ts       # chart views of a PlanResult: series, outcome chain, quantiles, x range, table rows, 4★ copy milestones
 │  │  └─ components/
 │  │     ├─ PlanNotices (shared plan, unreadable link, blocked storage), SiteFooter, ScrollTable
-│  │     ├─ inputs/  StartState, ObjectiveList, CharacterCard, WeaponCard, ChronicledCard, BudgetPanel, BudgetBar, CounterHelper, RadianceSetting, StarglitterControl
+│  │     ├─ inputs/  StartState, ObjectiveList, CharacterCard, WeaponCard, ChronicledCard, BudgetPanel, BudgetBar, CounterHelper, RadianceSetting, StarglitterControl, EventPools (phase 9: FourStarList, FourStarCard, FourStarStart)
 │  │     ├─ charts/  MilestoneCurves, PullsNeeded, OutcomeBar, PityChart, palette.ts
-│  │     └─ results/ Results, AtBudget, ResultsTable, ProbText
+│  │     └─ results/ Results (the 5★ / 4★ tabs), AtBudget, FourStarPanel, ResultsTable, ProbText
 │  └─ routes/ layout.css (@import "tailwindcss"; theme tokens), +layout.svelte, +layout.ts (prerender), +page.svelte, +error.svelte, methodology/+page.svelte
 └─ (Playwright specs live next to routes as *.e2e.ts; Vitest specs next to sources as *.test.ts)
 ```
@@ -1143,6 +1467,35 @@ Setup:
    (default, a two-weapon Starglitter plan with every panel open, input errors, the counter
    helper), the methodology and not-found pages, in light and dark schemes and at phone width; the
    skip link moves focus to the results.
+10. **4★ copies** (phase 9, §1.8, §2.10, §2.11):
+    - **Brute force:** `testing/bruteforce.ts` gains each banner's 4★ pity and guarantee and an
+      expected-copies sum, for tiny plans on all three banners. It must match the exact method to
+      1e-12 relative, including mixed-banner plans (the V_k placement) and two character
+      objectives coupled by the counter. `bruteForceCopyCounts` also carries one item's copies,
+      capped, and P(exactly c copies within N) and P(pull N gives a copy with c before it) must
+      match the counts and `gain` to 1e-12 too, for both kinds of rows (count rows with one and
+      with two objectives on a banner, chain rows), down to a 10⁻¹⁹ chance in a tail.
+    - **Hand checks:**
+      - A weapon R1 with the Fate Point from weapon pity 76 takes one pull, a certain 5★, so 0
+        copies.
+      - With 4★ pity at hard − 1 or hard and the guarantee, P(the item on pull 1) is (1 − r₅)/3 on
+        the character banner and (1 − r₅)/5 on the weapon banner, and the two pities give the same
+        counts.
+      - From 5★ pity 0 with the 4★ state unknown, plan-end values equal the long-run rate ×
+        E[pulls] (renewal–reward), to 1e-11.
+      - `research/fourstar_copies.mjs`'s values to 1e-9.
+    - **Simulator:** `sim/reference.ts` already draws real trio and pool members. It gains
+      tracked-item counts, and the means must fall within 4σ (some 50 comparisons a run: at 3σ one
+      run in a few had a false alarm), a mean with no spread in its runs (no copy where one in 10⁵
+      would) being left to the counts. Its histogram of copies gives
+      P(at least k copies) at each checkpoint, whose two-sided tail must stay above 4σ's
+      (6.3 × 10⁻⁵): normal while both expected counts reach 30, else the Poisson tail of the rarer
+      side. A scenario with shares that change on one banner covers the chain rows.
+    - **Data:** `research/fourstar_items.py` re-run each version for the pools, featured rates and
+      the debut rule.
+    - **e2e and axe:** a 4★ card with its default roles, edited roles, the panel's values and a
+      share-link round trip; the 4★ tab's panel, curves, pulls needed and table agreeing, the gold
+      line, the tabs' keys and Starglitter mode; axe on the 4★ tab in both schemes.
 
 ---
 
@@ -1159,7 +1512,11 @@ Setup:
 | 6. Polish ✅ | methodology page from `params.ts`, accessibility pass, performance tuning, share links, empty and error states | release |
 | 7. Chronicled Wish ✅ | Chronicled pity and chain, one Designated Item per card, brute-force oracle with a third banner, card, pity field, methodology section (§1.7) | brute force agrees to 1e-12; e2e and axe pass |
 | 8. Chronicled Starglitter ✅ | the wish's 5★ and 4★ character counts on the card, misses and an exact 4★ list in the cost domain, a third 4★ chain in the support walk and the simulator (§1.7) | error budget met; support search agrees |
-| Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface), two Chronicled targets per card (§1.7), primogem income planner, i18n | — |
+| 9a. 4★ copies: research ✅ | `research/fourstar_items.py` and `fourstar_copies.mjs` (done), the standard 4★ weapon count in `params.ts`, and the audit of the collision rule and featured share (§1.8) | constants dated and sourced; audit recorded |
+| 9b. 4★ copies: engine ✅ | types, normalization and issues, pools as a top-level input, per-banner DP, active weights, V_k placement, the second worker message (§2.10) | test 10 passes; brute force agrees to 1e-12; typical plans < 50 ms |
+| 9c. 4★ copies: UI ✅ | 4★ cards, 4★ start state, the pools outside Starglitter mode, panel rows, table, methodology section, persistence and share links (§4) | e2e and axe pass |
+| 9d. 4★ copy counts ✅ | exact P(exactly c copies within N), C0–C6 and R1–R5 (§2.11); the 4★ task in worker slices; the "4★ copies" tab with panel, curves, pulls needed and table (§4.3) | brute force agrees to 1e-12; the simulator agrees; e2e and axe pass |
+| Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface); 4★ copies at a fates budget in Starglitter mode; tracked items' roles telling Starglitter mode which objectives share featured 4★s (§1.7's overlaps); two Chronicled targets per card (§1.7); primogem income planner; i18n | — |
 
 **Phase 1 notes (2026-10-21).**
 - Some items in tests 1 and 4 depend on later phases, so they move there:
@@ -1796,6 +2153,136 @@ objective follows min-E from its first pull (§2.4, decision and reasons there).
     case, not an overlap.
 - Measured: 214 unit tests and 56 Playwright tests.
 
+**Phase 9 notes (2026-11-10).** 4★ copies (§1.8, §2.10, §4).
+- Research and audit (9a): §1.8 records them; the collision rule stays. The Chronicled Wishes list
+  20–22 4★ weapons (`CHRONICLED_POOL.default.weapons4` = 22), and the weapon banner drops the
+  standard weapons less the 4 it usually features (`WEAPON_BANNER_STANDARD_4W`). `MODEL_VERSION`
+  2026.11.10-2.
+- **The Unknown prior** is ν·Qᵖ (`fourStarPrior`): ν converges to 4 ulps in about 10 iterations.
+  With it, plan-end copies from 5★ pity 0 equal the long-run rate × E[pulls] exactly
+  (renewal–reward, now a test to 1e-11). The 0.0207 / 0.0165 gaps recorded earlier came from the
+  4★-only stationary start, which `research/fourstar_copies.mjs` used as "unknown"; it now uses the
+  app's prior and keeps the stationary state as comparison rows. Within N the shortcut is still off
+  by up to 0.027 copies.
+- Engine (9b): `plan/fourstar.ts`. The per-banner DP is cached by banner, 5★ pity and 4★ start, and
+  the other banners' durations go into the plan cache under `4★{banner}|` keys, so only a change of
+  start state or objectives recomputes. Inputs: top-level `pools` (was `starglitter.pool`),
+  `fourStars`, the 4★ starts and a Chronicled `pool.weapons4`. A 4★ input error blocks the request,
+  like every other input error.
+- Tests: `fourstar.test.ts` (19): the prior against the joint chain to 1e-13, the research values to
+  1e-9, renewal–reward to 1e-11, the hand checks, role weights, and the brute force
+  (`testing/bruteforce.ts` gained each banner's 4★ pity and guarantee) to 1e-12 on six plans,
+  mixed banners and counter-coupled character objectives among them.
+- Simulator: each tracked 4★ takes a slot by role on each objective. The extra draw that tells 4★
+  weapons apart is made only for a tracked one, so plans without tracked 4★s keep their random
+  streams. `sim/copies.validate.ts` (three scenarios, 200,000 runs each: Unknown states, known
+  states with a Chronicled card, custom pools with a two-weapon card) compares the means within N
+  and at plan end: largest |z| 1.41 with seed 7, 2.24 with seed 11.
+- Timings (Node, cold cache, two tracked 4★s): C0 10 ms, C2 + R1 13 ms, R5/R5 71 ms, C6 + R5 56 ms,
+  C6 + C6 147 ms. Edits that keep the start states (names, roles, the budget) take at most 1.3 ms.
+  The 5★ results never wait for them (§2.9).
+- UI (9c):
+  - "Also count a 4★" cards below the objectives: name, type and a role row per objective, Featured
+    only on the item's own type, "Only when featured", at most 8.
+  - "Enter my 4★ pity" on each banner, only with a 4★ tracked.
+  - The Event pools (`EventPools.svelte`): in Starglitter mode's settings, else below the 4★ cards,
+    now with the standard 4★ weapons. A Chronicled card asks for its 4★ characters or weapons when
+    a tracked 4★ is in its list.
+  - The panel's "4★ copies" rows with a by-objective disclosure (plan end only in Starglitter
+    mode), a 4★ table under the milestone table that is copied with it, and the methodology
+    section "4★ copies".
+  - Saved plans and share links carry the 4★s, their roles as set and the 4★ starts. A link
+    without 4★s keeps the reader's 4★ starts, and one with neither 4★s nor Starglitter mode keeps
+    the reader's pools.
+- An expected-copies chart (E[copies within N pulls], a line per 4★) came first. It gave way to the
+  copy counts below, and `FourStarChart.svelte` and `copiesSeries` are gone (`copiesAt` stays, for
+  the panel).
+- **Copy counts (9d, §2.11)**: `plan/copycount.ts`, with chain rows first. They took 2.9 s cold for
+  C6 + R5 and 24 s for C6 + C6, so count rows (with the same shares, ~4× fewer rows) and per-row
+  5★ moves followed: 1.4 s and 7.4 s. `FourStarResult` gained `cap` and `dist` (null until counted).
+  - Tests: `fourstar.test.ts` (38) checks the counts and arrivals against `bruteForceCopyCounts`
+    to 1e-12 on six plans, among them chain rows, count rows with two objectives on a banner, and
+    all three banners near hard pity. The three-banner plan of the expectation tests is too slow
+    for the copy walk (27–41 s), so its counts are checked on that short plan instead, and two slow
+    plans over their first 40 and 30 pulls. Further tests check the caps, that each N's counts add
+    up to 1, the mean against the expected copies when the cap can't be reached, a zero share,
+    that the task yields the expected copies first, that its steps stay short (four C6s; eight
+    objectives on two banners, cold and warm), that each sliced loop yields as often as its
+    input's work requires, a tail arrival far below a cdf's rounding, and roles read as own
+    entries.
+  - The walk now sums with Neumaier's method: naive sums of ~47,000 tiny state masses lost
+    1.8 × 10⁻¹² against the engine.
+  - The client keeps a previous item's counts (same id and cap) while new ones are computed, and
+    `client.test.ts` checks the three messages and that carry, a failure of the 4★ part before and
+    after the expected copies, and that a disposed client delivers nothing, with a worker or
+    without.
+- **The 4★ tab (§4.3, item 5)**: `Results.svelte` holds the tabs (`store.resultsTab`, not saved),
+  `FourStarPanel.svelte` replaces `FourStarCopies.svelte`, and the charts and table take a `copies`
+  variant: `MilestoneCurves` (a `unit` prop in place of the result, curves that level off, direct
+  labels only at levels a curve reaches), `PullsNeeded` (nullable quantiles drawn dashed to the
+  plan's end, no mean), `ResultsTable` (By plan end, no mean or guarantee; plan end only in
+  Starglitter mode), and `OutcomeBar` (takes its steps and title). `results.ts`: `copyMilestones`,
+  `fourStarItems`, `copyOutcomesAt`, `outcomeSteps`, a nullable `quantileOf`; `palette.ts`:
+  `rampColors`, `fourStarColors`, `NONE_COLOR`. `probAt` reads a capped curve's plan-end chance past
+  its end. Ids that more than one chart or table can render are per instance (`$props.id()`).
+- Simulator: `sim/reference.ts` counts runs by copies at each checkpoint, and `copies.validate.ts`
+  checks P(at least k copies) against them (tail above 4σ's, Poisson for rare events: the normal
+  z gave 4.5 for 1 hit where 0.05 were expected), with a fourth scenario for chain rows. Seed 7:
+  smallest tail 0.013 over about 190 comparisons.
+- **Codex review** (round 1, 7 findings, all fixed):
+  - The pmf of a copy milestone differenced cdfs and lost tail chances: the engine now gives the
+    arrivals directly (`gain`, above), checked against the walk.
+  - A disposed client's fallback slices could deliver after a newer client's; `dispose()` now ends
+    its generation.
+  - The expected copies ran unsliced (0.6 s for four C6s, 1.4 s for six); their DP now yields like
+    the counts'. Benchmarking then showed count-stage steps of up to 114 ms: one pull over many
+    chain rows, and tails of zeros the work count skipped. Yields come after each row, zeros count,
+    and the slice is 10⁶: the longest step is now 53 ms (four C6s), 21 ms (six), 24 ms
+    (C2 + R1 + C2 + R1).
+  - A failed 4★ message showed "Computing…" forever; it now shows an error on the 4★ tab.
+  - The known 4★ pity rejected hard, which a 5★ on the due pull leaves; it is accepted now.
+  - After a type change (same id) the old type's results showed until the new ones came; a result
+    with another cap is ignored.
+  - The 4★ table showed and copied stale counts unmarked; it now dims and holds Copy while pending.
+- **Codex review, round 2** (5 findings, all fixed):
+  - The 4★ views counted as pending only once the new plan message came, so during the debounce
+    and the plan's computation the old counts could still be copied, and a type change said the
+    plan couldn't give a copy. A queued or running plan now counts; an e2e test holds the debounce
+    with Playwright's clock.
+  - The expected copies' placement convolved without yielding (47 ms of a warm 53 ms in one step,
+    eight objectives on two banners); the convolutions are sliced, and the longest step is 4 ms.
+  - Renaming a tracked 4★ sent a new request and restarted the counts. Its name left the engine
+    input, and a request that only renames objectives takes over the 4★ task (above).
+  - An objective id like `__proto__` (valid by the old pattern) lost its 4★ role, which a plain
+    object can't store. Saved ids that are Object properties get new ones, their roles following;
+    the engine reads roles as own entries, and the UI keeps its plain read, which the state proxy
+    tracks before a role is set (`Object.hasOwn` isn't tracked for a missing key, so a first role
+    went unseen) and which nothing an id inherits passes as a role.
+  - The copies validation failed on a mean with no spread (no run got a copy, where 1.2 were
+    expected: seed 5) and, at 3σ, on chance (|z| 3.06 for one mean, seed 5, where nine other seeds
+    scatter both ways); see test 10.
+- **Codex review, round 3** (2 findings and a suggestion, all taken):
+  - Featured again after None, an item kept its empty counts (same id and cap) until the new ones
+    came, and the panel said the plan couldn't give a copy, beside a positive expected count. While
+    pending, an empty set of milestones now says "Counting copies…" (`copyNote`).
+  - The slicing tests timed steps, and failed on a contended CPU (196 ms against 150). The loops
+    now share one work budget (above), the unit tests check counted work per step, and the times
+    went to `slicing.validate.ts` as a measurement.
+  - A 4★ failure stayed on screen while an edit was computed; from the edit on, the views show the
+    pending state instead (`fourStarStatus`).
+- **Codex review, round 4** (2 findings, both fixed, both in the slicing tests):
+  - The four-C6 test failed in a shuffled order (seed 2): an earlier test had left its DP in the
+    module's cache, so it counted no work. The task-level slicing tests now empty the caches first
+    (`clearFourStarCaches`).
+  - Those tests see only the work that reaches `spend()`, so a loop that stopped counting passed
+    them. Direct tests now run `convolve2`, `convolveSliced`, `bannerDP` and `bannerCopies` on
+    inputs of known size and check that each yields at least as often as that work requires: the
+    products of dense grids, or the (5★ count, pity) rows that hold mass from pity 0 (row m at
+    every pity before pulls m + 90 … 90m + 1). Without its yield, or counting one unit per row or
+    entry, each loop fails its test.
+- Measured: 274 unit tests, 65 Playwright tests, and all 58 `npm run validate` tests at
+  `VALIDATE_SCALE=1`.
+
 ---
 
 ## 8. Decisions and open questions
@@ -1847,6 +2334,25 @@ objective follows min-E from its first pull (§2.4, decision and reasons there).
   the current version's counts (7.2: 8 standard 5★s, 49 4★ characters with the featured three) and
   takes newer ones under Advanced. Valeriy (7.2) made the earlier 45 off-banner 4★s 46.
 
+**Decided (2026-11-10), 4★ copies (phase 9, §1.8, §2.10):**
+- The baseline is the **expected copies** of each tracked 4★ that the 5★ plan's pulls give. The
+  distribution and 4★ objectives come later.
+- **The exact per-banner DP**, not the long-run-rate shortcut or renewal in the composer. Pull mode
+  stays exact, and the DP is the oracle anyway. Optimize it before approximating.
+- **Off-banner drops count.** A standard 4★ weapon gains about 1 copy per 500 character-banner
+  pulls, and a featured character about 0.24 over an R5 weapon run (≈ 430 pulls).
+- **4★ pity and 4★ guarantee** are optional starting inputs, Unknown by default. A known state
+  moves the value by up to 0.30 copies.
+- **Starglitter mode** shows the plan-end values only.
+- **The collision rule stays** the engine's (1 − r₅)·r₄. Phase 9a's audit (§1.8) found neither it nor
+  min(r₄, 1 − r₅) fits 4★ per pull on both banners, and one featured item's rate is closer to it.
+- **Copy counts** (§2.11), asked for after the expected copies: milestones of 1–7 copies for a
+  character (C0–C6) and 1–5 for a weapon (R1–R5), the cap meaning that many or more; R5 kept over
+  counting weapons to 7. Exact, like the rest of pull mode. They keep the expected copies, which
+  the capped counts can't give.
+- **A results tab for the 4★s**, so the 5★ views keep their layout; the header, the gold line and
+  the x range are shared.
+
 **Waiting:**
 - Per-counter Radiance data (§1.2): an existing paimon-moe-api issue asks for it, still unanswered.
   Revisit the default when data appears. OneBST/feixiaoqiu remains a fallback source.
@@ -1872,6 +2378,10 @@ objective follows min-E from its first pull (§2.4, decision and reasons there).
 | Historical (switch timing, removed): **best switch pity k**, then min-E | ≤ 5.2 × 10⁻³ over the tested grid; 0 for A×1 + B×1 with a Fate Point |
 | Per-pull optimum, A×1 + B×1, Fate Point toward A | gives it up if no 5★ by pity ≈ budget − 131 (137 → 6, 160 → 29, 193 → 62); keeps it from about 206 |
 | P(needs a 4th 5★) after giving up the Fate Point now, A×1 + B×1, then min-E | 7.8% (P(done within 3) = 92.2%) |
+| One featured 4★ per pull, long run with 5★ collisions: character banner (1 of 3) / weapon banner (1 of 5) | 2.889% / 2.365% (Paimon.moe 2.86–2.91% / 2.36–2.38%) |
+| E[copies of one featured 4★] by the end of C0 / C6 / R1 / R5, from pity 0, 4★ state unknown | 2.700 / 18.340 / 2.046 / 10.230 |
+| Rate × expected pulls minus exact: at the end, 4★ state unknown / 4★-only stationary state; within N | 0 / +0.0207 (character), +0.0165 (weapon); up to 0.027 |
+| Renewal in the composer minus exact: 4★ state unknown / known (extreme) | ≤ 3.5 × 10⁻⁴ / ≤ 5.8 × 10⁻³ copies |
 
 Sources:
 - u/OneBST, "Understanding Genshin Impact's Capturing Radiance: In-Depth Analysis of 4 Million

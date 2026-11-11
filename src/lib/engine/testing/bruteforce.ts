@@ -4,14 +4,72 @@
 // (PLAN.md §6.2). It re-implements the rates and the outcome tables from the raw constants. It
 // shares only `params.ts`, the starting counter odds and the min-E policy table with the engine; the
 // policy table is checked separately against a brute-force minimization.
-import { PITY, RADIANCE, type PityBanner } from '../model/params';
+//
+// With tracked 4★s (PLAN.md §6.10) it also carries each banner's 4★ pity and 4★ guarantee and sums,
+// pull by pull, the chance that the pull gives each item. An Unknown 4★ state starts from the
+// engine's prior, which its own test checks against the joint chain's long run. For one item's copy
+// counts it carries that item's copies too, capped.
+import {
+	FEATURED_4,
+	FEATURED_4W,
+	FOUR_STAR,
+	PITY,
+	RADIANCE,
+	WEAPON_BANNER_STANDARD_4W,
+	type PityBanner
+} from '../model/params';
 import { minEDecision, type Slot } from '../model/weapon';
+import { fourStarPrior } from '../plan/fourstar';
 import type { NormalizedPlan } from '../plan/normalize';
 
 function rate(banner: PityBanner, k: number): number {
 	const c = PITY[banner];
 	if (k >= c.hard) return 1;
 	return Math.min(1, c.base + c.step * Math.max(0, k - c.softStart + 1));
+}
+
+function rate4(banner: PityBanner, k: number): number {
+	const c = FOUR_STAR[banner];
+	return k >= c.hard ? 1 : k >= c.softAt ? c.soft : c.base;
+}
+
+/**
+ * Neumaier-compensated sums. Totals here add tens of thousands of state masses, many below the
+ * total's rounding unit, which plain addition would drop one by one: a bias of about 1e-12.
+ */
+class Sums {
+	private s: Float64Array;
+	private e: Float64Array;
+	constructor(n: number) {
+		this.s = new Float64Array(n);
+		this.e = new Float64Array(n);
+	}
+	add(i: number, x: number) {
+		const t = this.s[i] + x;
+		this.e[i] += Math.abs(this.s[i]) >= Math.abs(x) ? this.s[i] - t + x : x - t + this.s[i];
+		this.s[i] = t;
+	}
+	get(i: number) {
+		return this.s[i] + this.e[i];
+	}
+}
+
+/** One pull's chance of item j as a featured 4★ (f) or an off-banner one (o), on objective i. */
+function itemShares(plan: NormalizedPlan, j: number, i: number): { f: number; o: number } {
+	const item = plan.fourStars[j];
+	const role = item.roles[i];
+	const o = plan.objectives[i];
+	const char = item.type === 'character';
+	if (role === 'none') return { f: 0, o: 0 };
+	if (o.kind === 'chronicled')
+		return { f: 0, o: char ? 0.5 / o.pool.characters4 : 0.5 / o.pool.weapons4 };
+	if (role === 'featured')
+		return { f: 1 / (o.kind === 'character' ? FEATURED_4 : FEATURED_4W), o: 0 };
+	const share = FOUR_STAR[o.kind].offCharacter;
+	const { offBanner4, weapon4, offBannerW4 } = plan.pools;
+	if (char) return { f: 0, o: share / (o.kind === 'character' ? offBanner4 : weapon4) };
+	const weapons = o.kind === 'character' ? offBannerW4 : offBannerW4 - WEAPON_BANNER_STANDARD_4W;
+	return { f: 0, o: (1 - share) / weapons };
 }
 
 interface S {
@@ -25,6 +83,12 @@ interface S {
 	wg: number;
 	// Chronicled Wish.
 	rp: number;
+	// 4★ pity (capped at hard, which behaves the same past it) and 4★ guarantee, per banner.
+	c4: number;
+	c4g: number;
+	w4: number;
+	w4g: number;
+	r4: number;
 	// Progress in objective i: character or Chronicled copies (with the Fate Point toward the
 	// Designated Item), or weapon copies left and min-E's decision for the next 5★ (Fate Point, chart).
 	k: number;
@@ -32,10 +96,31 @@ interface S {
 	b: number;
 	fp: 0 | 1;
 	chart: Slot;
+	/** Copies of the counted item, capped. */
+	x: number;
 }
 
 const keyOf = (s: S) =>
-	`${s.i},${s.cp},${s.cg},${s.c},${s.wp},${s.wg},${s.rp},${s.k},${s.a},${s.b},${s.fp},${s.chart}`;
+	`${s.i},${s.cp},${s.cg},${s.c},${s.wp},${s.wg},${s.rp},${s.k},${s.a},${s.b},${s.fp},${s.chart},${s.c4},${s.c4g},${s.w4},${s.w4g},${s.r4},${s.x}`;
+
+const FIELDS4 = {
+	character: ['c4', 'c4g'],
+	weapon: ['w4', 'w4g'],
+	chronicled: ['r4', null]
+} as const;
+
+/** A banner's 4★ pity and guarantee in state s. */
+const four = (s: S, b: PityBanner): [number, number] => {
+	const [p, g] = FIELDS4[b];
+	return [s[p], g ? s[g] : 0];
+};
+
+const withFour = (s: S, b: PityBanner, p4: number, g4: number): S => {
+	const [p, g] = FIELDS4[b];
+	const t = { ...s, [p]: p4 };
+	if (g) t[g] = g4;
+	return t;
+};
 
 /**
  * P and 1 − P of every milestone (plan order: per objective, its copies, then "complete" for
@@ -45,7 +130,50 @@ export function bruteForcePlan(
 	plan: NormalizedPlan,
 	maxN: number
 ): { p: Float64Array[]; q: Float64Array[] } {
+	return walk(plan, maxN, false);
+}
+
+/** E[copies within N pulls] of each tracked 4★, N = 0 … maxN. */
+export function bruteForceFourStars(plan: NormalizedPlan, maxN: number): Float64Array[] {
+	return walk(plan, maxN, true).copies;
+}
+
+/**
+ * P(exactly c copies of tracked 4★ j within N pulls) at [N·(cap + 1) + c] (`dist`), for N = 0 … maxN
+ * and c = 0 … cap, the last meaning cap or more; and P(pull N gives a copy, with c < cap before it)
+ * (`gain`).
+ */
+export function bruteForceCopyCounts(
+	plan: NormalizedPlan,
+	j: number,
+	cap: number,
+	maxN: number
+): { dist: Float64Array; gain: Float64Array } {
+	const { dist, gain } = walk(plan, maxN, true, { j, cap });
+	return { dist, gain };
+}
+
+function walk(
+	plan: NormalizedPlan,
+	maxN: number,
+	track: boolean,
+	counted: { j: number; cap: number } | null = null
+): {
+	p: Float64Array[];
+	q: Float64Array[];
+	copies: Float64Array[];
+	dist: Float64Array;
+	gain: Float64Array;
+} {
+	const C = counted ? counted.cap + 1 : 1;
+	const dist = new Float64Array((maxN + 1) * C);
+	const copyGain = new Float64Array((maxN + 1) * C);
+	/** Copies held by plans already finished. */
+	const done = new Sums(C);
 	const objs = plan.objectives;
+	const tracked = track ? plan.fourStars : [];
+	const copies = tracked.map(() => new Float64Array(maxN + 1));
+	const shares = tracked.map((_, j) => objs.map((_, i) => itemShares(plan, j, i)));
 	const r2 = 2 * plan.counter2Win - 1;
 	const rc = [RADIANCE.baseRate, RADIANCE.baseRate, r2, 1];
 
@@ -59,9 +187,9 @@ export function bruteForcePlan(
 	const p = Array.from({ length: count }, () => new Float64Array(maxN + 1));
 	const q = Array.from({ length: count }, () => new Float64Array(maxN + 1));
 
-	/** Enter objective i (or finish the plan) from state s. */
-	const enter = (s: S, i: number): S | null => {
-		if (i === objs.length) return null;
+	/** Enter objective i, or finish the plan (i past the last). */
+	const enter = (s: S, i: number): S => {
+		if (i === objs.length) return { ...s, i };
 		const o = objs[i];
 		const t: S = { ...s, i, k: 0, a: 0, b: 0, fp: 0, chart: 'A' };
 		if (o.kind === 'weapon') {
@@ -78,26 +206,48 @@ export function bruteForcePlan(
 	let states = new Map<string, { s: S; m: number }>();
 	const { pity, guaranteed, counter } = plan.start.character;
 	const prior = typeof counter === 'number' ? [0, 1, 2, 3].map((c) => +(c === counter)) : counter;
+	/** A banner's starting 4★ states: as entered, the prior, or none without its objectives. */
+	const start4 = (b: PityBanner): [number, number, number][] => {
+		const st = plan.start[b];
+		if (!track || !objs.some((o) => o.kind === b)) return [[0, 0, 1]];
+		if (st.fourStar) return [[st.fourStar.pity, +st.fourStar.guaranteed, 1]];
+		const G = FOUR_STAR[b].featured > 0 ? 2 : 1;
+		const out: [number, number, number][] = [];
+		fourStarPrior(b, st.pity).forEach((w, x) => {
+			if (w > 0) out.push([Math.floor(x / G), x % G, w]);
+		});
+		return out;
+	};
 	prior.forEach((w, c) => {
 		if (w <= 0) return;
-		const s = enter(
-			{
-				i: 0,
-				cp: pity,
-				cg: +guaranteed,
-				c,
-				wp: plan.start.weapon.pity,
-				wg: +plan.start.weapon.guaranteed,
-				rp: plan.start.chronicled.pity,
-				k: 0,
-				a: 0,
-				b: 0,
-				fp: 0,
-				chart: 'A'
-			},
-			0
-		);
-		if (s) states.set(keyOf(s), { s, m: w });
+		for (const [c4, c4g, wc] of start4('character'))
+			for (const [w4, w4g, ww] of start4('weapon'))
+				for (const [r4, , wr] of start4('chronicled')) {
+					const s = enter(
+						{
+							i: 0,
+							cp: pity,
+							cg: +guaranteed,
+							c,
+							wp: plan.start.weapon.pity,
+							wg: +plan.start.weapon.guaranteed,
+							rp: plan.start.chronicled.pity,
+							c4,
+							c4g,
+							w4,
+							w4g,
+							r4,
+							k: 0,
+							a: 0,
+							b: 0,
+							fp: 0,
+							chart: 'A',
+							x: 0
+						},
+						0
+					);
+					if (s) states.set(keyOf(s), { s, m: w * wc * ww * wr });
+				}
 	});
 
 	/** Milestones of objective s.i already reached in state s. */
@@ -118,27 +268,61 @@ export function bruteForcePlan(
 			p[x][N] = reached[x];
 			q[x][N] = below[x];
 		}
+		const at = new Sums(C);
+		for (const { s, m } of states.values()) at.add(s.x, m);
+		// Finished plans keep the copies they had.
+		for (let c = 0; c < C; c++) dist[N * C + c] = at.get(c) + done.get(c);
 	};
 	record(0);
 
 	for (let N = 1; N <= maxN; N++) {
 		const next = new Map<string, { s: S; m: number }>();
-		const add = (s: S | null, m: number) => {
-			if (!s || m === 0) return;
+		const add = (s: S, m: number) => {
+			if (m === 0) return;
+			if (s.i === objs.length) {
+				done.add(s.x, m);
+				return;
+			}
 			const k = keyOf(s);
 			const e = next.get(k);
 			if (e) e.m += m;
 			else next.set(k, { s, m });
 		};
+		const gain = new Float64Array(tracked.length);
 		for (const { s, m } of states.values()) {
 			const o = objs[s.i];
+			const bn: PityBanner = o.kind;
+			// A 5★ pull drops no 4★, but 4★ pity advances; s5 is s after it.
+			const [p4, g4] = four(s, bn);
+			const s5 = track ? withFour(s, bn, Math.min(p4 + 1, FOUR_STAR[bn].hard), g4) : s;
+			/** A pull without a 5★, from state t (its 5★ pity already advanced). */
+			const miss = (t: S, w: number) => {
+				if (!track) return add(t, w);
+				const r4 = rate4(bn, p4 + 1);
+				const pf = g4 ? 1 : FOUR_STAR[bn].featured;
+				const feat = w * r4 * pf;
+				const off = w * r4 * (1 - pf);
+				tracked.forEach((_, j) => {
+					const sh = shares[j][s.i];
+					gain[j] += feat * sh.f + off * sh.o;
+				});
+				const item = counted ? shares[counted.j][s.i] : { f: 0, o: 0 };
+				if (t.x < C - 1) copyGain[N * C + t.x] += feat * item.f + off * item.o;
+				const more = { ...t, x: Math.min(t.x + 1, C - 1) };
+				const offG = FOUR_STAR[bn].featured > 0 ? 1 : 0;
+				add(withFour(t, bn, 0, 0), feat * (1 - item.f));
+				add(withFour(more, bn, 0, 0), feat * item.f);
+				add(withFour(t, bn, 0, offG), off * (1 - item.o));
+				add(withFour(more, bn, 0, offG), off * item.o);
+				if (r4 < 1) add(withFour(t, bn, Math.min(p4 + 1, FOUR_STAR[bn].hard), g4), w * (1 - r4));
+			};
 			if (o.kind === 'character') {
 				const r = rate('character', s.cp + 1);
-				if (r < 1) add({ ...s, cp: s.cp + 1 }, m * (1 - r));
+				if (r < 1) miss({ ...s, cp: s.cp + 1 }, m * (1 - r));
 				const hit = m * r;
 				const featured = (w: number, c2: number) => {
 					reached[flat[s.i] + s.k] += w;
-					const t: S = { ...s, cp: 0, cg: 0, c: c2, k: s.k + 1 };
+					const t: S = { ...s5, cp: 0, cg: 0, c: c2, k: s.k + 1 };
 					add(t.k === o.copies ? enter(t, s.i + 1) : t, w);
 				};
 				if (s.cg === 1) featured(hit, s.c);
@@ -146,26 +330,26 @@ export function bruteForcePlan(
 				else {
 					featured(hit * 0.5, Math.max(s.c - 1, 0));
 					if (rc[s.c] > 0) featured(hit * 0.5 * rc[s.c], 1);
-					if (rc[s.c] < 1) add({ ...s, cp: 0, cg: 1, c: s.c + 1 }, hit * 0.5 * (1 - rc[s.c]));
+					if (rc[s.c] < 1) add({ ...s5, cp: 0, cg: 1, c: s.c + 1 }, hit * 0.5 * (1 - rc[s.c]));
 				}
 				continue;
 			}
 			if (o.kind === 'chronicled') {
 				const r = rate('chronicled', s.rp + 1);
-				if (r < 1) add({ ...s, rp: s.rp + 1 }, m * (1 - r));
+				if (r < 1) miss({ ...s, rp: s.rp + 1 }, m * (1 - r));
 				const hit = m * r;
 				// The Designated Item: certain with the Fate Point, ½ without; anything else gives one.
 				const got = s.fp === 1 ? hit : hit * 0.5;
 				reached[flat[s.i] + s.k] += got;
-				const t: S = { ...s, rp: 0, fp: 0, k: s.k + 1 };
+				const t: S = { ...s5, rp: 0, fp: 0, k: s.k + 1 };
 				add(t.k === o.copies ? enter(t, s.i + 1) : t, got);
-				if (s.fp === 0) add({ ...s, rp: 0, fp: 1 }, hit * 0.5);
+				if (s.fp === 0) add({ ...s5, rp: 0, fp: 1 }, hit * 0.5);
 				continue;
 			}
 			// Weapon objective: the decision min-E took after the previous 5★ (or before the first).
 			const d = { fp: s.fp, chart: s.chart };
 			const r = rate('weapon', s.wp + 1);
-			if (r < 1) add({ ...s, wp: s.wp + 1 }, m * (1 - r));
+			if (r < 1) miss({ ...s, wp: s.wp + 1 }, m * (1 - r));
 			const hit = m * r;
 			const otherChart: Slot = d.chart === 'A' ? 'B' : 'A';
 			const items: [Slot | 'S', number][] =
@@ -196,15 +380,16 @@ export function bruteForcePlan(
 				const wg = item === 'S' ? 1 : 0;
 				if (a === 0 && b === 0) {
 					if (o.b > 0) reached[flat[s.i] + o.a + o.b] += w;
-					add(enter({ ...s, wp: 0, wg: 0, a, b }, s.i + 1), w);
+					add(enter({ ...s5, wp: 0, wg: 0, a, b }, s.i + 1), w);
 					continue;
 				}
 				const nd = minEDecision({ a, b, fp, chart: d.chart, g: wg === 1 });
-				add({ ...s, wp: 0, wg, a, b, fp: nd.fp, chart: nd.chart }, w);
+				add({ ...s5, wp: 0, wg, a, b, fp: nd.fp, chart: nd.chart }, w);
 			}
 		}
 		states = next;
 		record(N);
+		tracked.forEach((_, j) => (copies[j][N] = copies[j][N - 1] + gain[j]));
 	}
-	return { p, q };
+	return { p, q, copies, dist, gain: copyGain };
 }

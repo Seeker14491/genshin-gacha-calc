@@ -7,9 +7,12 @@ import {
 	EVENT_POOL,
 	currencyToPulls,
 	DEFAULT_COUNTER2_WIN,
+	defaultFourStarRole,
 	FIVE_STAR_RESULTS,
+	FOUR_STAR_ROLES,
 	MAX_HISTORY,
 	MAX_WEAPON_COPIES,
+	type ChronicledObjective,
 	type ChronicledPath,
 	type ConsLevel,
 	type Counter,
@@ -17,6 +20,8 @@ import {
 	type CurrencyBreakdown,
 	type CurrencySource,
 	type FiveStarResult,
+	type FourStarRole,
+	type FourStarType,
 	type Issue,
 	type PlanInput,
 	type Precision,
@@ -29,6 +34,8 @@ export const SCHEMA_VERSION = 1;
 export const MAX_OBJECTIVES = 8;
 export const MAX_NAME_LENGTH = 60;
 export const DEFAULT_MAXED_SHARE = 0.5;
+/** Tracked 4★s (PLAN.md §1.8). */
+export const MAX_FOUR_STARS = 8;
 
 export interface UiCharacter {
 	kind: 'character';
@@ -60,10 +67,11 @@ export interface UiChronicled {
 	/** Used only while this is the first Chronicled card (the live wish). */
 	banner: { fatePoints: 0 | 1 };
 	/**
-	 * The wish's 5★ characters (the Designated Item among them; character path only) and 4★
-	 * characters. Only Starglitter mode reads them; null while a field is empty.
+	 * The wish's 5★ characters (the Designated Item among them; character path only), 4★ characters
+	 * and 4★ weapons. Starglitter mode reads the characters, and a tracked 4★ in the wish's list the
+	 * 4★s of its type; null while a field is empty.
 	 */
-	pool: { characters5: number | null; characters4: number | null };
+	pool: { characters5: number | null; characters4: number | null; weapons4: number | null };
 }
 
 export type UiObjective = UiCharacter | UiWeapon | UiChronicled;
@@ -81,17 +89,29 @@ export interface UiBudget {
 		on: boolean;
 		/** Share of each group of non-target characters taken as already at C6 (the slider, 0–1). */
 		maxedShare: number;
-		/**
-		 * The Event Wishes' pools (an advanced setting); null follows the defaults (`EVENT_POOL`), so
-		 * a saved plan or a link keeps up with them. A field is null while empty.
-		 */
-		pool: UiEventPool | null;
 	};
 }
 
 export interface UiEventPool {
 	standard5: number | null;
 	characters4: number | null;
+	weapons4: number | null;
+}
+
+/** A banner's 4★ state at the start (PLAN.md §1.8); Unknown unless `known`. */
+export interface UiFourStarStart {
+	known: boolean;
+	pity: number | null;
+	guaranteed: boolean;
+}
+
+/** A 4★ whose copies the plan's pulls give (PLAN.md §1.8, §4.2). */
+export interface UiFourStar {
+	id: string;
+	name: string;
+	type: FourStarType;
+	/** Roles set by objective id; any other objective takes the default (`fourStarRole`). */
+	roles: Record<string, FourStarRole>;
 }
 
 export interface UiPlan {
@@ -101,12 +121,21 @@ export interface UiPlan {
 			pity: number | null;
 			guaranteed: boolean;
 			counter: Counter | 'unknown' | CounterEvidence;
+			fourStar: UiFourStarStart;
 		};
-		weapon: { pity: number | null; guaranteed: boolean };
-		/** Shared by the Chronicled and Lightrace Wishes. */
-		chronicled: { pity: number | null };
+		weapon: { pity: number | null; guaranteed: boolean; fourStar: UiFourStarStart };
+		/** Shared by the Chronicled and Lightrace Wishes, whose 4★s have no guarantee. */
+		chronicled: { pity: number | null; fourStar: Omit<UiFourStarStart, 'guaranteed'> };
 	};
 	objectives: UiObjective[];
+	/** Tracked 4★s, in the order they were added. */
+	fourStars: UiFourStar[];
+	/**
+	 * The Event Wishes' pools (an advanced setting, read by Starglitter mode and tracked 4★s); null
+	 * follows the defaults (`EVENT_POOL`), so a saved plan or a link keeps up with them. A field is
+	 * null while empty.
+	 */
+	pools: UiEventPool | null;
 	budget: UiBudget;
 	settings: {
 		/** 50/50 win chance at Radiance counter 2; null follows the model default. */
@@ -164,15 +193,23 @@ export function newChronicled(taken: Iterable<string> = []): UiChronicled {
 	};
 }
 
+export function newFourStar(taken: Iterable<string> = []): UiFourStar {
+	return { id: newId(taken), name: '', type: 'character', roles: {} };
+}
+
+const unknownFourStar = (): UiFourStarStart => ({ known: false, pity: 0, guaranteed: false });
+
 export function defaultPlan(): UiPlan {
 	return {
 		v: SCHEMA_VERSION,
 		start: {
-			character: { pity: 0, guaranteed: false, counter: 'unknown' },
-			weapon: { pity: 0, guaranteed: false },
-			chronicled: { pity: 0 }
+			character: { pity: 0, guaranteed: false, counter: 'unknown', fourStar: unknownFourStar() },
+			weapon: { pity: 0, guaranteed: false, fourStar: unknownFourStar() },
+			chronicled: { pity: 0, fourStar: { known: false, pity: 0 } }
 		},
 		objectives: [newCharacter()],
+		fourStars: [],
+		pools: null,
 		budget: {
 			mode: 'pulls',
 			pulls: 100,
@@ -180,7 +217,7 @@ export function defaultPlan(): UiPlan {
 				amounts: { fates: 0, primogems: 0, crystals: 0, starglitter: 0 },
 				include: { fates: true, primogems: true, crystals: true, starglitter: true }
 			},
-			starglitter: { on: false, maxedShare: DEFAULT_MAXED_SHARE, pool: null }
+			starglitter: { on: false, maxedShare: DEFAULT_MAXED_SHARE }
 		},
 		settings: { counter2Win: null, precision: 2 },
 		history: { results: [], sinceV5: false, lostBeforeV5: null }
@@ -205,6 +242,32 @@ export function weaponNames(o: UiWeapon, index: number): Record<WeaponSlot, stri
 export function chronicledName(o: UiChronicled, index: number): string {
 	return o.name.trim() || `${o.path === 'character' ? 'Character' : 'Weapon'} ${index + 1}`;
 }
+
+/** An objective's title, as on its card. */
+export function objectiveTitle(o: UiObjective, index: number): string {
+	if (o.kind === 'character') return characterName(o, index);
+	if (o.kind === 'chronicled') return chronicledName(o, index);
+	const n = weaponNames(o, index);
+	return o.secondary ? `${n.primary} + ${n.secondary}` : n.primary;
+}
+
+/** A tracked 4★'s role on objective `index`: as set, else the default (PLAN.md §4.2). */
+export function fourStarRole(plan: UiPlan, f: UiFourStar, index: number): FourStarRole {
+	const o = plan.objectives[index];
+	// A plain read, which the state proxy tracks even before the role is set (`Object.hasOwn` isn't
+	// tracked for a missing key). What an id inherits from Object is no role, so it can't pass.
+	const set = f.roles[o.id];
+	if (set && FOUR_STAR_ROLES[o.kind].includes(set)) return set;
+	return defaultFourStarRole(
+		plan.objectives.map((x) => x.kind),
+		index,
+		f.type
+	);
+}
+
+/** Whether a tracked 4★ of `type` is in the list of the Chronicled objective at `index`. */
+export const inWishList = (plan: UiPlan, index: number, type: FourStarType) =>
+	plan.fourStars.some((f) => f.type === type && fourStarRole(plan, f, index) === 'in-list');
 
 export const firstWeaponIndex = (plan: UiPlan) =>
 	plan.objectives.findIndex((o) => o.kind === 'weapon');
@@ -288,6 +351,14 @@ export function uiIssues(plan: UiPlan): Issue[] {
 			message: `A plan can have at most ${MAX_OBJECTIVES} objectives.`
 		});
 	}
+	if (plan.fourStars.length > MAX_FOUR_STARS) {
+		issues.push({
+			severity: 'error',
+			path: 'fourStars',
+			code: 'too-many-four-stars',
+			message: `A plan can count at most ${MAX_FOUR_STARS} 4★s.`
+		});
+	}
 	return issues;
 }
 
@@ -301,19 +372,29 @@ export function starglitterLeftover(plan: UiPlan): number {
 	return budgetView(plan).breakdown?.starglitterLeft ?? 0;
 }
 
-/** The engine input. Empty number fields become NaN, which the engine reports as range errors. */
+/**
+ * The engine input. Empty number fields become NaN, which the engine reports as range errors. Fields
+ * show only where something reads them, so only those are sent and can hold an error.
+ */
 export function toPlanInput(plan: UiPlan): PlanInput {
 	const n = (x: number | null) => x ?? NaN;
 	const first = firstWeaponIndex(plan);
 	const firstChronicled = firstChronicledIndex(plan);
+	const sgOn = plan.budget.starglitter.on;
+	const tracked = plan.fourStars.length > 0;
+	/** A banner's 4★ start, sent only when entered and read. */
+	const fourStar = (s: UiFourStarStart) =>
+		tracked && s.known ? { fourStar: { pity: n(s.pity), guaranteed: s.guaranteed } } : {};
+	const { character: ch, weapon: wp, chronicled: rp } = plan.start;
 	const input: PlanInput = {
 		start: {
 			character: {
-				pity: n(plan.start.character.pity),
-				guaranteed: plan.start.character.guaranteed,
-				counter: plan.start.character.counter
+				pity: n(ch.pity),
+				guaranteed: ch.guaranteed,
+				counter: ch.counter,
+				...fourStar(ch.fourStar)
 			},
-			weapon: { pity: n(plan.start.weapon.pity), guaranteed: plan.start.weapon.guaranteed }
+			weapon: { pity: n(wp.pity), guaranteed: wp.guaranteed, ...fourStar(wp.fourStar) }
 		},
 		objectives: plan.objectives.map((o, i) => {
 			if (o.kind === 'character') {
@@ -321,13 +402,17 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 			}
 			if (o.kind === 'chronicled') {
 				const { banner, pool, ...rest } = o;
+				const sent: NonNullable<ChronicledObjective['pool']> = {
+					...(sgOn && { characters5: n(pool.characters5) }),
+					...((sgOn || inWishList(plan, i, 'character')) && {
+						characters4: n(pool.characters4)
+					}),
+					...(inWishList(plan, i, 'weapon') && { weapons4: n(pool.weapons4) })
+				};
 				return {
 					...rest,
 					...(i === firstChronicled && { banner: { ...banner } }),
-					// Its fields show only in Starglitter mode, so only then can they hold an error.
-					...(plan.budget.starglitter.on && {
-						pool: { characters5: n(pool.characters5), characters4: n(pool.characters4) }
-					})
+					...(Object.keys(sent).length && { pool: sent })
 				};
 			}
 			return {
@@ -340,14 +425,33 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 		})
 	};
 	// Its pity field shows only with a Chronicled card, so only then can it hold an error.
-	if (firstChronicled >= 0) input.start.chronicled = { pity: n(plan.start.chronicled.pity) };
-	if (plan.budget.starglitter.on) {
-		const { maxedShare, pool } = plan.budget.starglitter;
-		input.starglitter = {
-			maxedShare,
-			leftover: starglitterLeftover(plan),
-			...(pool && { pool: { standard5: n(pool.standard5), characters4: n(pool.characters4) } })
+	if (firstChronicled >= 0) {
+		input.start.chronicled = {
+			pity: n(rp.pity),
+			...(tracked && rp.fourStar.known && { fourStar: { pity: n(rp.fourStar.pity) } })
 		};
+	}
+	if (sgOn) {
+		input.starglitter = {
+			maxedShare: plan.budget.starglitter.maxedShare,
+			leftover: starglitterLeftover(plan)
+		};
+	}
+	// The 5★ pool only Starglitter mode reads, the 4★ weapons only tracked 4★s.
+	if (plan.pools && (sgOn || tracked)) {
+		const p = plan.pools;
+		input.pools = {
+			...(sgOn && { standard5: n(p.standard5) }),
+			characters4: n(p.characters4),
+			...(tracked && { weapons4: n(p.weapons4) })
+		};
+	}
+	if (tracked) {
+		input.fourStars = plan.fourStars.map((f) => ({
+			id: f.id,
+			type: f.type,
+			roles: Object.fromEntries(plan.objectives.map((o, i) => [o.id, fourStarRole(plan, f, i)]))
+		}));
 	}
 	if (plan.settings.counter2Win !== null) {
 		input.model = { radianceCounter2Win: plan.settings.counter2Win };
@@ -432,9 +536,17 @@ function sanitizeTarget(x: unknown, fallback: WeaponTarget): WeaponTarget {
 	};
 }
 
+/**
+ * An id as saved, or '' to give it a new one: word characters and dashes, and no Object property,
+ * since 4★ roles are stored under objective ids (`__proto__` would set the prototype, and a missing
+ * `constructor` would read Object's).
+ */
+const savedId = (x: unknown): string =>
+	typeof x === 'string' && /^[\w-]{1,32}$/.test(x) && !(x in Object.prototype) ? x : '';
+
 function sanitizeObjective(x: unknown): UiObjective | null {
 	if (!isObj(x)) return null;
-	const id = typeof x.id === 'string' && /^[\w-]{1,32}$/.test(x.id) ? x.id : '';
+	const id = savedId(x.id);
 	if (x.kind === 'character') {
 		return {
 			kind: 'character',
@@ -449,7 +561,7 @@ function sanitizeObjective(x: unknown): UiObjective | null {
 		const levels = chronicledLevels(path);
 		const banner = isObj(x.banner) ? x.banner : {};
 		const pool = isObj(x.pool) ? x.pool : {};
-		const { characters5, characters4 } = CHRONICLED_POOL.default;
+		const { characters5, characters4, weapons4 } = CHRONICLED_POOL.default;
 		return {
 			kind: 'chronicled',
 			id,
@@ -460,7 +572,8 @@ function sanitizeObjective(x: unknown): UiObjective | null {
 			banner: { fatePoints: oneOf(banner.fatePoints, [0, 1] as const, 0) },
 			pool: {
 				characters5: numOrNull(pool.characters5, characters5),
-				characters4: numOrNull(pool.characters4, characters4)
+				characters4: numOrNull(pool.characters4, characters4),
+				weapons4: numOrNull(pool.weapons4, weapons4)
 			}
 		};
 	}
@@ -496,14 +609,22 @@ export function sanitizePlan(raw: unknown): UiPlan {
 	const include = isObj(currency.include) ? currency.include : {};
 	const settings = isObj(raw.settings) ? raw.settings : {};
 	const sg = isObj(budget.starglitter) ? budget.starglitter : {};
-	const sgPool = isObj(sg.pool) ? sg.pool : null;
+	const pools = isObj(raw.pools) ? raw.pools : null;
+	const pool = (field: keyof UiEventPool) => numOrNull(pools?.[field], EVENT_POOL.default[field]);
 
 	const objectives: UiObjective[] = [];
 	const ids = new Set<string>();
+	/** Objective ids replaced on the way in, for the 4★ roles saved under them. */
+	const renamed = new Map<string, string>();
 	for (const o of Array.isArray(raw.objectives) ? raw.objectives : []) {
 		const s = sanitizeObjective(o);
 		if (!s) continue;
-		if (!s.id || ids.has(s.id)) s.id = newId(ids);
+		if (!s.id || ids.has(s.id)) {
+			const was = isObj(o) && typeof o.id === 'string' ? o.id : null;
+			s.id = newId(ids);
+			// An invalid id's roles follow it; a repeated one's stay with its first objective.
+			if (was !== null && !ids.has(was) && !renamed.has(was)) renamed.set(was, s.id);
+		}
 		ids.add(s.id);
 		objectives.push(s);
 		if (objectives.length === MAX_OBJECTIVES) break;
@@ -518,12 +639,26 @@ export function sanitizePlan(raw: unknown): UiPlan {
 				guaranteed: bool(ch.guaranteed, false),
 				counter: isObj(ch.counter)
 					? sanitizeEvidence(ch.counter)
-					: oneOf(ch.counter, [0, 1, 2, 3, 'unknown'] as const, 'unknown')
+					: oneOf(ch.counter, [0, 1, 2, 3, 'unknown'] as const, 'unknown'),
+				fourStar: sanitizeFourStarStart(ch.fourStar)
 			},
-			weapon: { pity: numOrNull(wp.pity, 0), guaranteed: bool(wp.guaranteed, false) },
-			chronicled: { pity: numOrNull(rp.pity, 0) }
+			weapon: {
+				pity: numOrNull(wp.pity, 0),
+				guaranteed: bool(wp.guaranteed, false),
+				fourStar: sanitizeFourStarStart(wp.fourStar)
+			},
+			chronicled: {
+				pity: numOrNull(rp.pity, 0),
+				fourStar: (({ known, pity }) => ({ known, pity }))(sanitizeFourStarStart(rp.fourStar))
+			}
 		},
 		objectives: Array.isArray(raw.objectives) ? objectives : d.objectives,
+		fourStars: sanitizeFourStars(raw.fourStars, objectives, renamed),
+		pools: pools && {
+			standard5: pool('standard5'),
+			characters4: pool('characters4'),
+			weapons4: pool('weapons4')
+		},
 		budget: {
 			mode: oneOf(budget.mode, ['pulls', 'currency'] as const, 'pulls'),
 			pulls: numOrNull(budget.pulls, d.budget.pulls),
@@ -537,11 +672,7 @@ export function sanitizePlan(raw: unknown): UiPlan {
 			},
 			starglitter: {
 				on: bool(sg.on, false),
-				maxedShare: num(sg.maxedShare, DEFAULT_MAXED_SHARE),
-				pool: sgPool && {
-					standard5: numOrNull(sgPool.standard5, EVENT_POOL.default.standard5),
-					characters4: numOrNull(sgPool.characters4, EVENT_POOL.default.characters4)
-				}
+				maxedShare: num(sg.maxedShare, DEFAULT_MAXED_SHARE)
 			}
 		},
 		settings: {
@@ -550,6 +681,50 @@ export function sanitizePlan(raw: unknown): UiPlan {
 		},
 		history: sanitizeHistory(raw.history)
 	};
+}
+
+function sanitizeFourStarStart(raw: unknown): UiFourStarStart {
+	const x = isObj(raw) ? raw : {};
+	return {
+		known: bool(x.known, false),
+		pity: numOrNull(x.pity, 0),
+		guaranteed: bool(x.guaranteed, false)
+	};
+}
+
+/**
+ * Tracked 4★s, with roles kept only for the plan's objectives and valid on their kind, following
+ * the objectives whose ids were replaced (`renamed`).
+ */
+function sanitizeFourStars(
+	raw: unknown,
+	objectives: UiObjective[],
+	renamed: Map<string, string>
+): UiFourStar[] {
+	const kinds = new Map(objectives.map((o) => [o.id, o.kind]));
+	const out: UiFourStar[] = [];
+	const ids = new Set<string>();
+	for (const x of Array.isArray(raw) ? raw : []) {
+		if (!isObj(x)) continue;
+		let id = savedId(x.id);
+		if (!id || ids.has(id)) id = newId(ids);
+		ids.add(id);
+		const roles: Record<string, FourStarRole> = {};
+		for (const [key, role] of Object.entries(isObj(x.roles) ? x.roles : {})) {
+			const objective = renamed.get(key) ?? key;
+			const kind = kinds.get(objective);
+			if (kind && (FOUR_STAR_ROLES[kind] as readonly unknown[]).includes(role))
+				roles[objective] = role as FourStarRole;
+		}
+		out.push({
+			id,
+			name: str(x.name),
+			type: oneOf(x.type, ['character', 'weapon'] as const, 'character'),
+			roles
+		});
+		if (out.length === MAX_FOUR_STARS) break;
+	}
+	return out;
 }
 
 /** 5★ results, keeping only valid ones. */

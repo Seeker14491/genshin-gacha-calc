@@ -16,6 +16,10 @@ import {
 } from './model/params';
 import { intervalMax, intervalPmf, meanInterval, rate } from './model/pity';
 import { fiveStarPullLoss, fourStarRates, fourStarRefundShare } from './model/starglitter';
+import { mean } from './dist/pmf';
+import { computePlan } from './plan/compute';
+import { computeFourStars } from './plan/fourstar';
+import type { FourStarStart, Objective, PlanInput } from './plan/types';
 
 /** In-game "Details" figures: base 5★ rate, consolidated rate (with pity) and hard pity. */
 export const OFFICIAL: Readonly<
@@ -204,3 +208,51 @@ export const STARGLITTER_VALIDATION: {
 		{ plan: 'C1, then Chronicled C0, then R1', t: 0.25, maxGap: 0.052, sigma: 0.013 }
 	]
 };
+
+/**
+ * One featured 4★'s expected copies over single objectives (PLAN.md §1.8), from pity 0 and counter
+ * 1, its 4★ state unknown unless given: by each objective's end, and the long-run rate per pull
+ * (with 5★s taking priority) that they equal there, the copies over the expected pulls. `atLeast[k −
+ * 1]` is the chance of at least k copies by the end (§2.11), k = 1 … the cap.
+ */
+export function fourStarCopyFacts() {
+	const run = (objective: Objective, type: 'character' | 'weapon', fourStar?: FourStarStart) => {
+		const input: PlanInput = {
+			start: {
+				character: { pity: 0, guaranteed: false, counter: 1, ...(fourStar && { fourStar }) },
+				weapon: { pity: 0, guaranteed: false }
+			},
+			objectives: [objective],
+			fourStars: [{ id: 'x', type }]
+		};
+		const r = computeFourStars(input)![0];
+		const pulls = mean(computePlan(input).milestones.at(-1)!.pmf);
+		const C = r.cap + 1;
+		const end = r.dist!.subarray(r.dist!.length - C);
+		const atLeast = Array.from({ length: r.cap }, (_, k) =>
+			end.subarray(k + 1).reduce((a, x) => a + x, 0)
+		);
+		return { copies: r.total, perPull: r.total / pulls, atLeast };
+	};
+	const char = (target: number): Objective => ({
+		kind: 'character',
+		id: 'c',
+		name: 'c',
+		current: -1,
+		target
+	});
+	const weapon = (target: number): Objective => ({
+		kind: 'weapon',
+		id: 'w',
+		primary: { name: 'w', current: 0, target }
+	});
+	return {
+		C0: run(char(0), 'character'),
+		C6: run(char(6), 'character'),
+		R1: run(weapon(1), 'weapon'),
+		R5: run(weapon(5), 'weapon'),
+		/** A C0 with the 4★ due and guaranteed featured, and from a 4★ just pulled with no guarantee. */
+		C0due: run(char(0), 'character', { pity: 9, guaranteed: true }),
+		C0fresh: run(char(0), 'character', { pity: 0, guaranteed: false })
+	};
+}

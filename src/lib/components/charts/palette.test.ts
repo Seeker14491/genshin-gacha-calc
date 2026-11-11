@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { hexToOklch, milestoneColors, objectiveColor, oklchHex, SLOTS } from './palette';
+import {
+	fourStarColor,
+	hexToOklch,
+	milestoneColors,
+	objectiveColor,
+	oklchHex,
+	SLOTS
+} from './palette';
 
 const SURFACE = { light: '#ffffff', dark: '#1a1815' } as const;
 const MODES = ['light', 'dark'] as const;
@@ -21,6 +28,12 @@ describe('palette', () => {
 	it('assigns slots in their fixed order', () => {
 		expect(SLOTS).toHaveLength(8);
 		SLOTS.forEach((s, i) => expect(objectiveColor(i)).toBe(s));
+	});
+
+	it('gives 4★ lines the slots in reverse order, apart from the first four objectives', () => {
+		SLOTS.forEach((s, i) => expect(fourStarColor(SLOTS.length - 1 - i)).toBe(s));
+		const objectives = new Set([0, 1, 2, 3].map(objectiveColor));
+		for (let i = 0; i < 4; i++) expect(objectives.has(fourStarColor(i))).toBe(false);
 	});
 
 	it('OKLCH round-trips in-gamut colors', () => {

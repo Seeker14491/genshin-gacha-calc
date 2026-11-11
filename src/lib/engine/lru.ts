@@ -20,6 +20,10 @@ export class Lru<V> {
 		this.map.set(key, v);
 	}
 
+	clear(): void {
+		this.map.clear();
+	}
+
 	/** The entry for `key`, made and stored when missing. */
 	getOr(key: string, make: () => V): V {
 		let v = this.get(key);

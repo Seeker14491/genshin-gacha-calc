@@ -1,14 +1,27 @@
 // Derived views of a PlanResult for the results panels and charts (PLAN.md §4.3). Pure functions
 // of the engine output and a budget, so the budget line can be dragged without recomputing.
 import {
+	COPY_CAP,
+	fourStarName,
 	mean,
 	probAt,
 	quantile,
+	type FourStarResult,
+	type FourStarRole,
+	type FourStarType,
 	type MilestoneResult,
 	type PlanResult,
 	type Prob
 } from '#lib/engine/index.js';
-import { milestoneColors, type ModeColor } from '../components/charts/palette.js';
+import {
+	fourStarColor,
+	fourStarColors,
+	milestoneColors,
+	NONE_COLOR,
+	type ModeColor
+} from '../components/charts/palette.js';
+import type { EngineUpdate } from '../worker/client.js';
+import { objectiveTitle, type UiPlan } from './schema.js';
 
 export type Unit = PlanResult['unit'];
 
@@ -76,6 +89,17 @@ export function outcomesAt(result: PlanResult, N: number): OutcomeStep[] {
 	return out;
 }
 
+/** The outcome bar's steps for the objectives at N: ids and colors as their milestones'. */
+export function outcomeSteps(result: PlanResult, series: Series[], N: number) {
+	const colorOf = new Map(series.map((s) => [s.m.id, s.color]));
+	return outcomesAt(result, N).map((o) => ({
+		id: o.m ? o.m.id : 'none',
+		label: o.m ? o.m.label : 'No milestone yet',
+		color: o.m ? colorOf.get(o.m.id)! : NONE_COLOR,
+		prob: o.prob
+	}));
+}
+
 const flip = (x: Prob): Prob => ({
 	p: x.q,
 	q: x.p,
@@ -97,25 +121,38 @@ function stopAt(here: Prob, next: Prob): Prob {
 
 // -- Pulls needed ---------------------------------------------------------------------------------
 
+/**
+ * A milestone's pulls needed. A capped curve (a 4★'s copies) has no mean, and no quantile it never
+ * reaches: those are null.
+ */
 export interface PullsNeeded {
 	possibleFrom: number;
+	/** Or, for a capped curve, where it levels off: the plan's last guarantee. */
 	guaranteedFrom: number;
-	mean: number;
+	mean: number | null;
 	/** Smallest N with P(reached within N) ≥ x, for x = 5%, 25%, 50%, 75%, 95%. */
-	q05: number;
-	q25: number;
-	median: number;
-	q75: number;
-	q95: number;
+	q05: number | null;
+	q25: number | null;
+	median: number | null;
+	q75: number | null;
+	q95: number | null;
 }
 
-export const quantileOf = (m: MilestoneResult, x: number) => quantile(m.cdf, m.sf, x);
+/** Smallest N with P(reached within N) ≥ x; null if a capped curve never gets there. */
+export function quantileOf(m: MilestoneResult, x: number): number | null {
+	if (m.capped) {
+		const end = m.guaranteedFrom;
+		// The same side quantile() reads.
+		if (x <= 0.5 ? m.cdf[end] < x : m.sf[end] > 1 - x) return null;
+	}
+	return quantile(m.cdf, m.sf, x);
+}
 
 export function pullsNeeded(m: MilestoneResult): PullsNeeded {
 	return {
 		possibleFrom: m.possibleFrom,
 		guaranteedFrom: m.guaranteedFrom,
-		mean: mean(m.pmf),
+		mean: m.capped ? null : mean(m.pmf),
 		q05: quantileOf(m, 0.05),
 		q25: quantileOf(m, 0.25),
 		median: quantileOf(m, 0.5),
@@ -150,8 +187,8 @@ export interface TableRow {
 	m: MilestoneResult;
 	atBudget: Prob | null;
 	needed: PullsNeeded;
-	/** Pulls needed for the chosen confidence. */
-	atConfidence: number;
+	/** Pulls needed for the chosen confidence; null if a capped curve never gets there. */
+	atConfidence: number | null;
 }
 
 export function tableRows(
@@ -165,4 +202,219 @@ export function tableRows(
 		needed: pullsNeeded(m),
 		atConfidence: quantileOf(m, confidence)
 	}));
+}
+
+/** A tracked 4★'s expected copies, as the panel and the table show them (PLAN.md §4.3). */
+export interface FourStarRow {
+	id: string;
+	name: string;
+	/**
+	 * E[copies] within the pulls read at; null in Starglitter mode (the budget is in fates) or
+	 * without a count to read at.
+	 */
+	within: number | null;
+	/** By the plan's end; null until the first result for this 4★ arrives. */
+	total: number | null;
+	/** Plan-end copies from each objective it can come from, in plan order. */
+	byObjective: { objectiveId: string; title: string; role: FourStarRole; total: number }[];
+}
+
+/**
+ * A tracked 4★'s latest result, matched by id (a newer one may be pending). One counted for the
+ * other type, before a type change's results arrive, is no result for it.
+ */
+const resultOf = (results: FourStarResult[] | null, f: UiPlan['fourStars'][number]) =>
+	results?.find((x) => x.id === f.id && x.cap === COPY_CAP[f.type]) ?? null;
+
+/** The plan's tracked 4★s with their latest results, matched by id (a newer one may be pending). */
+export function fourStarRows(
+	plan: UiPlan,
+	results: FourStarResult[] | null,
+	unit: Unit,
+	at: number | null
+): FourStarRow[] {
+	const index = new Map(plan.objectives.map((o, i) => [o.id, i]));
+	return plan.fourStars.map((f, j) => {
+		const r = resultOf(results, f);
+		const name = fourStarName(f.name, f.type, j);
+		if (!r) return { id: f.id, name, within: null, total: null, byObjective: [] };
+		return {
+			id: f.id,
+			name,
+			within: unit === 'pulls' && at !== null ? copiesAt(r, at) : null,
+			total: r.total,
+			byObjective: r.byObjective.flatMap((b) => {
+				const i = index.get(b.objectiveId);
+				if (i === undefined || b.role === 'none') return [];
+				return [{ ...b, title: objectiveTitle(plan.objectives[i], i) }];
+			})
+		};
+	});
+}
+
+/** E[copies within N pulls]; flat at the plan-end total past the plan's last guarantee. */
+export function copiesAt(r: FourStarResult, N: number): number {
+	return r.expected[Math.min(Math.max(0, Math.floor(N)), r.expected.length - 1)];
+}
+
+// -- Tracked 4★s' copy counts (PLAN.md §2.11) -----------------------------------------------------
+
+/** The constellation or refinement k copies of a 4★ reach. */
+export const copyLabel = (name: string, type: FourStarType, k: number) =>
+	type === 'character' ? `${name} C${k - 1}` : `${name} R${k}`;
+
+/** A copy milestone's id: `4★:<item>:<k>`, never an objective's. */
+export const copyId = (itemId: string, k: number) => `4★:${itemId}:${k}`;
+
+/**
+ * A counted 4★'s milestones "at least k copies", k = 1 … cap, as curves over the pulls that level off
+ * where the plan's pulls end (`capped`). Each N's cdf sums the counts from k up and its sf those below
+ * k; the pmf, the chance the k-th copy comes on pull N, is the engine's `gain` at k − 1. All three are
+ * sums of non-negative terms, none a difference. Milestones the plan can't reach are left out.
+ */
+export function copyMilestones(
+	r: FourStarResult,
+	name: string,
+	type: FourStarType,
+	index: number
+): MilestoneResult[] {
+	const { dist, gain } = r;
+	if (!dist || !gain) return [];
+	const C = r.cap + 1;
+	const last = dist.length / C - 1;
+	const out: MilestoneResult[] = [];
+	for (let k = 1; k <= r.cap; k++) {
+		const cdf = new Float64Array(last + 1);
+		const sf = new Float64Array(last + 1);
+		for (let N = 0; N <= last; N++) {
+			let below = 0;
+			let from = 0;
+			for (let c = 0; c < C; c++) {
+				if (c < k) below += dist[N * C + c];
+				else from += dist[N * C + c];
+			}
+			cdf[N] = from;
+			sf[N] = below;
+		}
+		let possibleFrom = 0;
+		while (possibleFrom <= last && cdf[possibleFrom] === 0) possibleFrom++;
+		if (possibleFrom > last) continue;
+		const p = new Float64Array(last + 1 - possibleFrom);
+		for (let N = possibleFrom; N <= last; N++) p[N - possibleFrom] = gain[N * C + k - 1];
+		out.push({
+			id: copyId(r.id, k),
+			objectiveId: r.id,
+			objectiveIndex: index,
+			label: copyLabel(name, type, k),
+			kind: 'copy',
+			copy: k,
+			level: type === 'character' ? k - 1 : k,
+			possibleFrom,
+			guaranteedFrom: last,
+			capped: true,
+			cdf,
+			sf,
+			pmf: { start: possibleFrom, p }
+		});
+	}
+	return out;
+}
+
+/** A tracked 4★ with its latest results, matched by id (newer ones may be pending). */
+export interface FourStarItem {
+	id: string;
+	name: string;
+	type: FourStarType;
+	/** Its place in the list, which picks its hue. */
+	index: number;
+	color: ModeColor;
+	/** Null until the first result for it arrives. */
+	r: FourStarResult | null;
+	/** Its copy milestones, each with a ramp color; null until counted. */
+	series: Series[] | null;
+}
+
+/** The plan's tracked 4★s, in list order. */
+export function fourStarItems(plan: UiPlan, results: FourStarResult[] | null): FourStarItem[] {
+	return plan.fourStars.map((f, j) => {
+		const r = resultOf(results, f);
+		const name = fourStarName(f.name, f.type, j);
+		const item = { id: f.id, name, type: f.type, index: j, color: fourStarColor(j), r };
+		if (!r?.dist) return { ...item, series: null };
+		const colors = fourStarColors(j, r.cap);
+		const series = copyMilestones(r, name, f.type, j).map((m) => ({
+			m,
+			color: colors[m.copy - 1],
+			step: m.copy - 1
+		}));
+		return { ...item, series };
+	});
+}
+
+/**
+ * P(exactly c copies within N pulls), c = 0 … cap, the last meaning cap or more: where a tracked 4★
+ * ends up. Read straight off the counts, with q the sum of the others; a count of exactly 0 is
+ * impossible and one of exactly 1 certain, as the DP adds only positive terms. Step ids are the copy
+ * milestones', so highlights match.
+ */
+export function copyOutcomesAt(item: FourStarItem, N: number) {
+	const r = item.r;
+	if (!r?.dist) return [];
+	const C = r.cap + 1;
+	const last = r.dist.length / C - 1;
+	const row = r.dist.subarray(
+		Math.min(Math.max(0, N), last) * C,
+		(Math.min(Math.max(0, N), last) + 1) * C
+	);
+	const colors = fourStarColors(item.index, r.cap);
+	return Array.from(row, (p, c) => {
+		let q = 0;
+		row.forEach((x, i) => i !== c && (q += x));
+		const prob: Prob = { p, q, exact: p === 0 ? 'zero' : q === 0 ? 'one' : null };
+		return {
+			id: c ? copyId(item.id, c) : `4★:${item.id}:none`,
+			label: c ? copyLabel(item.name, item.type, c) : 'No copies',
+			color: c ? colors[c - 1] : NONE_COLOR,
+			prob
+		};
+	});
+}
+
+/**
+ * Whether the 4★ results on screen are a previous input's, and why the latest input's 4★ part
+ * failed. From an edit on, while its plan is queued or computing (`computing`), the 4★ results are
+ * pending, and an earlier failure is no longer this input's to report.
+ */
+export function fourStarStatus(
+	engine: Pick<EngineUpdate, 'fourStarsPending' | 'countsPending' | 'fourStarsError'> | null,
+	computing: boolean
+): { pending: boolean; error: string | null } {
+	if (computing) return { pending: true, error: null };
+	return {
+		pending: !!engine && (engine.fourStarsPending || engine.countsPending),
+		error: engine?.fourStarsError ?? null
+	};
+}
+
+/**
+ * What a tracked 4★'s panel says in place of its milestones, or null when it shows them. While newer
+ * results are on their way, an empty set of milestones is a previous input's, so it says the copies
+ * are being counted rather than that there can be none.
+ */
+export function copyNote(
+	item: FourStarItem,
+	row: FourStarRow,
+	pending: boolean,
+	error: string | null
+): string | null {
+	if (item.series === null) return row.total !== null && !error ? 'Counting copies…' : null;
+	if (item.series.length) return null;
+	return pending ? 'Counting copies…' : 'The plan’s pulls can’t give a copy.';
+}
+
+/** Expected copies: two decimals, two significant figures below 0.1. */
+export function formatCopies(x: number): string {
+	if (x <= 0) return '0';
+	if (x < 1e-4) return '< 0.0001';
+	return x < 0.1 ? x.toPrecision(2) : x.toFixed(2);
 }

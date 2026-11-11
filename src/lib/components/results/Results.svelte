@@ -2,10 +2,13 @@
 	// The results column: states (errors, computing), then the budget panel, the charts and the table.
 	// With room for two columns, the panel and the table go left and the charts, stacked on one x
 	// frame, right. While a newer result is on its way the previous one stays, dimmed (no skeleton
-	// flash).
+	// flash); so do the 4★ results while their engine messages are on their way.
+	// With tracked 4★s, tabs switch all three between the 5★ objectives and the 4★s' copy milestones
+	// (PLAN.md §4.3); the panel's header, the pull count read at and the x range stay. In Starglitter
+	// mode the 4★ tab has no charts: its copies are read at the plan's end.
 	import { store } from '#lib/state/plan.svelte.js';
 	import { FFT_FLOOR, sci } from '#lib/engine/index.js';
-	import { seriesOf } from '#lib/state/results.js';
+	import { fourStarItems, fourStarRows, fourStarStatus, seriesOf } from '#lib/state/results.js';
 	import PullCharts from '../charts/PullCharts.svelte';
 	import AtBudget from './AtBudget.svelte';
 	import ResultsTable from './ResultsTable.svelte';
@@ -14,6 +17,46 @@
 	const series = $derived(result ? seriesOf(result) : []);
 	const errors = $derived(store.issues.filter((i) => i.severity === 'error'));
 	const stale = $derived(store.computing && !!result);
+	const fourStars = $derived(
+		result ? fourStarRows(store.plan, store.engine?.fourStars ?? null, result.unit, store.at) : []
+	);
+	const items = $derived(fourStarItems(store.plan, store.engine?.fourStars ?? null));
+	const copySeries = $derived(items.flatMap((i) => i.series ?? []));
+	// The 4★ results are a previous request's from the edit on: during the debounce and the plan's
+	// computation too, before the plan message says they are pending; an earlier failure is then
+	// no longer this input's.
+	const fourStarState = $derived(fourStarStatus(store.engine, store.computing));
+	const fourStarsPending = $derived(fourStarState.pending);
+	const fourStarsError = $derived(fourStarState.error);
+
+	const TABS = [
+		{ value: 'objectives', label: '5★ objectives' },
+		{ value: 'copies', label: '4★ copies' }
+	] as const;
+	const tracked = $derived(store.plan.fourStars.length > 0);
+	const tab = $derived(tracked ? store.resultsTab : 'objectives');
+	const copiesTab = $derived(tab === 'copies');
+	const charts = $derived(!copiesTab || (result?.unit === 'pulls' && copySeries.length > 0));
+
+	let tablist: HTMLDivElement | undefined = $state();
+	/** Arrow keys, Home and End move between the tabs (the ARIA tabs pattern). */
+	function onTabKey(e: KeyboardEvent) {
+		const i = TABS.findIndex((t) => t.value === tab);
+		const next =
+			e.key === 'ArrowRight'
+				? (i + 1) % TABS.length
+				: e.key === 'ArrowLeft'
+					? (i + TABS.length - 1) % TABS.length
+					: e.key === 'Home'
+						? 0
+						: e.key === 'End'
+							? TABS.length - 1
+							: null;
+		if (next === null) return;
+		e.preventDefault();
+		store.resultsTab = TABS[next].value;
+		tablist?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+	}
 </script>
 
 {#if errors.length}
@@ -52,35 +95,94 @@
 		<p class="text-sm text-muted">Add an objective to see its odds.</p>
 	</section>
 {:else}
+	{#if tracked}
+		<div
+			bind:this={tablist}
+			role="tablist"
+			aria-label="Results"
+			class="mb-4 inline-flex rounded-md border border-line bg-sunken p-0.5"
+		>
+			{#each TABS as t (t.value)}
+				<button
+					type="button"
+					role="tab"
+					id="results-tab-{t.value}"
+					aria-selected={tab === t.value}
+					aria-controls="results-panel"
+					tabindex={tab === t.value ? 0 : -1}
+					class="rounded-[5px] px-3 py-1 text-sm font-medium {tab === t.value
+						? 'bg-surface text-ink shadow-xs'
+						: 'text-muted'}"
+					onclick={() => (store.resultsTab = t.value)}
+					onkeydown={onTabKey}>{t.label}</button
+				>
+			{/each}
+		</div>
+	{/if}
 	<div
+		id="results-panel"
+		role={tracked ? 'tabpanel' : undefined}
+		aria-labelledby={tracked ? `results-tab-${tab}` : undefined}
 		class="grid grid-cols-1 gap-6 transition-opacity @min-[68rem]:grid-cols-2 @min-[68rem]:grid-rows-[auto_1fr]"
 		class:opacity-70={stale}
 		aria-busy={store.computing}
 	>
-		<AtBudget {result} {series} />
-		<PullCharts
-			class="@min-[68rem]:col-start-2 @min-[68rem]:row-span-2 @min-[68rem]:row-start-1"
+		<AtBudget
 			{result}
 			{series}
-			at={store.at}
-			budget={store.budget.pulls}
-			precision={store.plan.settings.precision}
-			bind:confidence={store.confidence}
-			bind:highlight={store.highlight}
-			onexplore={(n) => store.setExplore(n)}
-			onback={() => (store.explore = null)}
+			variant={tab}
+			{items}
+			{fourStars}
+			{fourStarsPending}
+			{fourStarsError}
 		/>
+		{#if charts}
+			<PullCharts
+				class="@min-[68rem]:col-start-2 @min-[68rem]:row-span-2 @min-[68rem]:row-start-1"
+				{result}
+				variant={tab}
+				series={copiesTab ? copySeries : series}
+				at={store.at}
+				budget={store.budget.pulls}
+				precision={store.plan.settings.precision}
+				stale={copiesTab && fourStarsPending}
+				bind:confidence={store.confidence}
+				bind:highlight={store.highlight}
+				onexplore={(n) => store.setExplore(n)}
+				onback={() => (store.explore = null)}
+			/>
+		{:else if result.unit === 'pulls'}
+			<!-- The 4★ charts before their first counts, without them, or with nothing to draw. -->
+			<div
+				class="card text-sm text-muted @min-[68rem]:col-start-2 @min-[68rem]:row-span-2 @min-[68rem]:row-start-1"
+				aria-busy={fourStarsPending}
+			>
+				{fourStarsError
+					? 'The copies couldn’t be counted, so there is nothing to chart.'
+					: fourStarsPending
+						? 'Counting copies…'
+						: 'The plan’s pulls can’t give a tracked 4★ a copy, so there is nothing to chart.'}
+			</div>
+		{/if}
 		<div class="self-start card">
 			<ResultsTable
-				{series}
+				variant={tab}
+				series={copiesTab ? copySeries : series}
 				unit={result.unit}
 				at={store.at}
 				confidence={store.confidence}
 				precision={store.plan.settings.precision}
+				fourStars={copiesTab ? fourStars : []}
+				pending={copiesTab && fourStarsPending}
+				empty={fourStarsError
+					? 'The copies couldn’t be counted.'
+					: fourStarsPending
+						? 'Counting copies…'
+						: 'No copy milestones within the plan’s pulls.'}
 				bind:highlight={store.highlight}
 			/>
 		</div>
-		{#if result.unit === 'fates'}
+		{#if result.unit === 'fates' && !copiesTab}
 			<p class="text-xs text-muted @min-[68rem]:col-span-2">
 				Starglitter mode is approximate: checked against a pull-by-pull simulation, its chances stay
 				within 0.2 percentage points when the objectives share no characters (a phase's featured

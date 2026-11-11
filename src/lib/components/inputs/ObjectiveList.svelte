@@ -7,13 +7,11 @@
 	import { flip } from 'svelte/animate';
 	import { store } from '#lib/state/plan.svelte.js';
 	import {
-		characterName,
-		chronicledName,
 		firstChronicledIndex,
 		firstWeaponIndex,
 		MAX_OBJECTIVES,
-		sameBannerHints,
-		weaponNames
+		objectiveTitle,
+		sameBannerHints
 	} from '#lib/state/schema.js';
 	import { objectiveColor } from '../charts/palette';
 	import CharacterCard from './CharacterCard.svelte';
@@ -63,13 +61,7 @@
 		chronicled: 'Chronicled Wish'
 	};
 
-	function title(i: number): string {
-		const o = objectives[i];
-		if (o.kind === 'character') return characterName(o, i);
-		if (o.kind === 'chronicled') return chronicledName(o, i);
-		const n = weaponNames(o, i);
-		return o.secondary ? `${n.primary} + ${n.secondary}` : n.primary;
-	}
+	const title = (i: number) => objectiveTitle(objectives[i], i);
 
 	/** The dragged card's offset, kept within the list. */
 	function dragOffset(d: Drag): number {

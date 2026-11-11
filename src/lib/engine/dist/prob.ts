@@ -26,11 +26,20 @@ export interface Curve {
 	readonly sf: Float64Array;
 	/** Values below this are not resolved (Starglitter mode). */
 	readonly floor?: number;
+	/**
+	 * The curve levels off below 1: a tracked 4★'s copies, which stop with the plan's pulls. Then
+	 * `guaranteedFrom` is where it levels off, the plan's last guarantee, and guarantees nothing.
+	 */
+	readonly capped?: boolean;
 }
 
 /** P(milestone reached within budget N). */
 export function probAt(c: Curve, N: number): Prob {
 	if (N < c.possibleFrom) return IMPOSSIBLE;
+	if (c.capped) {
+		const i = Math.min(N, c.guaranteedFrom);
+		return { p: c.cdf[i], q: c.sf[i], exact: null };
+	}
 	if (N >= c.guaranteedFrom) return GUARANTEED;
 	if (c.floor) return { p: c.cdf[N], q: c.sf[N], exact: null, floor: c.floor };
 	return { p: c.cdf[N], q: c.sf[N], exact: null };

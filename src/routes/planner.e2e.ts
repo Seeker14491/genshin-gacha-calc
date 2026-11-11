@@ -1088,7 +1088,7 @@ test('Starglitter mode takes newer Event pools under Advanced', async ({ page })
 	await page.getByRole('spinbutton', { name: 'Total fates' }).fill('130');
 	await expect(results(page)).toContainText('130 fates');
 	const before = await chance();
-	await page.getByText('Advanced: character pools').click();
+	await page.getByText('Advanced: Event pools').click();
 	const fours = page.getByRole('spinbutton', { name: '4★ characters', exact: true });
 	const standard = page.getByRole('spinbutton', { name: 'Standard 5★ characters', exact: true });
 	await expect(fours).toHaveValue('49');

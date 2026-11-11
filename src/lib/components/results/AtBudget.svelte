@@ -2,15 +2,40 @@
 	// "At your budget" (PLAN.md §4.3, item 2): every milestone's chance within the budget as a big
 	// number with exact Impossible / Guaranteed badges, and where you'll end up. Or at another pull
 	// count picked on the charts, with a way back that takes the place of the "your budget" badge, so
-	// nothing moves. Milestones run down two columns when the panel is wide enough.
+	// nothing moves. Milestones run down two columns when the panel is wide enough. On the 4★ tab the
+	// header stays and the tracked 4★s' copies take the body (FourStarPanel).
 	import { DEFAULT_COUNTER2_WIN, probAt, type PlanResult } from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
-	import { unitWords, type Series } from '#lib/state/results.js';
+	import {
+		outcomeSteps,
+		unitWords,
+		type FourStarItem,
+		type FourStarRow,
+		type Series
+	} from '#lib/state/results.js';
 	import OutcomeBar from '../charts/OutcomeBar.svelte';
 	import Segmented from '../inputs/Segmented.svelte';
+	import FourStarPanel from './FourStarPanel.svelte';
 	import ProbText from './ProbText.svelte';
 
-	let { result, series }: { result: PlanResult; series: Series[] } = $props();
+	let {
+		result,
+		series,
+		variant = 'objectives',
+		items = [],
+		fourStars = [],
+		fourStarsPending = false,
+		fourStarsError = null
+	}: {
+		result: PlanResult;
+		series: Series[];
+		variant?: 'objectives' | 'copies';
+		items?: FourStarItem[];
+		fourStars?: FourStarRow[];
+		fourStarsPending?: boolean;
+		/** Why the 4★ copies failed, or null. */
+		fourStarsError?: string | null;
+	} = $props();
 
 	const pulls = $derived(store.at);
 	const unit = $derived(unitWords(result.unit));
@@ -78,7 +103,18 @@
 		</p>
 	{/if}
 
-	{#if pulls === null}
+	{#if variant === 'copies'}
+		<FourStarPanel
+			{items}
+			rows={fourStars}
+			unit={result.unit}
+			at={pulls}
+			{precision}
+			pending={fourStarsPending}
+			error={fourStarsError}
+			bind:highlight={store.highlight}
+		/>
+	{:else if pulls === null}
 		<p class="text-sm text-muted">Enter a budget to see the odds.</p>
 	{:else}
 		<!-- ARIA tables of divs, so their rows can flow down columns. -->
@@ -119,7 +155,12 @@
 			{/each}
 		</div>
 		{#if series.length}
-			<OutcomeBar {result} {series} at={pulls} {precision} bind:highlight={store.highlight} />
+			<OutcomeBar
+				steps={outcomeSteps(result, series, pulls)}
+				title="Where you’ll end up: the furthest milestone reached"
+				{precision}
+				bind:highlight={store.highlight}
+			/>
 		{/if}
 	{/if}
 </section>

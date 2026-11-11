@@ -222,7 +222,7 @@ describe('Chronicled input checks', () => {
 		]);
 		delete input.start.chronicled;
 		const { plan: norm, issues } = normalizePlan(input);
-		expect(norm!.start.chronicled).toEqual({ pity: 0 });
+		expect(norm!.start.chronicled).toEqual({ pity: 0, fourStar: null });
 		expect(norm!.objectives.map((o) => o.kind === 'chronicled' && o.fp)).toEqual([1, 0]);
 		expect(issues.map((i) => [i.severity, i.path, i.code])).toEqual([
 			['warning', 'objectives.1.banner', 'banner-not-live']
@@ -241,7 +241,11 @@ describe('Chronicled input checks', () => {
 		expect(codes(sg(plan([weapon]), 0))).toEqual([['objectives.0.pool.characters4', 'pool-range']]);
 		const { plan: norm } = normalizePlan(sg(plan([chronicled('r', 'character', -1, 0)]), 0));
 		const [o] = norm!.objectives;
-		expect(o.kind === 'chronicled' && o.pool).toEqual({ characters5: 5, characters4: 4 });
+		expect(o.kind === 'chronicled' && o.pool).toEqual({
+			characters5: 5,
+			characters4: 4,
+			weapons4: 22
+		});
 	});
 });
 
