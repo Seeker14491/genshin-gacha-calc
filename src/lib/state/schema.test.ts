@@ -44,6 +44,11 @@ describe('plan state → engine input', () => {
 		expect(objs[1]).toMatchObject({ banner: { fatePoints: 1, charted: 'secondary' } });
 		expect(objs[2]).not.toHaveProperty('banner');
 		expect(validatePlan(toPlanInput(p))).toEqual([]);
+		// Without a Fate Point the chart is hidden, and the default is sent: it changes nothing.
+		(p.objectives[1] as UiWeapon).banner.fatePoints = 0;
+		expect(toPlanInput(p).objectives[1]).toMatchObject({
+			banner: { fatePoints: 0, charted: 'primary' }
+		});
 	});
 
 	it('sends the live wish only on the first Chronicled card, and its pity only with one', () => {

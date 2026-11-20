@@ -40,9 +40,10 @@ describe('the first move in words', () => {
 		expect(move(plan(3, 2, 1))).toBe('Keep the Fate Point toward A');
 	});
 
-	it('without a Fate Point, charts the weapon needing more copies (ties keep the chart)', () => {
+	it('without a Fate Point, charts the weapon needing more copies (ties chart the first)', () => {
 		expect(move(plan(1, 2, 0))).toBe('Chart B');
 		expect(move(plan(2, 1, 0, 'secondary'))).toBe('Chart A');
-		expect(move(plan(1, 1, 0, 'secondary'))).toBe('Chart B');
+		// The chart is hidden without a Fate Point, so an old one left there can't break the tie.
+		expect(move(plan(1, 1, 0, 'secondary'))).toBe('Chart A');
 	});
 });

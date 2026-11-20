@@ -51,7 +51,10 @@ export interface UiWeapon {
 	primary: WeaponTarget;
 	/** "Also want the other featured weapon"; null when not wanted. */
 	secondary: WeaponTarget | null;
-	/** Used only while this is the first weapon card (the live banner). */
+	/**
+	 * Used only while this is the first weapon card (the live banner), and the chart only with a
+	 * Fate Point: without one, re-charting is free and the chart changes nothing.
+	 */
 	banner: { fatePoints: 0 | 1; charted: WeaponSlot };
 }
 
@@ -420,7 +423,12 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 				id: o.id,
 				primary: { ...o.primary },
 				...(o.secondary && { secondary: { ...o.secondary } }),
-				...(i === first && { banner: { ...o.banner } })
+				...(i === first && {
+					banner: {
+						fatePoints: o.banner.fatePoints,
+						charted: o.banner.fatePoints === 1 ? o.banner.charted : 'primary'
+					}
+				})
 			};
 		})
 	};

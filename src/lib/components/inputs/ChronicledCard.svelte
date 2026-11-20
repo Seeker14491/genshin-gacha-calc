@@ -16,7 +16,7 @@
 	import NumberField from './NumberField.svelte';
 	import Segmented from './Segmented.svelte';
 
-	let { index, liveWish }: { index: number; liveWish: boolean } = $props();
+	let { index, firstChronicled }: { index: number; firstChronicled: boolean } = $props();
 
 	const uid = $props.id();
 	const o = $derived(store.plan.objectives[index] as UiChronicled);
@@ -123,9 +123,8 @@
 	</div>
 	<FieldIssues issues={levelIssues} />
 
-	{#if liveWish}
-		<fieldset class="space-y-2 rounded-lg border border-line p-3">
-			<legend class="px-1 text-sm font-medium">This is the current wish</legend>
+	<div class="space-y-2">
+		{#if firstChronicled}
 			<p class="text-xs text-muted">
 				Each 5★ is your Designated Item half the time; any other one gives a Fate Point, and the
 				next 5★ is then the item. The Lightrace Wish works the same way.
@@ -140,16 +139,17 @@
 				]}
 			/>
 			<p class="text-xs text-muted">
-				A Fate Point toward another item is lost when you pick this one.
+				On the wish running now. A Fate Point toward another item is lost when you pick this one,
+				and a later wish starts with 0.
 			</p>
 			<FieldIssues issues={store.issuesAt(`${path}.banner.fatePoints`)} />
-		</fieldset>
-	{:else}
-		<p class="text-xs text-muted">
-			Starts with 0 Fate Points: getting the previous Designated Item resets them, and so does a new
-			wish.
-		</p>
-	{/if}
+		{:else}
+			<p class="text-xs text-muted">
+				Starts with 0 Fate Points: getting the previous Designated Item resets them, and so does a
+				new wish.
+			</p>
+		{/if}
+	</div>
 
 	{#if shows.characters4 || shows.weapons4}
 		<fieldset class="space-y-2 rounded-lg border border-line p-3">

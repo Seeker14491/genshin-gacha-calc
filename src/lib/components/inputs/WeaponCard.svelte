@@ -15,9 +15,9 @@
 
 	let {
 		index,
-		liveBanner,
+		firstWeapon,
 		sameBanner
-	}: { index: number; liveBanner: boolean; sameBanner: boolean } = $props();
+	}: { index: number; firstWeapon: boolean; sameBanner: boolean } = $props();
 
 	const uid = $props.id();
 	const o = $derived(store.plan.objectives[index] as UiWeapon);
@@ -95,9 +95,8 @@
 		{@render weapon('secondary', o.secondary, 'Other featured weapon')}
 	{/if}
 
-	{#if liveBanner}
-		<fieldset class="space-y-2 rounded-lg border border-line p-3">
-			<legend class="px-1 text-sm font-medium">This is the current banner</legend>
+	<div class="space-y-2">
+		{#if firstWeapon}
 			<div class="flex flex-wrap gap-4">
 				<Segmented
 					legend="Fate Points"
@@ -108,21 +107,25 @@
 						{ value: 1, label: '1' }
 					]}
 				/>
-				<Segmented
-					legend="Epitomized Path charted to"
-					size="sm"
-					bind:value={o.banner.charted}
-					options={[
-						{ value: 'primary', label: names.primary },
-						{ value: 'secondary', label: o.secondary ? names.secondary : 'the other weapon' }
-					]}
-				/>
+				<!-- Without a Fate Point the chart changes nothing: re-charting is free. -->
+				{#if o.banner.fatePoints === 1}
+					<Segmented
+						legend="Epitomized Path charted to"
+						size="sm"
+						bind:value={o.banner.charted}
+						options={[
+							{ value: 'primary', label: names.primary },
+							{ value: 'secondary', label: o.secondary ? names.secondary : 'the other weapon' }
+						]}
+					/>
+				{/if}
 			</div>
+			<p class="text-xs text-muted">On the banner running now; a later banner starts with 0.</p>
 			<FieldIssues issues={store.issuesAt(`${path}.banner.fatePoints`)} />
-		</fieldset>
-	{:else}
-		<p class="text-xs text-muted">A later banner: starts with 0 Fate Points.</p>
-	{/if}
+		{:else}
+			<p class="text-xs text-muted">A later banner: starts with 0 Fate Points.</p>
+		{/if}
+	</div>
 
 	{#if sameBanner}
 		<p class="rounded-md bg-warn-soft px-3 py-2 text-xs">

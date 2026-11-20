@@ -539,8 +539,9 @@
 			</ScrollTable>
 			<p>
 				Your starting state applies to the first objective on each banner. The Fate Points and chart
-				you set belong to the first weapon card, the banner that is running now, and likewise the
-				Fate Points toward the first Chronicled card's item.
+				you set on the first weapon card are those of the banner running now, and likewise the Fate
+				Points toward the first Chronicled card's item. When that banner comes later, they stay at
+				0.
 			</p>
 		</section>
 

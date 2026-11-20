@@ -266,10 +266,12 @@ objectives. The 4★ DP follows them banner by banner, so they never enter κ (�
 The player's starting state applies to the **first** objective on each banner:
 - Character: pity, guarantee, Radiance counter (or Unknown).
 - Weapon: pity, guarantee.
-- Fate Points and chart are set on the **first weapon objective's card** ("This is the current
-  banner: Fate Points 0/1, charted to A/B"), because they belong to that specific banner.
-- Chronicled: pity. Fate Points toward the item are set on the **first Chronicled card** ("This is
-  the current wish"); every later one starts at 0, whether on the same wish or a new one.
+- Fate Points and chart are set on the **first weapon objective's card** (Fate Points 0/1, and at
+  1 which weapon is charted), because they belong to that specific banner. They are the banner
+  running now's; a later banner leaves them at 0. Without a Fate Point the chart changes nothing
+  (re-charting is free), so it is hidden and the engine gets A.
+- Chronicled: pity. Fate Points toward the item are set on the **first Chronicled card**, for the
+  wish running now; every later one starts at 0, whether on the same wish or a new one.
 - Phase 9, with a 4★ tracked: each banner's 4★ pity and 4★ guarantee (none on the Chronicled
   Wish), optional, Unknown by default (§1.8).
 
@@ -1229,8 +1231,9 @@ joint process, in `plan/copycount.ts`:
   - *Character card*: name (free text), current (Not owned, C0…C6), target (C0…C6, must be above
     current).
   - *Weapon card*: primary weapon (name as free text, current None/R1–R5, target R1–R5). "+ Also want the other
-    featured weapon" adds secondary fields. On the first weapon card: "This is the current banner"
-    with Fate Points 0/1 and which weapon is charted.
+    featured weapon" adds secondary fields. On the first weapon card: Fate Points 0/1, then at 1
+    which weapon is charted, with a note that they are the running banner's and a later one starts
+    at 0.
   - Each card lists its milestones as chips in the objective's color. A two-weapon card states the
     modeled strategy (§2.4): "Strategy: {first move}, then chart for the fewest 5★s on average.",
     e.g. "Give up the Fate Point toward A and chart B", with a "How it charts" disclosure listing
@@ -1240,8 +1243,8 @@ joint process, in `plan/copycount.ts`:
     this card."
   - *Chronicled card*: Designated Item Character | Weapon, then a name and levels as on that card
     type. Switching the path picks another item, so it resets the levels and the Fate Points. The
-    first Chronicled card has "This is the current wish" with the rule in one line and Fate Points
-    0/1 toward the item; later ones say they start at 0.
+    first Chronicled card has the rule in one line and Fate Points 0/1 toward the item, noted as the
+    running wish's; later ones say they start at 0.
 - **"Also count a 4★"** (phase 9, §1.8): small cards below the objectives.
   - Each card has a name (free text) and Character | Weapon.
   - It has one row per objective with Featured | Off-banner | None. Chronicled rows offer

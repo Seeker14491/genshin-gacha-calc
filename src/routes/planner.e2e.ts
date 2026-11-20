@@ -52,8 +52,11 @@ test('two-weapon objective: the card states the fewest-5★s strategy', async ({
 	await expect(row(page, 'Splendor \\+ Uraku')).toContainText('95.03%');
 	await expect(strategy).toContainText('Give up the Fate Point toward Splendor and chart Uraku');
 
-	// Without a Fate Point it keeps the charted weapon (tied copies).
+	// Without a Fate Point the chart changes nothing, so it is hidden; tied copies chart the first.
+	const chart = page.getByRole('group', { name: 'Epitomized Path charted to' });
+	await chart.getByText('Uraku').click();
 	await page.getByRole('group', { name: 'Fate Points' }).getByText('0', { exact: true }).click();
+	await expect(chart).toHaveCount(0);
 	await expect(strategy).toHaveText(
 		'Strategy: Chart Splendor, then chart for the fewest 5★s on average.'
 	);

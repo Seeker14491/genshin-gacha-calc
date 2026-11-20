@@ -52,8 +52,8 @@
 	let scrollFrame = 0;
 
 	const objectives = $derived(store.plan.objectives);
-	const live = $derived(firstWeaponIndex(store.plan));
-	const liveWish = $derived(firstChronicledIndex(store.plan));
+	const firstWeapon = $derived(firstWeaponIndex(store.plan));
+	const firstChronicled = $derived(firstChronicledIndex(store.plan));
 	const hints = $derived(sameBannerHints(store.plan));
 	const WISH = {
 		character: 'Character Event',
@@ -280,9 +280,9 @@
 					{#if o.kind === 'character'}
 						<CharacterCard index={i} />
 					{:else if o.kind === 'chronicled'}
-						<ChronicledCard index={i} liveWish={i === liveWish} />
+						<ChronicledCard index={i} firstChronicled={i === firstChronicled} />
 					{:else}
-						<WeaponCard index={i} liveBanner={i === live} sameBanner={hints.has(i)} />
+						<WeaponCard index={i} firstWeapon={i === firstWeapon} sameBanner={hints.has(i)} />
 					{/if}
 					<FieldIssues issues={store.issuesAt(`objectives.${i}.id`)} />
 				</div>
