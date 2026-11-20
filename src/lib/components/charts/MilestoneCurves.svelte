@@ -520,7 +520,7 @@
 	<p class="text-xs text-muted">
 		{#if mode === 'cdf'}
 			{variant === 'copies'
-				? 'C: constellation, R: refinement. Each curve levels off at its dot, where the plan’s pulls end.'
+				? 'Each curve levels off at its dot, where the plan’s pulls end.'
 				: 'Dots at the top (100% line): guaranteed from there.'}
 			{#if labels.length}
 				The other dots just pin each label to its curve.

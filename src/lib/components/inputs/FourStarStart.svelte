@@ -32,11 +32,5 @@
 				</div>
 			{/if}
 		</div>
-	{:else}
-		<p class="text-xs text-muted">
-			Unknown uses the long-run odds of each 4★ pity{banner === 'chronicled'
-				? ''
-				: ' and 4★ guarantee'}, given the 5★ pity above.
-		</p>
 	{/if}
 </div>
