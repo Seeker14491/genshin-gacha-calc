@@ -1,5 +1,5 @@
-// The "Find my counter" helper (PLAN.md §1.2): work out the Radiance counter from a player's latest
-// Character Event 5★ results, entered newest first, through the outcome chain:
+// The "Calculate my counter" helper (PLAN.md §1.2): work out the Radiance counter from a player's
+// latest Character Event 5★ results, entered newest first, through the outcome chain:
 //
 // - 50/50 won (½): counter − 1 (not below 0)
 // - 50/50 lost (½·(1 − r_c)): counter + 1, next 5★ guaranteed featured

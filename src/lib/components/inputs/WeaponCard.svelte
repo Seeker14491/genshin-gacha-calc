@@ -95,8 +95,8 @@
 		{@render weapon('secondary', o.secondary, 'Other featured weapon')}
 	{/if}
 
-	<div class="space-y-2">
-		{#if firstWeapon}
+	{#if firstWeapon}
+		<div class="space-y-2">
 			<div class="flex flex-wrap gap-4">
 				<Segmented
 					legend="Fate Points"
@@ -120,12 +120,9 @@
 					/>
 				{/if}
 			</div>
-			<p class="text-xs text-muted">On the banner running now; a later banner starts with 0.</p>
 			<FieldIssues issues={store.issuesAt(`${path}.banner.fatePoints`)} />
-		{:else}
-			<p class="text-xs text-muted">A later banner: starts with 0 Fate Points.</p>
-		{/if}
-	</div>
+		</div>
+	{/if}
 
 	{#if sameBanner}
 		<p class="rounded-md bg-warn-soft px-3 py-2 text-xs">

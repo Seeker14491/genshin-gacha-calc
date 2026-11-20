@@ -521,7 +521,7 @@
 		{#if mode === 'cdf'}
 			{variant === 'copies'
 				? 'C: constellation, R: refinement. Each curve levels off at its dot, where the plan’s pulls end.'
-				: 'Dots on the 100% line: guaranteed from there.'}
+				: 'Dots at the top (100% line): guaranteed from there.'}
 			{#if labels.length}
 				The other dots just pin each label to its curve.
 			{/if}
@@ -534,8 +534,8 @@
 			after the previous one.
 		{/if}
 		{#if at !== null}
-			Drag the gold line, here or below, to see the results at other numbers of {u.many}; your
-			budget then stays as a dashed line, and clicking it goes back.
+			Drag the gold line to see results at other numbers of {u.many}; your budget then stays as a
+			dashed line which you can click to go back to.
 		{/if}
 	</p>
 </figure>

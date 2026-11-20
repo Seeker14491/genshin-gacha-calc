@@ -1227,7 +1227,7 @@ joint process, in `plan/copycount.ts`:
 
 - **Starting state.**
   - Character Event: pity (number + stepper), guaranteed (toggle), Radiance counter (0–3 / Unknown,
-    or the odds from the "Find my counter" helper, shown as e.g. "1 or 2").
+    or the odds from the "Calculate my counter" helper, shown as e.g. "1 or 2").
   - Weapon Event: pity, guaranteed.
   - Chronicled Wish (shown only with a Chronicled card): pity, shared with the Lightrace Wish.
   - Phase 9, shown only with a 4★ tracked: "4★ pity" and "4★ guaranteed" per banner (no guarantee
@@ -1238,8 +1238,8 @@ joint process, in `plan/copycount.ts`:
     current).
   - *Weapon card*: primary weapon (name as free text, current None/R1–R5, target R1–R5). "+ Also want the other
     featured weapon" adds secondary fields. On the first weapon card: Fate Points 0/1, then at 1
-    which weapon is charted, with a note that they are the running banner's and a later one starts
-    at 0.
+    which weapon is charted. They are the running banner's, and a later card starts at 0, which the
+    Methodology page explains.
   - Each card lists its milestones as chips in the objective's color. A two-weapon card states the
     modeled strategy (§2.4): "Strategy: {first move}, then chart for the fewest 5★s on average.",
     e.g. "Give up the Fate Point toward A and chart B", with a "How it charts" disclosure listing
@@ -1249,8 +1249,8 @@ joint process, in `plan/copycount.ts`:
     this card."
   - *Chronicled card*: Designated Item Character | Weapon, then a name and levels as on that card
     type. Switching the path picks another item, so it resets the levels and the Fate Points. The
-    first Chronicled card has the rule in one line and Fate Points 0/1 toward the item, noted as the
-    running wish's; later ones say they start at 0.
+    first Chronicled card has Fate Points 0/1 toward the item, the running wish's; later ones start
+    at 0 and show none.
 - **"Also count a 4★"** (phase 9, §1.8): small cards below the objectives.
   - Each card has a name (free text) and Character | Weapon.
   - It has one row per objective with Featured | Off-banner | None. Chronicled rows offer
@@ -1300,9 +1300,9 @@ joint process, in `plan/copycount.ts`:
 2. **At your budget** panel:
    - big-number probability per milestone, with Guaranteed / Impossible badges, read down two
      columns when the panel is wide enough
-   - **"Where you'll end up"**: a stacked bar of the distribution over the furthest milestone
-     reached. Two-weapon objectives show their completion step, and their A/B copy odds appear in a
-     small sub-table. Its list also reads down its columns.
+   - **"Furthest milestone reached"**: a stacked bar of the distribution over the furthest
+     milestone reached. Two-weapon objectives show their completion step, and their A/B copy odds
+     appear in a small sub-table. Its list also reads down its columns.
    - Phase 9: the tracked 4★s are on their own tab (below).
 3. **Pulls needed** chart: per milestone, a horizontal range from "possible" to "guaranteed", with a
    25–75% box, 5–95% whiskers, a median dot, a mean tick and a confidence picker (50/80/90/95/99%)
@@ -1377,7 +1377,7 @@ genshin-gacha-calc/
 │  │  │  ├─ plan/compute.ts     # computePlan(input) → PlanResult
 │  │  │  ├─ plan/fourstar.ts    # phase 9: expected 4★ copies (per-banner DP, active weights, placement), the 4★ task
 │  │  │  ├─ plan/copycount.ts   # phase 9: 4★ copy counts (count or chain rows, 2D convolutions; §2.11)
-│  │  │  ├─ model/history.ts    # "Find my counter": replay the latest 5★ results
+│  │  │  ├─ model/history.ts    # "Calculate my counter": replay the latest 5★ results
 │  │  │  ├─ testing/            # test oracles: pull-by-pull brute force, BigInt rational chain, path enumeration, per-pull Fate Point optimum, Starglitter support search
 │  │  │  ├─ methodology.ts      # the methodology page's figures, computed from params.ts
 │  │  │  ├─ index.ts            # public engine API

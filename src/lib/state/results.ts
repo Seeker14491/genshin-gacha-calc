@@ -52,7 +52,7 @@ export function seriesOf(result: PlanResult): Series[] {
 	});
 }
 
-// -- "Where you'll end up" ------------------------------------------------------------------------
+// -- "Furthest milestone reached" -----------------------------------------------------------------
 
 /**
  * The plan's chain of milestones, each implying the one before: every character copy, every copy

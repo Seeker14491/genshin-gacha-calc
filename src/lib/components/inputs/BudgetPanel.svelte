@@ -54,9 +54,6 @@
 				bind:value={b.pulls}
 				min={0}
 				inputClass="w-24"
-				hint={sg
-					? 'Intertwined Fates you have or will have; Starglitter from their pulls buys more'
-					: 'Intertwined Fates you have or will have, for the whole plan'}
 				issues={store.issuesAt('budget')}
 			>
 				{#snippet after()}

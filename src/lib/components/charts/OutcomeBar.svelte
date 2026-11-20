@@ -1,7 +1,7 @@
 <script lang="ts">
-	// "Where you'll end up" (PLAN.md §4.3, item 2): a distribution over outcomes, as one stacked bar
-	// with a value list below it (so nothing is hover-only), read down its columns. For the
-	// objectives, the furthest milestone reached; for a tracked 4★, its copies.
+	// "Furthest milestone reached" (PLAN.md §4.3, item 2): a distribution over outcomes, as one
+	// stacked bar with a value list below it (so nothing is hover-only), read down its columns. For
+	// the objectives, the furthest milestone reached; for a tracked 4★, its copies.
 	import { formatProb, type Precision, type Prob } from '#lib/engine/index.js';
 	import type { ModeColor } from './palette';
 

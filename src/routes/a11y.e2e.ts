@@ -118,8 +118,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
 		test('planner: counter helper dialog', async ({ page }) => {
 			await page.goto('/');
-			await page.getByRole('button', { name: 'Find my counter' }).click();
-			const dialog = page.getByRole('dialog', { name: 'Find my Radiance counter' });
+			await page.getByRole('button', { name: 'Calculate my counter' }).click();
+			const dialog = page.getByRole('dialog', { name: 'Calculate Radiance counter' });
 			for (const r of ['Lost 50/50', 'Featured', 'Lost 50/50', 'Featured'])
 				await dialog.getByRole('button', { name: r, exact: true }).click();
 			await settled(page);

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import {
 		counterOdds,
-		counterPrior,
 		counterProb,
 		evidenceStart,
 		formatCounters,
@@ -24,10 +23,10 @@
 	/** The 4★ starts show only with a 4★ tracked, which is all that reads them. */
 	const tracked = $derived(store.plan.fourStars.length > 0);
 	const w2 = $derived(store.counter2Win);
-	/** The odds of each counter: the Unknown prior, or given the helper's 5★s (null if invalid). */
+	/** The odds of each counter given the helper's 5★s (null without them, or if invalid). */
 	const odds = $derived.by(() => {
 		const c = ch.counter;
-		if (typeof c !== 'object') return counterPrior(w2, ch.guaranteed);
+		if (typeof c !== 'object') return null;
 		const start = evidenceStart(c.recent, c);
 		return start && counterOdds(c.recent, w2, ch.guaranteed, start);
 	});
@@ -112,18 +111,14 @@
 				<p class="mt-1 text-xs text-muted">{adjusted}</p>
 			{/if}
 			<p class="mt-1 text-xs text-muted">
-				{#if ch.counter === 'unknown'}
-					Unknown uses the long-run mix of counters: {oddsText}.
-				{:else if typeof ch.counter === 'object'}
+				{#if typeof ch.counter === 'object'}
 					{#if possible.length === 1}{ch.counter.sinceV5
 							? 'Replayed from counter 1 at 5.0.'
 							: 'Settled by your latest 5★s.'}
 					{:else if odds}Odds given your latest 5★s: {oddsText}.{/if}
-				{:else}
-					0 after a recent win, higher after losses; Radiance is certain at 3.
 				{/if}
 				<button type="button" class="link" onclick={() => (helperOpen = true)}
-					>Find my counter</button
+					>Calculate my counter</button
 				>
 			</p>
 		</div>

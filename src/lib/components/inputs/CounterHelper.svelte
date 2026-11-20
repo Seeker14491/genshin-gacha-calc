@@ -1,6 +1,6 @@
 <script lang="ts">
-	// "Find my counter" (PLAN.md §1.2): enter Character Event 5★ results newest first, back only as
-	// far as it takes to settle the counter. The planner keeps them, settled or not, so the counter
+	// "Calculate my counter" (PLAN.md §1.2): enter Character Event 5★ results newest first, back only
+	// as far as it takes to settle the counter. The planner keeps them, settled or not, so the counter
 	// follows the counter-2 setting.
 	import { tick } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -163,13 +163,13 @@
 >
 	<div class="space-y-4 p-5">
 		<div>
-			<h2 id="counter-helper-title" class="text-lg font-semibold">Find my Radiance counter</h2>
+			<h2 id="counter-helper-title" class="text-lg font-semibold">Calculate Radiance counter</h2>
 			<p class="mt-1 text-sm text-muted">
-				Enter your Character Event Wish 5★s from the latest back, until the counter is settled. The
-				one before a featured 5★ tells whether it won its 50/50 or was guaranteed. A few are often
-				enough: Capturing Radiance always leaves the counter at 1, two 50/50 wins in a row at 0,
-				three losses in a row at 3. If yours don't settle it, the planner can use the odds of each
-				counter they leave. Both character event wishes share the counter.
+				Enter your Character Event Wish 5★s starting from the most recent. The interface will stop
+				you from entering more once you've entered enough entries to determine the counter. A few
+				are often enough: triggering Capturing Radiance always leaves the counter at 1, two 50/50
+				wins in a row at 0, and three losses in a row at 3. Both character event wishes share the
+				counter.
 			</p>
 		</div>
 

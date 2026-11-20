@@ -197,7 +197,7 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 			error(
 				'start.character.counter',
 				'counter-start',
-				'Answer in Find my counter whether your last 5★ before 5.0 was a lost 50/50.'
+				'Answer in Calculate my counter whether your last 5★ before 5.0 was a lost 50/50.'
 			);
 		} else if (w2Valid) {
 			const replay = replayHistory(recent, { ...start, counter2Win });
@@ -205,7 +205,7 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				error(
 					'start.character.counter',
 					'counter-results-impossible',
-					'Your 5★ results for the counter include an impossible step. Fix it in Find my counter.'
+					'Your 5★ results for the counter include an impossible step. Fix it in Calculate my counter.'
 				);
 			} else if (replay.guaranteed !== null && replay.guaranteed !== ch.guaranteed) {
 				error(

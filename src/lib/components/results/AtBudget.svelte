@@ -161,7 +161,7 @@
 		{#if series.length}
 			<OutcomeBar
 				steps={outcomeSteps(result, series, pulls)}
-				title="Where you’ll end up: the furthest milestone reached"
+				title="Furthest milestone reached"
 				{precision}
 				bind:highlight={store.highlight}
 			/>

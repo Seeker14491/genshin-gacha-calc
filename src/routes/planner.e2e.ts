@@ -336,8 +336,8 @@ test('budget from currency', async ({ page }) => {
 
 test('the counter helper works the counter out from the latest 5★s', async ({ page }) => {
 	await open(page);
-	await page.getByRole('button', { name: 'Find my counter' }).click();
-	const dialog = page.getByRole('dialog', { name: 'Find my Radiance counter' });
+	await page.getByRole('button', { name: 'Calculate my counter' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Calculate Radiance counter' });
 	// An empty row at the top of the list takes the next, earlier 5★.
 	const adder = dialog.getByRole('group', { name: /^Add (your latest 5★|the 5★ before these)$/ });
 	const add = (r: string) => adder.getByRole('button', { name: r, exact: true }).click();
@@ -394,7 +394,7 @@ test('the counter helper works the counter out from the latest 5★s', async ({ 
 	).toBeChecked();
 
 	// The entries are kept for next time.
-	await page.getByRole('button', { name: 'Find my counter' }).click();
+	await page.getByRole('button', { name: 'Calculate my counter' }).click();
 	await expect(entries).toHaveCount(5);
 	// Back to 5.0, the replay starts from counter 1, and there is nothing earlier to add.
 	await dialog.getByRole('button', { name: 'Clear' }).click();
@@ -420,7 +420,7 @@ test('the counter helper works the counter out from the latest 5★s', async ({ 
 	await expect(counter.getByRole('radio', { name: '2' })).toBeChecked();
 
 	// A featured first 5★ since 5.0 was guaranteed if a 50/50 lost before 5.0 carried over.
-	await page.getByRole('button', { name: 'Find my counter' }).click();
+	await page.getByRole('button', { name: 'Calculate my counter' }).click();
 	await dialog.getByRole('button', { name: 'Clear' }).click();
 	await add('Featured');
 	await v5();
@@ -448,8 +448,8 @@ test('the counter helper works the counter out from the latest 5★s', async ({ 
 
 test('the counter helper can forget the 5★s it was given', async ({ page }) => {
 	await open(page);
-	const helperButton = page.getByRole('button', { name: 'Find my counter' });
-	const dialog = page.getByRole('dialog', { name: 'Find my Radiance counter' });
+	const helperButton = page.getByRole('button', { name: 'Calculate my counter' });
+	const dialog = page.getByRole('dialog', { name: 'Calculate Radiance counter' });
 	const entries = dialog
 		.getByRole('list', { name: 'Your 5★s, oldest at the top' })
 		.getByRole('listitem');
@@ -552,8 +552,8 @@ test('a counter settled by the latest 5★s follows the counter-2 setting', asyn
 	await openSettings(page);
 	await w2.fill('100');
 	await page.keyboard.press('Escape');
-	await page.getByRole('button', { name: 'Find my counter' }).click();
-	const dialog = page.getByRole('dialog', { name: 'Find my Radiance counter' });
+	await page.getByRole('button', { name: 'Calculate my counter' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Calculate Radiance counter' });
 	// At 100% counter 2 can't lose, so the oldest loss came from counter 1.
 	for (const r of ['Lost 50/50', 'Featured', 'Lost 50/50']) {
 		await dialog.getByRole('button', { name: r, exact: true }).click();
@@ -575,8 +575,8 @@ test('the 5★s behind a counter travel with share links and are checked against
 	browser
 }) => {
 	await open(page);
-	await page.getByRole('button', { name: 'Find my counter' }).click();
-	const dialog = page.getByRole('dialog', { name: 'Find my Radiance counter' });
+	await page.getByRole('button', { name: 'Calculate my counter' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Calculate Radiance counter' });
 	for (const r of ['Lost 50/50', 'Featured', 'Lost 50/50']) {
 		await dialog.getByRole('button', { name: r, exact: true }).click();
 	}
@@ -603,13 +603,13 @@ test('the 5★s behind a counter travel with share links and are checked against
 	await expect(
 		fresh
 			.getByText(
-				'Your 5★ results for the counter include an impossible step. Fix it in Find my counter.'
+				'Your 5★ results for the counter include an impossible step. Fix it in Calculate my counter.'
 			)
 			.first()
 	).toBeVisible();
 	// The reader's helper opens with them, to fix.
-	await fresh.getByRole('button', { name: 'Find my counter' }).click();
-	const helper = fresh.getByRole('dialog', { name: 'Find my Radiance counter' });
+	await fresh.getByRole('button', { name: 'Calculate my counter' }).click();
+	const helper = fresh.getByRole('dialog', { name: 'Calculate Radiance counter' });
 	await expect(
 		helper.getByRole('list', { name: 'Your 5★s, oldest at the top' }).getByRole('listitem')
 	).toHaveCount(3);
@@ -621,8 +621,8 @@ test('the 5★s behind a counter travel with share links and are checked against
 test('5★s that leave the counter open give the planner its odds', async ({ page }) => {
 	await open(page);
 	const before = await results(page).innerText();
-	await page.getByRole('button', { name: 'Find my counter' }).click();
-	const dialog = page.getByRole('dialog', { name: 'Find my Radiance counter' });
+	await page.getByRole('button', { name: 'Calculate my counter' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Calculate Radiance counter' });
 	// Featured twice, then lost: the second won its 50/50, leaving 0 or 1 before the loss.
 	for (const r of ['Lost 50/50', 'Featured', 'Featured']) {
 		await dialog.getByRole('button', { name: r, exact: true }).click();
@@ -725,7 +725,7 @@ test('the gold line shows other pull counts and leaves the budget alone', async 
 	await expect(backButton(page)).toHaveCount(0);
 	await expect(curves(page).locator('svg path').first()).toBeVisible();
 	// Both kinds of dot are explained.
-	await expect(curves(page)).toContainText('Dots on the 100% line: guaranteed from there.');
+	await expect(curves(page)).toContainText('Dots at the top (100% line): guaranteed from there.');
 	await expect(curves(page)).toContainText('The other dots just pin each label to its curve.');
 
 	const b = (await handle.boundingBox())!;
@@ -882,7 +882,7 @@ test('exploring moves nothing on the page', async ({ page }) => {
 		await twoCopies(page, 150);
 		const watched = [
 			row(page, 'Character 1 C0'),
-			results(page).getByRole('figure', { name: /Where you.ll end up/ }),
+			results(page).getByRole('figure', { name: 'Furthest milestone reached' }),
 			neededFig(page),
 			page.getByRole('region', { name: 'All milestones' }),
 			pulls(page)
@@ -1005,9 +1005,9 @@ test('pulls needed and the table agree; the table copies in milestone order', as
 	]);
 });
 
-test('where you’ll end up adds up to 100%', async ({ page }) => {
+test('the furthest milestone reached adds up to 100%', async ({ page }) => {
 	await twoCopies(page, 150);
-	const fig = results(page).getByRole('figure', { name: /Where you.ll end up/ });
+	const fig = results(page).getByRole('figure', { name: 'Furthest milestone reached' });
 	const items = fig.getByRole('listitem');
 	await expect(items).toHaveCount(3);
 	await expect(items.first()).toContainText('No milestone yet');
@@ -1099,7 +1099,7 @@ test('pointing at a milestone marks it in every view', async ({ page }) => {
 		await expect(row(page, 'Character 1 C0')).not.toHaveClass(/bg-sunken/);
 		await expect(
 			results(page)
-				.getByRole('figure', { name: /Where you.ll end up/ })
+				.getByRole('figure', { name: 'Furthest milestone reached' })
 				.getByRole('listitem')
 		).toHaveClass([/^(?!.*bg-sunken)/, /^(?!.*bg-sunken)/, /bg-sunken/]);
 		await expect(curves(page).getByRole('button', { name: 'Character 1 C1' })).toHaveClass(

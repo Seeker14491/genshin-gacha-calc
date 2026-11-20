@@ -123,12 +123,8 @@
 	</div>
 	<FieldIssues issues={levelIssues} />
 
-	<div class="space-y-2">
-		{#if firstChronicled}
-			<p class="text-xs text-muted">
-				Each 5★ is your Designated Item half the time; any other one gives a Fate Point, and the
-				next 5★ is then the item. The Lightrace Wish works the same way.
-			</p>
+	{#if firstChronicled}
+		<div class="space-y-2">
 			<Segmented
 				legend="Fate Points toward this item"
 				size="sm"
@@ -138,18 +134,9 @@
 					{ value: 1, label: '1' }
 				]}
 			/>
-			<p class="text-xs text-muted">
-				On the wish running now. A Fate Point toward another item is lost when you pick this one,
-				and a later wish starts with 0.
-			</p>
 			<FieldIssues issues={store.issuesAt(`${path}.banner.fatePoints`)} />
-		{:else}
-			<p class="text-xs text-muted">
-				Starts with 0 Fate Points: getting the previous Designated Item resets them, and so does a
-				new wish.
-			</p>
-		{/if}
-	</div>
+		</div>
+	{/if}
 
 	{#if shows.characters4 || shows.weapons4}
 		<fieldset class="space-y-2 rounded-lg border border-line p-3">

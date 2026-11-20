@@ -320,12 +320,12 @@
 		{#if capped}
 			Box: 25–75% of outcomes; whiskers: 5–95%; dot: median; thin line: possible to the plan’s end.
 			Dashed parts run to the plan’s end: that share of outcomes needs more pulls than the plan has.
-			The number after each name: {u.many} for a {pctLabel(confidence)} chance, or — if the plan’s pulls
-			never give it.
+			The numbers on the right: {u.many} for a {pctLabel(confidence)} chance (set the % at the top-right),
+			or — if the plan’s pulls never give it.
 		{:else}
 			Box: 25–75% of outcomes; whiskers: 5–95%; dot: median; tick: mean; thin line: possible to
-			guaranteed. The number after each name: {u.many} for a {pctLabel(confidence)} chance.
+			guaranteed. The numbers on the right: {u.many} for a {pctLabel(confidence)} chance (set the % at
+			the top-right).
 		{/if}
-		Gold line: the {u.many} shown (drag it); dashed: your budget, while the gold line is elsewhere.
 	</p>
 </figure>

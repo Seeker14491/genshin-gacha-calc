@@ -202,10 +202,7 @@
 </script>
 
 <section class="space-y-3" aria-labelledby="objectives-title">
-	<div class="flex items-baseline justify-between">
-		<h2 id="objectives-title" class="text-base font-semibold">Objectives</h2>
-		<span class="text-xs text-muted">In wishing order, one shared budget</span>
-	</div>
+	<h2 id="objectives-title" class="text-base font-semibold">Objectives</h2>
 
 	<ol bind:this={list} class="space-y-3">
 		{#each objectives as o, i (o.id)}

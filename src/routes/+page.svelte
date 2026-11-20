@@ -21,7 +21,7 @@
 	<title>Genshin Gacha Calc</title>
 	<meta
 		name="description"
-		content="Exact odds of reaching each character and weapon milestone on Genshin Impact's event banners and Chronicled Wish."
+		content="Calculate the odds of reaching each milestone on Genshin Impact's banners"
 	/>
 </svelte:head>
 
@@ -42,9 +42,9 @@
 				Genshin Gacha Calc <span class="text-accent" aria-hidden="true">★</span>
 			</h1>
 			<p class="mt-1 text-sm text-muted">
-				Exact odds of reaching every milestone of your wish plan, on the Character and Weapon Event
-				banners and the Chronicled Wish. <a class="link" href={resolve('/methodology')}
-					>How it works</a
+				Calculate the odds of reaching each milestone on your wish plan. <a
+					class="link"
+					href={resolve('/methodology')}>How it works</a
 				>
 			</p>
 		</div>

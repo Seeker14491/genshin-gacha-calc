@@ -11,10 +11,7 @@
 </script>
 
 <section class="space-y-3" aria-labelledby="four-stars-title">
-	<div class="flex items-baseline justify-between gap-2">
-		<h2 id="four-stars-title" class="text-base font-semibold">Also count a 4★</h2>
-		<span class="text-xs text-muted">Expected copies along the way</span>
-	</div>
+	<h2 id="four-stars-title" class="text-base font-semibold">Also count a 4★</h2>
 	{#if fourStars.length}
 		<ul class="space-y-3">
 			{#each fourStars as f, j (f.id)}
