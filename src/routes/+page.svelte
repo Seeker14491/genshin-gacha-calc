@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
+	import AdvancedSettings from '#lib/components/AdvancedSettings.svelte';
 	import BudgetPanel from '#lib/components/inputs/BudgetPanel.svelte';
 	import FourStarList from '#lib/components/inputs/FourStarList.svelte';
 	import ObjectiveList from '#lib/components/inputs/ObjectiveList.svelte';
@@ -50,6 +51,7 @@
 		<div class="flex flex-wrap items-center justify-end gap-2">
 			{#if store.ready}<SharePanel />{/if}
 			<ThemeSwitch />
+			{#if store.ready}<AdvancedSettings />{/if}
 		</div>
 	</header>
 

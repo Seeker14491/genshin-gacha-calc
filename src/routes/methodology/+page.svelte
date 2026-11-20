@@ -322,9 +322,10 @@
 				estimates from before version 5.5 (52–62%).
 			</p>
 			<p>
-				You can change it under "Advanced" in the starting state. It moves the chances in between,
-				but never the Impossible and Guaranteed points, which depend only on which outcomes can
-				happen. The one exception is 100%, which makes losing at counter 2 impossible.
+				You can change it in the planner's Advanced settings (the gear at the top). It moves the
+				chances in between, but never the Impossible and Guaranteed points, which depend only on
+				which outcomes can happen. The one exception is 100%, which makes losing at counter 2
+				impossible.
 			</p>
 			<p>
 				<strong>Why not calibrate it to Paimon.moe?</strong> Paimon.moe's public counts show 58.7%

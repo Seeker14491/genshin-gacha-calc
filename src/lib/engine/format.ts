@@ -142,7 +142,7 @@ function smallDetail(p: number, precision: Precision): string | null {
 	const pct = p * 100;
 	const hidden = precision === 'full' ? false : Math.round(pct * 10 ** precision) === 0;
 	if (!hidden && pct >= 0.01) return null;
-	return `≈ ${sci(pct, 2)}${THIN}% (about 1 in ${oneIn(1 / p)})`;
+	return `≈ ${sci(pct, 2)}${THIN}% (about 1 in ${oneIn(p)})`;
 }
 
 function nearOneDetail(q: number, precision: Precision): string | null {
@@ -152,14 +152,44 @@ function nearOneDetail(q: number, precision: Precision): string | null {
 			? decimalsFor(pct) > FULL_MAX_DECIMALS
 			: Math.round(pct * 10 ** precision) === 0;
 	if (!hidden && pct >= 0.01) return null;
-	return `Fails about 1 in ${oneIn(1 / q)}`;
+	return `Fails about 1 in ${oneIn(q)}`;
 }
 
-/** "2,400" or "3.1 × 10¹⁹". */
-export function oneIn(x: number): string {
-	if (!Number.isFinite(x)) return 'more than 10³⁰⁸';
-	if (x < 1e6) return Math.round(x).toLocaleString('en-US');
-	return sci(x, 2);
+/** Short-scale names of 1000^k. */
+const SCALE = [
+	'',
+	'thousand',
+	'million',
+	'billion',
+	'trillion',
+	'quadrillion',
+	'quintillion',
+	'sextillion',
+	'septillion',
+	'octillion',
+	'nonillion',
+	'decillion'
+];
+
+/**
+ * X in "about 1 in X" for a chance p ∈ (0, 1], in words rather than scientific notation: "2,400",
+ * then two significant figures, "12 billion". Past the decillions the names stack, as in "a billion
+ * billion": 10⁴⁰ is "10 million decillion".
+ */
+export function oneIn(p: number): string {
+	const x = 1 / p;
+	if (x < 999_999.5) return Math.round(x).toLocaleString('en-US');
+	// A subnormal p overflows 1/p: scaled up first, its power of ten added back.
+	const shift = Number.isFinite(x) ? 0 : 300;
+	const [mant, exp] = (1 / (p * 10 ** shift)).toExponential(1).split('e');
+	const e = Number(exp) + shift;
+	let k = Math.floor(e / 3);
+	const lead = (Number(mant) * 10 ** (e - 3 * k)).toLocaleString('en-US', {
+		maximumSignificantDigits: 2
+	});
+	let stack = '';
+	for (; k >= SCALE.length; k -= SCALE.length - 1) stack += ` ${SCALE.at(-1)}`;
+	return `${lead} ${SCALE[k]}${stack}`;
 }
 
 const SUP: Record<string, string> = {

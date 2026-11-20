@@ -134,6 +134,19 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			expect(await axe(page)).toEqual([]);
 		});
 
+		test('planner: advanced settings dialog', async ({ page }) => {
+			await page.goto('/');
+			await settled(page);
+			await page.getByRole('button', { name: 'Advanced settings' }).click();
+			const dialog = page.getByRole('dialog', { name: 'Advanced settings' });
+			await dialog
+				.getByRole('spinbutton', { name: '50/50 win chance at Radiance counter 2' })
+				.fill('60');
+			await expect(dialog.getByRole('button', { name: /^Reset to default/ })).toBeVisible();
+			await settled(page);
+			expect(await axe(page)).toEqual([]);
+		});
+
 		test('methodology page', async ({ page }) => {
 			await page.goto('/methodology');
 			for (const d of await page.locator('details').all())

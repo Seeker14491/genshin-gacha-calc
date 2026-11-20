@@ -10,6 +10,14 @@ async function open(page: Page) {
 	await expect(results(page)).toBeVisible();
 }
 
+/** Opens the Advanced settings dialog from the header. */
+async function openSettings(page: Page) {
+	await page.getByRole('button', { name: /^Advanced settings/ }).click();
+	const dialog = page.getByRole('dialog', { name: 'Advanced settings' });
+	await expect(dialog).toBeVisible();
+	return dialog;
+}
+
 /** Replace the plan with one weapon objective: A×1 + B×1, 1 Fate Point toward A. */
 async function weaponPlan(page: Page, budget: number) {
 	await page.getByRole('button', { name: /^Remove / }).click();
@@ -438,9 +446,63 @@ test('the counter helper works the counter out from the latest 5★s', async ({ 
 	).toBeChecked();
 });
 
+test('the counter helper can forget the 5★s it was given', async ({ page }) => {
+	await open(page);
+	const helperButton = page.getByRole('button', { name: 'Find my counter' });
+	const dialog = page.getByRole('dialog', { name: 'Find my Radiance counter' });
+	const entries = dialog
+		.getByRole('list', { name: 'Your 5★s, oldest at the top' })
+		.getByRole('listitem');
+	const forget = dialog.getByRole('button', { name: 'Forget my 5★s' });
+	const counter = page.getByRole('group', { name: 'Capturing Radiance counter' });
+	await helperButton.click();
+	await dialog.getByRole('button', { name: 'Capturing Radiance', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Use counter 1' }).click();
+	await expect(counter.getByRole('radio', { name: '1', exact: true })).toBeChecked();
+
+	// Clearing and cancelling keeps them.
+	await helperButton.click();
+	await dialog.getByRole('button', { name: 'Clear' }).click();
+	await expect(entries).toHaveCount(0);
+	await dialog.getByRole('button', { name: 'Cancel' }).click();
+	await helperButton.click();
+	await expect(entries).toHaveCount(1);
+
+	// Saving the emptied list forgets them, and the counter they gave goes back to Unknown.
+	await dialog.getByRole('button', { name: 'Clear' }).click();
+	await expect(dialog.getByText('No 5★s entered.')).toBeVisible();
+	await expect(dialog).toContainText(
+		'Forgetting the ones you entered before sets the counter back to Unknown.'
+	);
+	await forget.click();
+	await expect(dialog).toBeHidden();
+	await expect(counter.getByRole('radio', { name: 'Unknown' })).toBeChecked();
+	await helperButton.click();
+	await expect(entries).toHaveCount(0);
+	await expect(forget).toHaveCount(0);
+	await expect(dialog.getByRole('button', { name: 'Use counter', exact: true })).toBeDisabled();
+	await page.keyboard.press('Escape');
+
+	// A counter set by hand afterwards stays.
+	await helperButton.click();
+	await dialog.getByRole('button', { name: 'Capturing Radiance', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Use counter 1' }).click();
+	await counter.getByText('2', { exact: true }).click();
+	await helperButton.click();
+	await expect(entries).toHaveCount(1);
+	await dialog.getByRole('button', { name: 'Clear' }).click();
+	await expect(dialog).toContainText(
+		'Forgetting the ones you entered before leaves the counter as it is.'
+	);
+	await forget.click();
+	await expect(counter.getByRole('radio', { name: '2', exact: true })).toBeChecked();
+	await helperButton.click();
+	await expect(entries).toHaveCount(0);
+});
+
 test('the counter-2 field takes typed digits and then shows the setting used', async ({ page }) => {
 	await open(page);
-	await page.getByText('Advanced').click();
+	const settings = await openSettings(page);
 	const field = page.getByRole('spinbutton', { name: '50/50 win chance at Radiance counter 2' });
 	await field.click();
 	await page.keyboard.press('ControlOrMeta+a');
@@ -470,8 +532,10 @@ test('the counter-2 field takes typed digits and then shows the setting used', a
 	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 	await field.fill('50');
 	await field.blur();
+	await settings.getByRole('button', { name: 'Done' }).click();
 	await page.getByRole('button', { name: 'Copy share link' }).click();
 	const link = await page.getByRole('textbox', { name: 'Share link' }).inputValue();
+	await openSettings(page);
 	await field.fill('100');
 	await field.blur();
 	await field.focus();
@@ -485,8 +549,9 @@ test('the counter-2 field takes typed digits and then shows the setting used', a
 test('a counter settled by the latest 5★s follows the counter-2 setting', async ({ page }) => {
 	await open(page);
 	const w2 = page.getByRole('spinbutton', { name: '50/50 win chance at Radiance counter 2' });
-	await page.getByText('Advanced').click();
+	await openSettings(page);
 	await w2.fill('100');
+	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'Find my counter' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Find my Radiance counter' });
 	// At 100% counter 2 can't lose, so the oldest loss came from counter 1.
@@ -497,7 +562,9 @@ test('a counter settled by the latest 5★s follows the counter-2 setting', asyn
 	const counter = page.getByRole('group', { name: 'Capturing Radiance counter' });
 	await expect(counter.getByRole('radio', { name: '2', exact: true })).toBeChecked();
 	// Below 100% it could have come from counter 2 as well.
+	await openSettings(page);
 	await w2.fill('99.99');
+	await page.keyboard.press('Escape');
 	await expect(counter.getByRole('radio', { name: '2 or 3' })).toBeChecked();
 	// Close to certain, but not certain: never 100% or 0%.
 	await expect(page.getByText('Odds given your latest 5★s: 2: > 99.9% · 3: < 0.1%.')).toBeVisible();
@@ -528,10 +595,11 @@ test('the 5★s behind a counter travel with share links and are checked against
 	const fresh = await browser.newPage();
 	await fresh.goto(link);
 	// At 100% counter 2 can't lose, so the same 5★s turn impossible.
-	await fresh.getByText('Advanced').click();
+	await openSettings(fresh);
 	await fresh
 		.getByRole('spinbutton', { name: '50/50 win chance at Radiance counter 2' })
 		.fill('100');
+	await fresh.keyboard.press('Escape');
 	await expect(
 		fresh
 			.getByText(
@@ -575,16 +643,36 @@ test('5★s that leave the counter open give the planner its odds', async ({ pag
 	await expect(page.getByText('Counter set to Unknown')).toBeVisible();
 });
 
-test('the counter-2 setting shows when custom and resets', async ({ page }) => {
+test('the counter-2 setting is out of the way, shows when custom and resets', async ({ page }) => {
 	await open(page);
-	await page.getByText('Advanced').click();
-	await expect(page.getByText('→ long-run featured rate 55.00%')).toBeVisible();
-	const field = page.getByRole('spinbutton', { name: '50/50 win chance at Radiance counter 2' });
+	// Not in the starting state: behind the header's gear.
+	await expect(
+		page.getByRole('region', { name: 'Starting state' }).getByText('Advanced')
+	).toHaveCount(0);
+	const gear = page.getByRole('button', { name: /^Advanced settings/ });
+	await expect(gear).toHaveAccessibleName('Advanced settings');
+	const settings = await openSettings(page);
+	await expect(settings.getByText('→ long-run featured rate 55.00%')).toBeVisible();
+	const field = settings.getByRole('spinbutton', {
+		name: '50/50 win chance at Radiance counter 2'
+	});
 	await field.fill('60');
-	await expect(page.getByText('Custom Radiance: 60.00% at counter 2')).toBeVisible();
-	await page.getByRole('button', { name: /^Reset to default/ }).click();
+	const chip = results(page).getByRole('button', { name: /^Custom Radiance:/ });
+	await expect(chip).toHaveText('Custom Radiance: 60.00% at counter 2 (default 54.49%)');
+	// Changes apply at once; the dialog only closes, and focus goes back to the gear.
+	await settings.getByRole('button', { name: 'Done' }).click();
+	await expect(settings).toBeHidden();
+	await expect(gear).toBeFocused();
+	await expect(gear).toHaveAccessibleName('Advanced settings (custom Radiance)');
+	// The chip opens the setting it shows.
+	await chip.click();
+	await expect(settings).toBeVisible();
+	await settings.getByRole('button', { name: /^Reset to default/ }).click();
 	await expect(page.getByText(/Custom Radiance:/)).toHaveCount(0);
 	await expect(field).toHaveValue('54.49');
+	await page.keyboard.press('Escape');
+	await expect(settings).toBeHidden();
+	await expect(gear).toHaveAccessibleName('Advanced settings');
 });
 
 test('phone width has no horizontal scroll', async ({ page }) => {
@@ -636,6 +724,9 @@ test('the gold line shows other pull counts and leaves the budget alone', async 
 	await expect(heading(page)).toHaveText('At 150 pulls, your budget');
 	await expect(backButton(page)).toHaveCount(0);
 	await expect(curves(page).locator('svg path').first()).toBeVisible();
+	// Both kinds of dot are explained.
+	await expect(curves(page)).toContainText('Dots on the 100% line: guaranteed from there.');
+	await expect(curves(page)).toContainText('The other dots just pin each label to its curve.');
 
 	const b = (await handle.boundingBox())!;
 	await drag(page, handle, b.x + b.width / 2 + 120);

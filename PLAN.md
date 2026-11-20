@@ -124,10 +124,12 @@ UI. Everything else in the Radiance model stays fixed.
 - **Live derived figure:** "→ long-run featured rate 55.00%", from the formula above. Reference marks:
   54.49% (official 55%, the default) and 50% (no counter-2 boost). It shows that the value is not
   officially published, and links to the evidence above and to OneBST's estimate range.
-- **Placement:** an "Advanced" disclosure next to the starting Radiance counter, with a "Reset to
-  default" link.
+- **Placement:** the **Advanced settings** dialog, out of the planner's flow: a gear in the header
+  opens it, marked with a dot while a setting is custom. Changes apply at once, like every other
+  input, so the dialog only has Done. It has a "Reset to default" link.
 - **Visibility:** when the value differs from the default, a "Custom Radiance: X% at counter 2" chip
-  appears above the results, so screenshots and shared links are unambiguous.
+  appears above the results, so screenshots and shared links are unambiguous. The chip opens the
+  Advanced settings.
 - **Engine:** the value enters as `PlanInput.model.radianceCounter2Win` and is validated to
   [0.5, 1]. Changing it recomputes everything (well under 100 ms) and also recomputes the "Unknown
   counter" prior below.
@@ -211,6 +213,10 @@ anyway.
   counter ("Settled by your latest 5★s", or "Replayed from counter 1 at 5.0"). The helper and the
   starting state format the odds like every other probability (§3): an open counter never shows
   0% or 100%.
+- Emptied with "Clear" (or by removing every row) over 5★s the plan keeps, the list can still be
+  saved: "Forget my 5★s" drops them, both the plan's and this browser's. A counter they gave goes
+  back to Unknown, the odds with no 5★s known; a counter set by hand stays, and so does the
+  guarantee. Cancel keeps them, as with any other edit in the dialog.
 - Example (default r₂): featured twice, then lost gives c = 1 / 2 at 77.78% / 22.22%. The second
   featured 5★ won its 50/50. After the first, counters 0 and 1 hold 70.6% and both drop to 0 with a
   win; counter 2 (20.2%) leaves 1, and counter 3 can't win.
@@ -1184,8 +1190,8 @@ joint process, in `plan/copycount.ts`:
 |---|---|---|
 | exact = zero | **0%** + "Impossible" badge | "Possible from N pulls" |
 | exact = one | **100%** + "Guaranteed" badge | "Guaranteed from N pulls" |
-| p would round to 0 at the chosen precision | **< 0.01%** | "≈ 3.2 × 10⁻¹⁸ % (about 1 in 3.1 × 10¹⁹)" |
-| q would round to 0 | **> 99.99%** | "Fails about 1 in 2.4 × 10⁹" (from q) |
+| p would round to 0 at the chosen precision | **< 0.01%** | "≈ 3.2 × 10⁻¹⁸ % (about 1 in 31 quintillion)" |
+| q would round to 0 | **> 99.99%** | "Fails about 1 in 2.4 billion" (from q) |
 | p ≥ ½ otherwise | 100 − q, rounded | computed from q, never from p |
 | underflow (p = 0 but possible) | **> 0%** | "below 10⁻³⁰⁰" |
 
@@ -1261,9 +1267,9 @@ joint process, in `plan/copycount.ts`:
   - "Count Starglitter from these pulls": a toggle plus the *t* slider (labeled ends, live refund %
     per banner, an "i" explaining the model).
 - A display-precision setting (0/1/2 decimals or full).
-- **Advanced → "50/50 win chance at Radiance counter 2"** (§1.2): default 54.49%, with a live
-  long-run rate, reference marks and a reset link. The rest of the Radiance model is fixed; the
-  Methodology page explains it.
+- **Advanced settings (header gear) → "50/50 win chance at Radiance counter 2"** (§1.2): default
+  54.49%, with a live long-run rate, reference marks and a reset link. The rest of the Radiance model
+  is fixed; the Methodology page explains it.
 - **Starglitter mode → Advanced → the Event pools** (§1.5): standard 5★ characters and 4★
   characters, with 7.2's defaults, a "custom pools" badge and a reset link. Left at the defaults,
   saved plans and share links carry no value and follow the app's. Phase 9 also shows them with a
@@ -1651,7 +1657,7 @@ Setup:
     `aria-valuetext`.
   - Legend buttons hide series, but never the last one shown.
   - With at most four series, direct labels sit at the 50% crossing (else 75%, then 25%) and are
-    skipped where they would collide.
+    skipped where they would collide. The caption explains their dots as well as the guarantee's.
   - The x-axis brush became a **Likely range | Full range** toggle. A brush adds little for one
     axis of pull counts; it can return in phase 6.
 - Budget preview: dragging the budget line (or the phone's slider) sets `store.preview`. Every

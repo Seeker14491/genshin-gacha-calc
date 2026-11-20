@@ -81,6 +81,8 @@ export class PlanStore {
 	highlight = $state<string | null>(null);
 	/** The results tab: the 5★ objectives, or the tracked 4★s' copies (shown while any are tracked). */
 	resultsTab = $state<'objectives' | 'copies'>('objectives');
+	/** The Advanced settings dialog: opened from the header, or from the custom-Radiance chip. */
+	settingsOpen = $state(false);
 
 	private client: EngineClient | null = null;
 
@@ -278,6 +280,14 @@ export class PlanStore {
 		this.plan.history = history;
 		this.plan.start.character.counter = counter;
 		this.plan.start.character.guaranteed = guaranteed;
+	}
+
+	/** The helper saved with no 5★s: they are forgotten, and a counter they gave goes back to
+	 * Unknown, the odds with no 5★s known. A counter set by hand, and the guarantee, stay. */
+	forgetHistory(): void {
+		this.plan.history = { results: [], sinceV5: false, lostBeforeV5: null };
+		const ch = this.plan.start.character;
+		if (typeof ch.counter === 'object') ch.counter = 'unknown';
 	}
 }
 

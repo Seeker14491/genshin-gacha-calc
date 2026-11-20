@@ -94,13 +94,17 @@
 		/>
 	</div>
 	{#if custom !== null}
-		<p
-			class="inline-block rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-medium text-accent-ink"
+		<!-- Opens the Advanced settings it comes from, to change or reset it. -->
+		<button
+			type="button"
+			class="block rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-medium text-accent-ink hover:underline"
+			title="Change it in Advanced settings"
+			onclick={() => (store.settingsOpen = true)}
 		>
 			Custom Radiance: {(custom * 100).toFixed(2)}% at counter 2 (default {(
 				DEFAULT_COUNTER2_WIN * 100
 			).toFixed(2)}%)
-		</p>
+		</button>
 	{/if}
 
 	{#if variant === 'copies'}

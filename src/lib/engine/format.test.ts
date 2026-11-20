@@ -53,8 +53,10 @@ describe('probability display rules (PLAN.md §3)', () => {
 	});
 
 	it('explains hidden tails', () => {
-		expect(formatProb(prob(3.2e-20), 2).detail).toBe(`≈ 3.2 × 10⁻¹⁸${T}% (about 1 in 3.1 × 10¹⁹)`);
-		expect(formatProb(prob(1 - 4.2e-10, 4.2e-10), 2).detail).toBe('Fails about 1 in 2.4 × 10⁹');
+		expect(formatProb(prob(3.2e-20), 2).detail).toBe(
+			`≈ 3.2 × 10⁻¹⁸${T}% (about 1 in 31 quintillion)`
+		);
+		expect(formatProb(prob(1 - 4.2e-10, 4.2e-10), 2).detail).toBe('Fails about 1 in 2.4 billion');
 		expect(formatProb(prob(0.3), 2).detail).toBeNull();
 	});
 
@@ -83,7 +85,28 @@ describe('probability display rules (PLAN.md §3)', () => {
 	it('number helpers', () => {
 		expect(sci(3.14e19, 2)).toBe('3.1 × 10¹⁹');
 		expect(sci(4.2e-10, 2)).toBe('4.2 × 10⁻¹⁰');
-		expect(oneIn(2400.4)).toBe('2,400');
-		expect(oneIn(Infinity)).toBe('more than 10³⁰⁸');
+	});
+
+	it('says "1 in X" in words, never in scientific notation', () => {
+		const cases: [number, string][] = [
+			[1 / 2400.4, '2,400'],
+			[1 / 999_999.4, '999,999'],
+			[1 / 999_999.6, '1 million'],
+			[1 / 1.23e6, '1.2 million'],
+			[8.1e-11, '12 billion'],
+			[1 / 1.3e11, '130 billion'],
+			[1 / 9.96e11, '1 trillion'], // rounds up into the next name
+			[1e-33, '1 decillion'],
+			[1 / 4.5e35, '450 decillion'],
+			// Past the decillions, the names stack.
+			[1 / 3.1e36, '3.1 thousand decillion'],
+			[1e-40, '10 million decillion'],
+			[1e-66, '1 decillion decillion'],
+			[1e-69, '1 thousand decillion decillion'],
+			// 1/p overflows for a subnormal p.
+			[1e-310, '10 trillion' + ' decillion'.repeat(9)],
+			[Number.MIN_VALUE, '200 septillion' + ' decillion'.repeat(9)]
+		];
+		for (const [p, words] of cases) expect(oneIn(p), String(p)).toBe(words);
 	});
 });

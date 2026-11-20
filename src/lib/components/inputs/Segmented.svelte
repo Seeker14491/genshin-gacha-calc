@@ -23,7 +23,9 @@
 
 <fieldset>
 	<legend class={legendHidden ? 'sr-only' : 'mb-1 text-sm font-medium'}>{legend}</legend>
-	<div class="segments flex-wrap">
+	<!-- Top-aligned: icons have no text baseline, so on the line's baseline the track would sit
+	     above a descender's space, off center beside other controls. -->
+	<div class="segments flex-wrap align-top">
 		{#each options as o (o.value)}
 			<label
 				title={o.title ?? (icon ? o.label : undefined)}

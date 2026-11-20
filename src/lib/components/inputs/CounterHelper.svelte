@@ -37,8 +37,16 @@
 		})
 	);
 	const settled = $derived(!unanswered && replay.counters.length === 1 ? replay.counters[0] : null);
+	/** The plan's counter comes from 5★s entered here (otherwise it was set by hand). */
+	const fromHelper = $derived(typeof store.plan.start.character.counter === 'object');
+	/** An emptied list, over 5★s the plan keeps: saving it forgets them. */
+	const forgets = $derived(
+		!results.length &&
+			!sinceV5 &&
+			(fromHelper || store.plan.history.results.length > 0 || store.plan.history.sinceV5)
+	);
 	const usable = $derived(
-		!replay.warnings && !unanswered && (settled !== null || results.length > 0)
+		forgets || (!replay.warnings && !unanswered && (settled !== null || results.length > 0))
 	);
 	/** The steps oldest first, keyed by age (0: the latest), which earlier 5★s don't change. */
 	const chrono = $derived(replay.steps.map((s, age) => ({ s, age })).reverse());
@@ -136,11 +144,13 @@
 
 	function apply() {
 		if (!usable) return;
-		store.applyHistory(
-			{ results: [...results], sinceV5, lostBeforeV5 },
-			evidence(),
-			replay.guaranteed ?? false
-		);
+		if (forgets) store.forgetHistory();
+		else
+			store.applyHistory(
+				{ results: [...results], sinceV5, lostBeforeV5 },
+				evidence(),
+				replay.guaranteed ?? false
+			);
 		open = false;
 	}
 </script>
@@ -382,6 +392,13 @@
 						Odds from the long-run mix of counters before your oldest 5★. Adding earlier ones may
 						settle it.
 					</p>
+				{:else if forgets}
+					<p>No 5★s entered.</p>
+					<p class="text-xs text-muted">
+						Forgetting the ones you entered before {fromHelper
+							? 'sets the counter back to Unknown'
+							: 'leaves the counter as it is'}.
+					</p>
 				{:else}
 					<p>Start with your latest 5★.</p>
 				{/if}
@@ -406,7 +423,9 @@
 						? `Use counter ${settled}`
 						: results.length
 							? 'Use these odds'
-							: 'Use counter'}</button
+							: forgets
+								? 'Forget my 5★s'
+								: 'Use counter'}</button
 				>
 			</div>
 		</div>

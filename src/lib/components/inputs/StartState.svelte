@@ -14,7 +14,6 @@
 	import FieldIssues from './FieldIssues.svelte';
 	import FourStarStart from './FourStarStart.svelte';
 	import NumberField from './NumberField.svelte';
-	import RadianceSetting from './RadianceSetting.svelte';
 	import Segmented from './Segmented.svelte';
 	import Toggle from './Toggle.svelte';
 
@@ -129,15 +128,6 @@
 			</p>
 		</div>
 		{#if tracked}<FourStarStart banner="character" />{/if}
-		<details class="group rounded-md border border-line bg-sunken px-3 py-2">
-			<summary class="cursor-pointer text-sm font-medium select-none">
-				Advanced
-				{#if store.plan.settings.counter2Win !== null}
-					<span class="ml-1 rounded bg-accent-soft px-1.5 py-0.5 text-xs">custom Radiance</span>
-				{/if}
-			</summary>
-			<div class="pt-3"><RadianceSetting /></div>
-		</details>
 	</div>
 
 	<div class="space-y-3 border-t border-line pt-4">

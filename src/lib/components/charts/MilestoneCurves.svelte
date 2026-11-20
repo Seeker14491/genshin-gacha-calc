@@ -518,12 +518,15 @@
 		{/if}
 	</div>
 	<p class="text-xs text-muted">
-		{#if variant === 'copies'}
-			{mode === 'cdf'
+		{#if mode === 'cdf'}
+			{variant === 'copies'
 				? 'C: constellation, R: refinement. Each curve levels off at its dot, where the plan’s pulls end.'
-				: 'The chance each copy comes on exactly this pull, until the plan’s pulls end.'}
-		{:else if mode === 'cdf'}
-			Dots on the 100% line: guaranteed from there.
+				: 'Dots on the 100% line: guaranteed from there.'}
+			{#if labels.length}
+				The other dots just pin each label to its curve.
+			{/if}
+		{:else if variant === 'copies'}
+			The chance each copy comes on exactly this pull, until the plan’s pulls end.
 		{:else if unit === 'fates'}
 			The spikes are soft pity, moved to fewer fates by the Starglitter that pays for some pulls.
 		{:else}
