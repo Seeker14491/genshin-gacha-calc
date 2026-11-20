@@ -1210,6 +1210,10 @@ joint process, in `plan/copycount.ts`:
   one tap away. 16 px side gutters, no horizontal scroll (charts resize to their container).
 - Dark and light themes from Tailwind v4 `@theme` tokens. A restrained palette with a gold accent.
   **No official game art or logos.**
+- The theme follows the system unless the player picks Light or Dark in the header switch; the
+  choice is kept in this browser (`data-theme` on `<html>`, applied before the first paint). In
+  dark, a selected segment or tab is a lighter pill at 3:1 against its track, since shadows don't
+  show there.
 
 ### 4.2 Inputs
 

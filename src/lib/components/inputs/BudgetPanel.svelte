@@ -33,20 +33,14 @@
 <section class="space-y-4 card" aria-labelledby="budget-title">
 	<div class="flex flex-wrap items-center justify-between gap-2">
 		<h2 id="budget-title" class="text-base font-semibold">Budget</h2>
-		<div
-			role="tablist"
-			aria-label="Budget input"
-			class="inline-flex rounded-md border border-line bg-sunken p-0.5"
-		>
+		<div role="tablist" aria-label="Budget input" class="segments">
 			{#each tabs as t (t.mode)}
 				<button
 					type="button"
 					role="tab"
 					aria-selected={b.mode === t.mode}
 					aria-controls="budget-panel"
-					class="rounded-[5px] px-2.5 py-1 text-sm font-medium {b.mode === t.mode
-						? 'bg-surface text-ink shadow-xs'
-						: 'text-muted'}"
+					class="segment px-2.5 py-1 text-sm"
 					onclick={() => (b.mode = t.mode)}>{t.label}</button
 				>
 			{/each}

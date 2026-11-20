@@ -96,12 +96,7 @@
 	</section>
 {:else}
 	{#if tracked}
-		<div
-			bind:this={tablist}
-			role="tablist"
-			aria-label="Results"
-			class="mb-4 inline-flex rounded-md border border-line bg-sunken p-0.5"
-		>
+		<div bind:this={tablist} role="tablist" aria-label="Results" class="mb-4 segments">
 			{#each TABS as t (t.value)}
 				<button
 					type="button"
@@ -110,9 +105,7 @@
 					aria-selected={tab === t.value}
 					aria-controls="results-panel"
 					tabindex={tab === t.value ? 0 : -1}
-					class="rounded-[5px] px-3 py-1 text-sm font-medium {tab === t.value
-						? 'bg-surface text-ink shadow-xs'
-						: 'text-muted'}"
+					class="segment px-3 py-1 text-sm"
 					onclick={() => (store.resultsTab = t.value)}
 					onkeydown={onTabKey}>{t.label}</button
 				>

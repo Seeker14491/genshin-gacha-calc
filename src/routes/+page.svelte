@@ -10,6 +10,7 @@
 	import PlanNotices from '#lib/components/PlanNotices.svelte';
 	import SharePanel from '#lib/components/SharePanel.svelte';
 	import SiteFooter from '#lib/components/SiteFooter.svelte';
+	import ThemeSwitch from '#lib/components/ThemeSwitch.svelte';
 	import { store } from '#lib/state/plan.svelte.js';
 
 	onMount(() => store.start());
@@ -46,7 +47,10 @@
 				>
 			</p>
 		</div>
-		{#if store.ready}<SharePanel />{/if}
+		<div class="flex flex-wrap items-center justify-end gap-2">
+			{#if store.ready}<SharePanel />{/if}
+			<ThemeSwitch />
+		</div>
 	</header>
 
 	<main id="main">

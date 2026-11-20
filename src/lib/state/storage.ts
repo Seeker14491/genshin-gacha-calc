@@ -6,7 +6,7 @@ export const STORAGE_KEY = 'genshin-gacha-calc:plan';
 /** The player's own plan, kept when a share link replaces it, until they restore or edit. */
 export const BACKUP_KEY = 'genshin-gacha-calc:plan-before-share';
 
-function storage(): Storage | null {
+export function storage(): Storage | null {
 	try {
 		return globalThis.localStorage ?? null;
 	} catch {

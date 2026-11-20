@@ -5,6 +5,7 @@
 	import PityChart from '#lib/components/charts/PityChart.svelte';
 	import ScrollTable from '#lib/components/ScrollTable.svelte';
 	import SiteFooter from '#lib/components/SiteFooter.svelte';
+	import ThemeSwitch from '#lib/components/ThemeSwitch.svelte';
 	import { FFT_FLOOR, MODEL_VERSION, sci } from '#lib/engine/index.js';
 	import {
 		fourStarCopyFacts,
@@ -101,7 +102,10 @@
 
 <div class="mx-auto max-w-3xl px-4 pt-6 pb-10 sm:pt-10">
 	<header class="mb-6">
-		<a class="link text-sm" href={resolve('/')}>← Back to the planner</a>
+		<div class="flex items-center justify-between gap-4">
+			<a class="link text-sm" href={resolve('/')}>← Back to the planner</a>
+			<ThemeSwitch />
+		</div>
 		<h1 class="mt-3 text-2xl font-semibold tracking-tight">How the odds are computed</h1>
 		<p class="mt-1 text-sm text-muted">
 			Model {MODEL_VERSION}. The rates and derived figures on this page are computed by the same
