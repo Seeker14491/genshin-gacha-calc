@@ -3,8 +3,6 @@
 import { sanitizePlan, type UiPlan } from './schema';
 
 export const STORAGE_KEY = 'genshin-gacha-calc:plan';
-/** The player's own plan, kept when a share link replaces it, until they restore or edit. */
-export const BACKUP_KEY = 'genshin-gacha-calc:plan-before-share';
 
 export function storage(): Storage | null {
 	try {
@@ -45,13 +43,5 @@ export function savePlan(plan: UiPlan, key = STORAGE_KEY): boolean {
 		return true;
 	} catch {
 		return false;
-	}
-}
-
-export function removePlan(key: string): void {
-	try {
-		storage()?.removeItem(key);
-	} catch {
-		// Nothing to clean up without storage.
 	}
 }

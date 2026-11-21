@@ -1,0 +1,7 @@
+- **WARNING — Strategy text can still describe the previous Fate Point while a valid update computes.** [strategyFor](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/state/plan.svelte.ts:95) hides the strategy for errors, but still returns the previous result while `computing` is true. For A×1 + B×1 with one Fate Point toward A, change Fate Points to 0: the chart selector disappears, yet the card continues to say “Give up the Fate Point toward A and chart B” until the worker returns. The request has a 120 ms debounce, and the card does not mark that text as stale. The new test waits for the eventual result and does not check this interval.
+
+- **WARNING — A share link opened before autosave can restore forgotten history.** [forgetHistory](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/state/plan.svelte.ts:289) clears the current plan and any existing backup, but the current saved plan is updated by the 250 ms autosave. If a same-page share-link hash is opened during that interval, [load](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/state/plan.svelte.ts:160) reads the old saved plan: the shared plan inherits its history, and a newly created backup contains its old counter evidence. Reopening the helper or restoring that backup brings the forgotten 5★s back.
+
+I verified both scenarios with read-only checks using the actual store and engine. I did not rerun the test suites.
+
+VERDICT: REVISE

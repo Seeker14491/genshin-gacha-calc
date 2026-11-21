@@ -1,0 +1,32 @@
+Review the five commits on `dev` after e1531a7 (the 4★ copies, already reviewed): `git log -p e1531a7..dev`, or `git diff e1531a7 dev` for the total. Ignore `research/reviews/`. The working tree is clean. PLAN.md is the specification; the commit messages describe each change in detail.
+
+The person this is for is an expert in Genshin Impact's gacha mechanics and expects rigorous probability handling: no displayed number may be wrong or mislabeled, and no text may say something the app doesn't do.
+
+1. **71fd5ac: Light / Dark / System theme switch.** `ThemeSwitch.svelte` (Segmented with icons) in the planner and methodology headers; `src/lib/state/theme.ts` keeps a chosen Light or Dark in localStorage and sets `data-theme` on `<html>`; `src/app.html` applies it before the first paint; System removes both. `src/routes/layout.css` redefines Tailwind's `dark` variant to match the system scheme (unless Light is chosen) or a chosen Dark, and sets `color-scheme`. The selected segment and tab in dark are a lighter pill (`--color-selected`) at 3:1 against the track; `segments` / `segment` utilities replace three copies of those classes.
+   - Can a stored value that is invalid, or storage that throws (private mode, blocked), break the page or leave the switch and the page disagreeing? Does the pre-paint script in `app.html` agree with `theme.ts` on every value?
+   - Does every dark style follow the redefined variant, including the series colors, charts and native controls, with Light chosen on a dark system and Dark chosen on a light one?
+
+2. **0506e86: Fate Points on the first weapon and Chronicled cards.** The "current banner / wish" boxes are gone. The chart ("Epitomized Path charted to") shows only at 1 Fate Point, and the engine then gets A at 0 Fate Points, so a hidden chart can't steer the strategy text; the entered chart is kept for when the Fate Point comes back. Props renamed `firstWeapon` / `firstChronicled`.
+   - Check `src/lib/state/schema.ts` and every other path from the UI plan to the engine (share links, saved plans, reordering, deleting the first weapon card, Starglitter mode) for a way the hidden chart, or a Fate Point on a card that is no longer first, still reaches the engine or the strategy text.
+
+3. **e2834d8: Advanced settings dialog, forgetting the counter helper's 5★s, "1 in X" in words.**
+   - `AdvancedSettings.svelte`, opened by the header gear and by the results' "Custom Radiance" chip: changes apply at once, the gear shows a dot while a setting is custom, focus returns to the opener.
+   - `CounterHelper.svelte` and `store.forgetHistory` (`src/lib/state/plan.svelte.ts`): after Clear, or removing every row, over 5★s the plan keeps, "Forget my 5★s" drops both the plan's and this browser's; a counter they gave goes back to Unknown, while a counter set by hand and the guarantee stay; Cancel keeps them.
+   - `oneIn` in `src/lib/engine/format.ts`: "about 1 in X" in words with two significant figures and short-scale names, exact below a million, stacked names past decillion, and the argument is now the chance, so subnormal chances no longer overflow. Check rounding into the next name (1 in 9.96 × 10¹¹ → "1 trillion", not "1,000 billion"), the switch from exact numbers at a million, chances of exactly 0 and 1, subnormals and the smallest doubles, and that every caller passes the chance and labels the result right ("Fails about 1 in …").
+
+4. **3e93313 and 23c6446: shorter planner text.** Text-only changes, plus their consequences:
+   - Renames: the counter helper's button is "Calculate my counter" and its dialog "Calculate Radiance counter"; the outcome bar is "Furthest milestone reached". The two errors in `src/lib/engine/plan/normalize.ts` that send you to the helper use the new name.
+   - Removed hints: the Total pulls field's, the Objectives and "Also count a 4★" subtitles, the Radiance counter's notes for 0–3 and Unknown, the Fate Point notes on the weapon and Chronicled cards, the 4★ starts' Unknown note (`FourStarStart.svelte`), the pulls-needed caption's sentence on the gold and dashed lines, and "C: constellation, R: refinement" in the 4★ copies caption.
+   - `StartState.svelte` no longer computes the Unknown prior (only the removed note read it): check that `odds`, `possible`, `choice` and the counter options behave the same for every counter value, including 5★s from the helper that settle the counter, leave it open, or are invalid.
+   - `WeaponCard.svelte` and `ChronicledCard.svelte` now render the Fate Point block only on the first card, instead of an empty wrapper inside a `space-y-4`.
+   - Check that each new sentence is true. The helper's intro says it stops taking 5★s once they settle the counter (what about `MAX_HISTORY`, the 5.0 start, and a list that never settles?). The pulls-needed caption says "set the % at the top-right": is the confidence picker at the top right in every layout (phone, wide, ultrawide) and on the 4★ tab? Its caption no longer explains the gold and dashed lines: can pulls needed show without the curves, whose caption still does?
+   - Check that nothing still refers to a removed hint or an old name: other UI text, the methodology page, PLAN.md §1–§5 (the §7 phase notes and review logs are history and keep the old names), README.md and code comments.
+
+5. **Tests.** Do the unit tests (`src/lib/engine/format.test.ts`, the state tests) and the Playwright tests (`src/routes/planner.e2e.ts`, `a11y.e2e.ts`, `theme.e2e.ts`, `fourstar.e2e.ts`) verify what they claim, or could they pass while the code is wrong? 275 unit tests and 70 Playwright tests pass; "the phone budget bar slides the pull count shown" failed once in a full parallel run and passed in five runs on its own and in a second full run.
+
+There is no backwards compatibility to keep: the app is not deployed and no saved plans exist. Removing the hints is the user's decision; flag a removal only if it leaves the UI wrong or misleading, not merely less explained.
+
+Report only real issues you have checked against the code. For each, give the file and line, the severity (CRITICAL / WARNING / SUGGESTION), and a concrete scenario (inputs or state, then the wrong result). Leave out pure style nits. Do not modify any files. You may run the unit tests (`npx vitest run`) if the sandbox allows it. The Playwright tests need a dev server and a browser, so read them rather than run them.
+
+If the code is solid and ready to ship, end with: VERDICT: APPROVED
+If changes are needed, end with: VERDICT: REVISE

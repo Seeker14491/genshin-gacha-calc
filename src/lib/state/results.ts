@@ -173,6 +173,18 @@ export function xMax(result: PlanResult, ...counts: (number | null)[]): number {
 	return Math.max(10, ...guaranteed, ...counts.map((n) => n ?? 0));
 }
 
+/**
+ * Where a line through (N, value(N)) at each integer N first reaches `level`, searching N from
+ * `from` to `to` (where it must have): the x on the segment that reaches it, so a mark there sits
+ * on the drawn line. At the first integer that reaches it, a curve that jumps can be far above.
+ */
+export function crossing(value: (N: number) => number, from: number, to: number, level: number) {
+	let N = from;
+	while (N < to && value(N) < level) N++;
+	const v0 = N > 0 ? value(N - 1) : level;
+	return v0 >= level ? N : N - 1 + (level - v0) / (value(N) - v0);
+}
+
 /** P(reached exactly at pull N), from the milestone's pmf. */
 export function pmfAt(m: MilestoneResult, N: number): number {
 	const i = N - m.pmf.start;

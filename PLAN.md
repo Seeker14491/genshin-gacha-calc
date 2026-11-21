@@ -2296,6 +2296,38 @@ objective follows min-E from its first pull (§2.4, decision and reasons there).
 - Measured: 274 unit tests, 65 Playwright tests, and all 58 `npm run validate` tests at
   `VALIDATE_SCALE=1`.
 
+**After phase 9 (2026-11-20).** The theme switch, Fate Points on the first weapon and Chronicled
+cards, the Advanced settings dialog, forgetting the helper's 5★s, "1 in X" in words, and shorter
+planner text; the commits describe them.
+- Review (Codex, GPT-6.1 Terra max; `research/reviews/2026-11-20-codex-ui-polish-review-*`): five
+  rounds, approved in the fifth. 14 findings, all verified: 13 fixed, each with a test that fails
+  without its fix, and one open (§8).
+  - Label dots on the curves sat at the first pull at or past their level, below the line where a
+    curve rises steeply (guaranteed at pity 89: pull 1 at 50%, where the line is at 100%). They are
+    now where the line crosses the level (`crossing`).
+  - A two-weapon card showed the last result's strategy even when it was for other inputs: with an
+    input error, when nothing recomputes, or for the 120 ms debounce and the computation after a
+    Fate Point change. It shows none with errors or when the result started from another Fate
+    Point or chart than the card has, and fades while a new result is on its way.
+  - Forgetting the helper's 5★s left them in the plan a share link had set aside. A link opened
+    within the autosave's 250 ms, or with storage refusing writes, opened over the older saved
+    copy and brought them back too. A link opened on the page now opens over the plan on the page.
+    The plan it replaces is kept in memory for "Restore my plan", no longer in storage (the banner
+    never outlasted the visit), and forgetting reaches it.
+  - The planner reloaded the saved plan whenever it mounted, so with storage refusing writes, going
+    to the methodology and back showed an older plan. Only the first start reads storage.
+  - Closing Advanced settings after a reset from the "Custom Radiance" chip, which the reset
+    removes, left focus on the page; it goes to the gear.
+  - At its 200 entries, the counter helper still said earlier 5★s might settle the counter; it says
+    the list is full.
+  - On narrow phones the confidence picker wrapped to the left, under a caption that puts it at the
+    top right; it stays at the right.
+  - The phone budget bar test read the page width once, before the charts' ResizeObserver caught up
+    with the resize (807 px for 390), and could slide before the first result set the slider's
+    range. It polls the width and waits for the result. The tests that depend on timing hold the
+    page's clock (`holdTimers`).
+- Measured: 276 unit tests and 75 Playwright tests.
+
 ---
 
 ## 8. Decisions and open questions
@@ -2365,6 +2397,13 @@ objective follows min-E from its first pull (§2.4, decision and reasons there).
   the capped counts can't give.
 - **A results tab for the 4★s**, so the 5★ views keep their layout; the header, the gold line and
   the x range are shared.
+
+**Open (2026-11-20):**
+- The outcome bar ("Furthest milestone reached", §4.3) has a two-weapon objective on its chain only
+  at the "A + B" step, so holding one of the two counts as the step before. First in the plan, that
+  reads "No milestone yet" while one weapon may be certain (pity 76 and guaranteed, one pull). It
+  needs new labels, or partial progress from the engine: the copies' marginals don't give
+  P(any copy) for targets above 1.
 
 **Waiting:**
 - Per-counter Radiance data (§1.2): an existing paimon-moe-api issue asks for it, still unanswered.

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 
 const pulls = (page: Page) => page.getByRole('spinbutton', { name: 'Total pulls' });
 const results = (page: Page) => page.getByRole('region', { name: /^At / });
@@ -11,6 +11,14 @@ async function open(page: Page) {
 }
 
 /** Opens the Advanced settings dialog from the header. */
+/** Holds the page's timers (none fire) until `page.clock.resume()`. */
+async function holdTimers(page: Page) {
+	await page.clock.install();
+	// Installed, the clock runs; it holds once paused, here a second on, where only timers already
+	// set may be due.
+	await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+}
+
 async function openSettings(page: Page) {
 	await page.getByRole('button', { name: /^Advanced settings/ }).click();
 	const dialog = page.getByRole('dialog', { name: 'Advanced settings' });
@@ -62,9 +70,24 @@ test('two-weapon objective: the card states the fewest-5★s strategy', async ({
 
 	// Without a Fate Point the chart changes nothing, so it is hidden; tied copies chart the first.
 	const chart = page.getByRole('group', { name: 'Epitomized Path charted to' });
+	// With the page's timers held, the new result can't come: the strategy shown, worked out from a
+	// Fate Point, goes at once.
+	await holdTimers(page);
 	await chart.getByText('Uraku').click();
 	await page.getByRole('group', { name: 'Fate Points' }).getByText('0', { exact: true }).click();
+	await expect(strategy).toHaveCount(0);
+	await page.clock.resume();
 	await expect(chart).toHaveCount(0);
+	await expect(strategy).toHaveText(
+		'Strategy: Chart Splendor, then chart for the fewest 5★s on average.'
+	);
+
+	// An input error stops the computing, so no strategy shows for inputs the card no longer has.
+	const pity = page.getByRole('spinbutton', { name: 'Pity' }).nth(1);
+	await pity.fill('95');
+	await expect(pity).toHaveAttribute('aria-invalid', 'true');
+	await expect(strategy).toHaveCount(0);
+	await pity.fill('0');
 	await expect(strategy).toHaveText(
 		'Strategy: Chart Splendor, then chart for the fewest 5★s on average.'
 	);
@@ -500,6 +523,130 @@ test('the counter helper can forget the 5★s it was given', async ({ page }) =>
 	await expect(entries).toHaveCount(0);
 });
 
+/** A share link of the default plan at 120 pulls, made in another browser context. */
+async function linkAt120(browser: Browser) {
+	const other = await browser.newPage();
+	await open(other);
+	await pulls(other).fill('120');
+	await other.getByRole('button', { name: 'Copy share link' }).click();
+	const link = await other.getByRole('textbox', { name: 'Share link' }).inputValue();
+	await other.close();
+	return link;
+}
+
+/** The counter helper with one Capturing Radiance entered and used, saved by the autosave. */
+async function helperWithOneFiveStar(page: Page) {
+	const helperButton = page.getByRole('button', { name: 'Calculate my counter' });
+	const dialog = page.getByRole('dialog', { name: 'Calculate Radiance counter' });
+	const entries = dialog
+		.getByRole('list', { name: 'Your 5★s, oldest at the top' })
+		.getByRole('listitem');
+	const counter = page.getByRole('group', { name: 'Capturing Radiance counter' });
+	await open(page);
+	await helperButton.click();
+	await dialog.getByRole('button', { name: 'Capturing Radiance', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Use counter 1' }).click();
+	await expect(counter.getByRole('radio', { name: '1', exact: true })).toBeChecked();
+	await page.waitForTimeout(400);
+	const forget = async () => {
+		await helperButton.click();
+		await expect(entries).toHaveCount(1);
+		await dialog.getByRole('button', { name: 'Clear' }).click();
+		await dialog.getByRole('button', { name: 'Forget my 5★s' }).click();
+		await expect(dialog).toBeHidden();
+	};
+	/** Restores the plan a share link set aside, and checks its 5★s are gone. */
+	const restoreForgotten = async () => {
+		await page.getByRole('button', { name: 'Restore my plan' }).click();
+		await expect(pulls(page)).toHaveValue('100');
+		await expect(counter.getByRole('radio', { name: 'Unknown' })).toBeChecked();
+		await helperButton.click();
+		await expect(entries).toHaveCount(0);
+	};
+	return { helperButton, entries, forget, restoreForgotten };
+}
+
+test('forgetting the 5★s forgets them in the plan a share link set aside too', async ({
+	page,
+	browser
+}) => {
+	const link = await linkAt120(browser);
+	const helper = await helperWithOneFiveStar(page);
+	// The link sets this plan aside; the shared one keeps this browser's 5★s, which are forgotten.
+	await page.goto(link);
+	await expect(pulls(page)).toHaveValue('120');
+	await helper.forget();
+	await helper.restoreForgotten();
+});
+
+test('5★s forgotten just before a share link opens stay forgotten', async ({ page, browser }) => {
+	const link = await linkAt120(browser);
+	const helper = await helperWithOneFiveStar(page);
+	// Opened before the autosave could save the forgetting: the page's timers are held.
+	await holdTimers(page);
+	await helper.forget();
+	await page.goto(link);
+	await expect(pulls(page)).toHaveValue('120');
+	await helper.helperButton.click();
+	await expect(helper.entries).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await helper.restoreForgotten();
+	await page.clock.resume();
+});
+
+test('the planner keeps its plan across pages when storage refuses writes', async ({
+	page,
+	browser
+}) => {
+	const link = await linkAt120(browser);
+	await open(page);
+	// Saved at 100 pulls, then nothing more can be.
+	await expect
+		.poll(() => page.evaluate(() => localStorage.getItem('genshin-gacha-calc:plan')))
+		.toContain('"pulls":100');
+	await page.evaluate(() => {
+		Storage.prototype.setItem = () => {
+			throw new DOMException('Full', 'QuotaExceededError');
+		};
+	});
+	await pulls(page).fill('150');
+	await page.goto(link);
+	await expect(pulls(page)).toHaveValue('120');
+	// To the methodology and back, in the app: the shared plan is still the one shown.
+	await page.getByRole('link', { name: 'How it works' }).click();
+	await page.getByRole('link', { name: '← Back to the planner' }).click();
+	await expect(pulls(page)).toHaveValue('120');
+	await page.getByRole('button', { name: 'Restore my plan' }).click();
+	await expect(pulls(page)).toHaveValue('150');
+	await page.getByRole('link', { name: 'How it works' }).click();
+	await expect(page.getByRole('heading', { name: 'How the odds are computed' })).toBeVisible();
+	await page.goBack();
+	await expect(pulls(page)).toHaveValue('150');
+});
+
+test('a share link opens over the plan on the page when storage refuses writes', async ({
+	page,
+	browser
+}) => {
+	const link = await linkAt120(browser);
+	const helper = await helperWithOneFiveStar(page);
+	// The saved copy still has the 5★s, and nothing new can be saved.
+	await page.evaluate(() => {
+		Storage.prototype.setItem = () => {
+			throw new DOMException('Full', 'QuotaExceededError');
+		};
+	});
+	await helper.forget();
+	await page.waitForTimeout(400); // the autosave tries, and fails
+	await page.goto(link);
+	await expect(pulls(page)).toHaveValue('120');
+	await helper.helperButton.click();
+	await expect(helper.entries).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	// The plan set aside comes back, without its 5★s.
+	await helper.restoreForgotten();
+});
+
 test('the counter-2 field takes typed digits and then shows the setting used', async ({ page }) => {
 	await open(page);
 	const settings = await openSettings(page);
@@ -672,7 +819,29 @@ test('the counter-2 setting is out of the way, shows when custom and resets', as
 	await expect(field).toHaveValue('54.49');
 	await page.keyboard.press('Escape');
 	await expect(settings).toBeHidden();
+	// The chip that opened it is gone, so focus goes to the gear, not the page.
+	await expect(gear).toBeFocused();
 	await expect(gear).toHaveAccessibleName('Advanced settings');
+});
+
+test('the confidence picker is at the top right of pulls needed, even when it wraps', async ({
+	page
+}) => {
+	for (const width of [320, 1280]) {
+		await page.setViewportSize({ width, height: 900 });
+		await open(page);
+		const fig = neededFig(page);
+		const title = fig.getByRole('heading', { name: 'Pulls needed' });
+		const picker = fig.getByRole('group', { name: 'Confidence' });
+		const [f, t, p] = [
+			await fig.boundingBox(),
+			await title.boundingBox(),
+			await picker.boundingBox()
+		];
+		expect(f!.x + f!.width - (p!.x + p!.width)).toBeLessThan(1);
+		// Beside the title, or on the line under it at 320 px.
+		expect(p!.y).toBeLessThanOrEqual(t!.y + t!.height + 8.5);
+	}
 });
 
 test('phone width has no horizontal scroll', async ({ page }) => {
@@ -1025,7 +1194,10 @@ test('the phone budget bar slides the pull count shown', async ({ page }) => {
 	await expect(bar).toBeHidden(); // desktop: the chart's gold line does this
 	await page.setViewportSize({ width: 390, height: 800 });
 	await expect(bar).toBeVisible();
-	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+	// The charts follow the new width a frame or so later (ResizeObserver).
+	await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+	// Until the first result the slider runs to 100, which would clamp the 150 below.
+	await expect(heading(page)).toHaveText('At 100 pulls, your budget');
 	const slider = bar.getByRole('slider', { name: 'Show the results at a number of pulls' });
 	const slide = (n: number) =>
 		slider.evaluate((el: HTMLInputElement, v) => {

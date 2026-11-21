@@ -1,0 +1,7 @@
+- **WARNING — Returning from Methodology can replace the in-memory shared plan with an old saved plan.** [The planner calls `store.start()` on each mount](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/routes/+page.svelte:17), and [start unconditionally loads from storage](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/state/plan.svelte.ts:103). With a readable saved plan at 100 pulls and writes blocked, edit it to 150, then open a shared plan at 120. Navigate to Methodology and back: the planner shows the stale 100-pull plan while still saying a shared plan is open. Restore brings back 150, but the shared 120-pull plan has been replaced. I reproduced this by running the current store through its cleanup and remount lifecycle.
+
+- **SUGGESTION — The timing tests still do not pause the clock.** The installed Playwright implementation starts its clock running; `page.clock.install()` alone does not hold timers. Consequently, the [strategy assertion](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/routes/planner.e2e.ts:67) can still run after the 120 ms request and fail on correct code, while the [forgetting test](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/routes/planner.e2e.ts:578) can run after the 250 ms autosave and pass on the old code. An explicit clock pause is needed for the claimed windows.
+
+I checked these paths read-only and did not rerun the suites.
+
+VERDICT: REVISE

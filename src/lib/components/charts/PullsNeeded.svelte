@@ -91,12 +91,15 @@
 <figure class="space-y-3" aria-labelledby="needed-title">
 	<div class="flex flex-wrap items-center justify-between gap-2">
 		<h2 id="needed-title" class="text-base font-semibold">{u.title} needed</h2>
-		<Segmented
-			legend="Confidence"
-			size="sm"
-			bind:value={confidence}
-			options={CONFIDENCE.map((c) => ({ value: c, label: pctLabel(c) }))}
-		/>
+		<!-- At the right even when it wraps under the title: the caption says where it is. -->
+		<div class="ml-auto">
+			<Segmented
+				legend="Confidence"
+				size="sm"
+				bind:value={confidence}
+				options={CONFIDENCE.map((c) => ({ value: c, label: pctLabel(c) }))}
+			/>
+		</div>
 	</div>
 	<ul class="sr-only" aria-label="{u.title} for {pctLabel(confidence)} confidence">
 		{#each rows as r (r.s.m.id)}

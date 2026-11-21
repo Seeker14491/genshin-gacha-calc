@@ -30,7 +30,7 @@ import {
 	type UiPlan
 } from './schema';
 import { decodeShare, samePlan, shareFromHash, shareUrl } from './share';
-import { BACKUP_KEY, loadPlan, removePlan, savePlan, storageWorks } from './storage';
+import { loadPlan, savePlan, storageWorks } from './storage';
 
 const AUTOSAVE_MS = 250;
 
@@ -38,8 +38,10 @@ export class PlanStore {
 	plan = $state<UiPlan>(defaultPlan());
 	/** False until the saved or shared plan has been loaded (client only). */
 	ready = $state(false);
-	/** A share link replaced a different saved plan, which can be restored. */
+	/** A share link replaced a different plan, which can be restored. */
 	sharedOverSaved = $state(false);
+	/** That plan, kept here for this visit: the notice to restore it doesn't outlast the page. */
+	private setAside: UiPlan | null = null;
 	/** The link's share payload could not be read; the saved or default plan is shown instead. */
 	shareInvalid = $state(false);
 	/** This browser does not keep the plan (storage missing, blocked or full). */
@@ -90,16 +92,28 @@ export class PlanStore {
 		return this.issues.filter((i) => i.path === path);
 	}
 
+	/** A two-weapon card's strategy, none while the result is for other inputs: with input errors
+	 * (nothing is computed until they are fixed) or after the engine failed. */
 	strategyFor(id: string): WeaponStrategyResult | null {
+		if (this.hasErrors || this.engine?.error) return null;
 		return this.engine?.result?.strategies.find((s) => s.objectiveId === id) ?? null;
 	}
 
 	/** Client start-up: load, then keep the engine and the saved copy in sync. Returns a cleanup. */
 	start(): () => void {
 		this.storageBlocked = !storageWorks();
-		this.load();
+		// Back from another page the store, which outlives the planner, keeps the plan it has: the
+		// saved copy may be older, if storage refuses writes.
+		this.load(this.ready ? $state.snapshot(this.plan) : loadPlan());
+		let saveTimer: ReturnType<typeof setTimeout> | undefined;
+		const flush = () => {
+			clearTimeout(saveTimer);
+			if (!savePlan($state.snapshot(this.plan))) this.storageBlocked = true;
+		};
+		// A link opened on the page opens over the plan as it is, not as last saved: edits wait for the
+		// autosave (5★s just forgotten, say), and storage can refuse them.
 		const onHash = () => {
-			if (shareFromHash(location.hash)) this.load();
+			if (shareFromHash(location.hash)) this.load($state.snapshot(this.plan));
 		};
 		addEventListener('hashchange', onHash);
 		this.client = new EngineClient((u) => {
@@ -107,11 +121,6 @@ export class PlanStore {
 			this.computing = false;
 		});
 		let first = true;
-		let saveTimer: ReturnType<typeof setTimeout> | undefined;
-		const flush = () => {
-			clearTimeout(saveTimer);
-			if (!savePlan($state.snapshot(this.plan))) this.storageBlocked = true;
-		};
 		const onHide = () => document.visibilityState === 'hidden' && flush();
 		addEventListener('visibilitychange', onHide);
 		let sent: string | null = null;
@@ -153,35 +162,34 @@ export class PlanStore {
 		};
 	}
 
-	/** A share link in the hash wins over the saved plan, which is backed up if different. */
-	load(): void {
-		const saved = loadPlan();
+	/** A share link in the hash wins over the plan it opens over (the saved one at start-up, the
+	 * one on the page after), which is set aside to restore if different. */
+	load(current: UiPlan | null = loadPlan()): void {
 		const payload = shareFromHash(location.hash);
-		const shared = payload ? decodeShare(payload, saved ?? defaultPlan()) : null;
+		const shared = payload ? decodeShare(payload, current ?? defaultPlan()) : null;
 		if (payload) history.replaceState(history.state, '', location.pathname + location.search);
 		this.shareInvalid = payload !== null && !shared;
 		if (shared) {
-			if (saved && !samePlan(saved, shared)) {
-				savePlan(saved, BACKUP_KEY);
+			if (current && !samePlan(current, shared)) {
+				this.setAside = current;
 				this.sharedOverSaved = true;
 			}
 			this.plan = shared;
 			savePlan(shared);
-		} else if (saved) {
-			this.plan = saved;
+		} else if (current) {
+			this.plan = current;
 		}
 		this.explore = null;
 		this.ready = true;
 	}
 
 	restoreBackup(): void {
-		const backup = loadPlan(BACKUP_KEY);
-		if (backup) this.plan = backup;
+		if (this.setAside) this.plan = this.setAside;
 		this.keepShared();
 	}
 
 	keepShared(): void {
-		removePlan(BACKUP_KEY);
+		this.setAside = null;
 		this.sharedOverSaved = false;
 	}
 
@@ -283,12 +291,18 @@ export class PlanStore {
 	}
 
 	/** The helper saved with no 5★s: they are forgotten, and a counter they gave goes back to
-	 * Unknown, the odds with no 5★s known. A counter set by hand, and the guarantee, stay. */
+	 * Unknown, the odds with no 5★s known. A counter set by hand, and the guarantee, stay. So it
+	 * goes in the plan a share link set aside too, to restore. */
 	forgetHistory(): void {
-		this.plan.history = { results: [], sinceV5: false, lostBeforeV5: null };
-		const ch = this.plan.start.character;
-		if (typeof ch.counter === 'object') ch.counter = 'unknown';
+		forgetIn(this.plan);
+		if (this.setAside) forgetIn(this.setAside);
 	}
+}
+
+function forgetIn(plan: UiPlan): void {
+	plan.history = { results: [], sinceV5: false, lostBeforeV5: null };
+	const ch = plan.start.character;
+	if (typeof ch.counter === 'object') ch.counter = 'unknown';
 }
 
 export const store = new PlanStore();

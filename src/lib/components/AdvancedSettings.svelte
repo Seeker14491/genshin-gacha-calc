@@ -6,16 +6,30 @@
 	import RadianceSetting from './inputs/RadianceSetting.svelte';
 
 	let dialog: HTMLDialogElement | undefined = $state();
+	let gear: HTMLButtonElement | undefined = $state();
+	/** What had focus when it opened, which the dialog gives it back to on closing. */
+	let opener: Element | null = null;
 	const custom = $derived(store.plan.settings.counter2Win !== null);
 
 	$effect(() => {
 		if (!dialog) return;
-		if (store.settingsOpen && !dialog.open) dialog.showModal();
-		else if (!store.settingsOpen && dialog.open) dialog.close();
+		if (store.settingsOpen && !dialog.open) {
+			opener = document.activeElement;
+			dialog.showModal();
+		} else if (!store.settingsOpen && dialog.open) dialog.close();
 	});
+
+	// The "Custom Radiance" chip that opened it is gone once the setting is reset: focus goes to the
+	// gear rather than the page.
+	function onclose() {
+		store.settingsOpen = false;
+		if (!opener?.isConnected) gear?.focus();
+		opener = null;
+	}
 </script>
 
 <button
+	bind:this={gear}
 	type="button"
 	class="relative btn p-2"
 	aria-label={custom ? 'Advanced settings (custom Radiance)' : 'Advanced settings'}
@@ -48,7 +62,7 @@
 
 <dialog
 	bind:this={dialog}
-	onclose={() => (store.settingsOpen = false)}
+	{onclose}
 	aria-labelledby="advanced-settings-title"
 	class="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-black/40"
 >

@@ -23,7 +23,20 @@
 	const o = $derived(store.plan.objectives[index] as UiWeapon);
 	const path = $derived(`objectives.${index}`);
 	const names = $derived(weaponNames(o, index));
-	const info = $derived(o.secondary ? store.strategyFor(o.id) : null);
+	/** The Fate Point and chart the engine starts this card from: a later banner's are 0 and A. */
+	const start = $derived(
+		firstWeapon && o.banner.fatePoints === 1
+			? { fatePoint: true, charted: o.banner.charted }
+			: { fatePoint: false, charted: 'primary' as WeaponSlot }
+	);
+	/** The strategy, unless it was worked out from another start than the card shows: the result
+	 * for this one is still on its way. While any is, it fades like the results. */
+	const info = $derived.by(() => {
+		const s = o.secondary ? store.strategyFor(o.id) : null;
+		return s && s.start.fatePoint === start.fatePoint && s.start.charted === start.charted
+			? s
+			: null;
+	});
 	const issuesOf = (sub: string) => [
 		...store.issuesAt(`${path}.${sub}.current`),
 		...store.issuesAt(`${path}.${sub}.target`)
@@ -134,11 +147,11 @@
 	<Chips {o} {index} {names} />
 
 	{#if info}
-		<p class="text-sm">
+		<p class="text-sm transition-opacity" class:opacity-70={store.computing}>
 			<span class="font-medium">Strategy:</span>
 			{firstMove(info, names)}, then chart for the fewest 5★s on average.
 		</p>
-		<details class="text-sm">
+		<details class="text-sm transition-opacity" class:opacity-70={store.computing}>
 			<summary class="cursor-pointer text-muted select-none">How it charts</summary>
 			<ul class="mt-1 list-disc space-y-0.5 pl-5 text-xs text-muted">
 				{#each info.rules as line, i (i)}<li>{line}</li>{/each}

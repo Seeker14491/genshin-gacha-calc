@@ -17,6 +17,7 @@ import {
 	copiesAt,
 	copyNote,
 	copyOutcomesAt,
+	crossing,
 	formatCopies,
 	fourStarItems,
 	fourStarRows,
@@ -208,6 +209,32 @@ describe('chart range and table', () => {
 		const res = computePlan({ ...toPlanInput(defaultPlan()), objectives: [] });
 		expect(xMax(res, 100)).toBe(100);
 		expect(xMax(res, null)).toBe(10);
+	});
+
+	it('puts a label on the line where it crosses its level', () => {
+		const v = (vals: number[]) => (N: number) => vals[N];
+		expect(crossing(v([0, 0.2, 0.4, 0.7, 1]), 1, 4, 0.5)).toBeCloseTo(2 + 1 / 3, 12);
+		expect(crossing(v([0, 0.5, 1]), 1, 2, 0.5)).toBe(1);
+		// A guaranteed 5★ at pity 89 jumps from 0 to 1 on the first pull: the crossing is halfway
+		// along it, not at pull 1 and 50%, which is off the line.
+		const plan = defaultPlan();
+		plan.start.character.pity = 89;
+		plan.start.character.guaranteed = true;
+		const [m] = computePlan(toPlanInput(plan)).milestones;
+		const drawn = (N: number) => (N >= m.guaranteedFrom ? 1 : m.cdf[N]);
+		expect([m.possibleFrom, m.guaranteedFrom]).toEqual([1, 1]);
+		expect(crossing(drawn, m.possibleFrom, m.guaranteedFrom, 0.5)).toBe(0.5);
+		// On every curve of a plan, the line through the integer points is at the level there.
+		for (const m of mixedPlan().milestones) {
+			const at = (N: number) => (N >= m.guaranteedFrom ? 1 : m.cdf[N]);
+			for (const level of [0.25, 0.5, 0.75]) {
+				const cx = crossing(at, m.possibleFrom, m.guaranteedFrom, level);
+				const N = Math.floor(cx);
+				const y = cx === N ? at(N) : at(N) + (cx - N) * (at(N + 1) - at(N));
+				expect(y).toBeCloseTo(level, 12);
+				expect(cx).toBeGreaterThan(m.possibleFrom - 1);
+			}
+		}
 	});
 
 	it('rows carry the chance at the budget and the pulls for the confidence', () => {

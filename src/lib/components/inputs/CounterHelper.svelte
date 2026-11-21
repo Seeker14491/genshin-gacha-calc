@@ -37,6 +37,8 @@
 		})
 	);
 	const settled = $derived(!unanswered && replay.counters.length === 1 ? replay.counters[0] : null);
+	/** The list can take no more, settled or not. */
+	const full = $derived(results.length >= MAX_HISTORY);
 	/** The plan's counter comes from 5★s entered here (otherwise it was set by hand). */
 	const fromHelper = $derived(typeof store.plan.start.character.counter === 'object');
 	/** An emptied list, over 5★s the plan keeps: saving it forgets them. */
@@ -103,8 +105,7 @@
 		// Settling takes the add row, the button just pressed with it: on to using the counter. Short
 		// of that, the button can turn disabled (a loss can't go before a loss): on to the next one.
 		if (settled !== null) focusFirst(useButton, list?.querySelector('button'));
-		else if (!fits[k] || results.length >= MAX_HISTORY)
-			focusFirst(...(insertRow?.querySelectorAll('button') ?? []));
+		else if (!fits[k] || full) focusFirst(...(insertRow?.querySelectorAll('button') ?? []));
 	}
 
 	async function removeOldest() {
@@ -262,7 +263,7 @@
 								<button
 									type="button"
 									class="rounded border border-line bg-surface px-2 py-0.5 text-xs font-medium enabled:hover:border-accent enabled:hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-50"
-									disabled={!fits[k] || results.length >= MAX_HISTORY}
+									disabled={!fits[k] || full}
 									aria-describedby={fits[k] ? undefined : 'counter-helper-why'}
 									onclick={() => add(k)}>{LABEL[k]}</button
 								>
@@ -389,8 +390,9 @@
 							: ''}
 					</p>
 					<p class="text-xs text-muted">
-						Odds from the long-run mix of counters before your oldest 5★. Adding earlier ones may
-						settle it.
+						Odds from the long-run mix of counters before your oldest 5★. {full
+							? `The list holds at most ${MAX_HISTORY}.`
+							: 'Adding earlier ones may settle it.'}
 					</p>
 				{:else if forgets}
 					<p>No 5★s entered.</p>

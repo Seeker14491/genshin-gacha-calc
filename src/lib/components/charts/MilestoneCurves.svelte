@@ -10,7 +10,7 @@
 	import { line } from 'd3-shape';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { formatProb, probAt, type Precision, type Prob } from '#lib/engine/index.js';
-	import { pmfAt, unitWords, type Series, type Unit } from '#lib/state/results.js';
+	import { crossing, pmfAt, unitWords, type Series, type Unit } from '#lib/state/results.js';
 	import Segmented from '../inputs/Segmented.svelte';
 	import { axisDrag, FRAME, type DragHandlers } from './frame';
 
@@ -108,16 +108,17 @@
 
 	/** Where a curve ends: 1 from its guarantee on, or a capped curve's plan-end chance. */
 	const topOf = (s: Series) => (s.m.capped ? s.m.cdf[s.m.guaranteedFrom] : 1);
+	/** The cumulative curve's drawn value at N. */
+	const drawn = (s: Series, N: number) => (N >= s.m.guaranteedFrom ? topOf(s) : s.m.cdf[N]);
 
 	/** Every integer N in view is a point: the curves are exact, not smoothed. */
 	function path(s: Series): string {
 		const m = s.m;
 		const pts: [number, number][] = [];
 		if (mode === 'cdf') {
-			const top = topOf(s);
 			const last = Math.min(xmax, m.guaranteedFrom);
-			for (let N = 0; N <= last; N++) pts.push([N, N >= m.guaranteedFrom ? top : m.cdf[N]]);
-			if (last < xmax) pts.push([xmax, top]);
+			for (let N = 0; N <= last; N++) pts.push([N, drawn(s, N)]);
+			if (last < xmax) pts.push([xmax, topOf(s)]);
 		} else {
 			const lo = Math.max(0, m.pmf.start - 1);
 			const hi = Math.min(xmax, m.pmf.start + m.pmf.p.length);
@@ -145,10 +146,10 @@
 		for (const s of visible) {
 			for (const level of [0.5, 0.75, 0.25]) {
 				if (level > topOf(s)) continue;
-				let N = s.m.possibleFrom;
-				while (N < s.m.guaranteedFrom && s.m.cdf[N] < level) N++;
-				if (N > xmax) continue;
-				const lx = x(N) + 7;
+				// On the line where it crosses the level, not at the first pull past it.
+				const cx = crossing((N) => drawn(s, N), s.m.possibleFrom, s.m.guaranteedFrom, level);
+				if (cx > xmax) continue;
+				const lx = x(cx) + 7;
 				const ly = y(level);
 				const w = s.m.label.length * 6.4 + 4;
 				if (lx + w > iw) continue;

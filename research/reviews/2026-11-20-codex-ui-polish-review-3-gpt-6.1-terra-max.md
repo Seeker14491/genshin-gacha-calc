@@ -1,0 +1,7 @@
+- **WARNING — A failed flush still lets a share link reload stale history.** In [plan.svelte.ts](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/lib/state/plan.svelte.ts:105), a failed `savePlan` sets the storage warning, but the hash handler continues into `load()`. With an existing saved plan whose 5★ history is readable but whose storage writes now throw, forget that history and open a shared link. The shared plan inherits the old history from storage. The attempted backup write also fails, yet `sharedOverSaved` becomes true, so “Restore my plan” appears and does nothing. I reproduced this with the current store and throwing `setItem`; the failure path predates this round but remains in the new flush path.
+
+- **SUGGESTION — The new timing tests do not guarantee their claimed windows.** In [planner.e2e.ts](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/routes/planner.e2e.ts:65), more than 120 ms can elapse between the click and `strategy.count()`; if the worker has returned, correct code shows the new strategy and the assertion fails. In the [share-link test](/home/seekr/projects/web+javascript/genshin-gacha-calc/src/routes/planner.e2e.ts:572), the awaited actions can take over 250 ms, allowing autosave to complete before navigation, so the previous buggy code can pass. Controlling the timers would make both checks deterministic.
+
+I used read-only store checks and read the Playwright tests; I did not rerun the suites.
+
+VERDICT: REVISE
