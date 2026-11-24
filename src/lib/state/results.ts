@@ -191,6 +191,18 @@ export function pmfAt(m: MilestoneResult, N: number): number {
 	return i >= 0 && i < m.pmf.p.length ? m.pmf.p[i] : 0;
 }
 
+/**
+ * `pmfAt` as a `Prob`, exactly 0 where it can't happen: outside the support, and on a 4★ copy
+ * curve's last pull. That pull comes only when every 5★ comes at hard pity, so it is always the 5★
+ * that ends the plan.
+ */
+export function pmfProbAt(m: MilestoneResult, N: number): Prob {
+	const p = pmfAt(m, N);
+	const end = m.capped ? m.guaranteedFrom - 1 : m.guaranteedFrom;
+	const exact = N < m.possibleFrom || N > end ? 'zero' : null;
+	return { p, q: 1 - p, exact, ...(m.floor && { floor: m.floor }) };
+}
+
 // -- Table ----------------------------------------------------------------------------------------
 
 export const CONFIDENCE = [0.5, 0.8, 0.9, 0.95, 0.99] as const;

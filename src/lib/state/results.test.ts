@@ -24,6 +24,7 @@ import {
 	fourStarStatus,
 	outcomesAt,
 	pmfAt,
+	pmfProbAt,
 	pullsNeeded,
 	quantileOf,
 	seriesOf,
@@ -191,6 +192,13 @@ describe('pulls needed', () => {
 			expect(sum).toBeCloseTo(1, 12);
 			expect(pmfAt(m, m.possibleFrom - 1)).toBe(0);
 			expect(pmfAt(m, m.guaranteedFrom + 1)).toBe(0);
+			// Exactly 0% only outside the support: the last guarantee is the hard-pity chance.
+			expect(pmfProbAt(m, m.possibleFrom - 1).exact).toBe('zero');
+			expect(pmfProbAt(m, m.guaranteedFrom + 1).exact).toBe('zero');
+			for (const N of [m.possibleFrom, m.guaranteedFrom]) {
+				expect(pmfProbAt(m, N)).toEqual({ p: pmfAt(m, N), q: 1 - pmfAt(m, N), exact: null });
+				expect(pmfAt(m, N)).toBeGreaterThan(0);
+			}
 		}
 	});
 });
@@ -379,6 +387,45 @@ describe('4★ copies (PLAN.md §4.3)', () => {
 		expect(late).toBeGreaterThan(0);
 		expect(late).toBeLessThan(1e-15);
 		expect(late).toBe(r.gain![(last - 1) * (r.cap + 1)]);
+	});
+
+	it("read no copy on the plan's last pull as exactly 0%, the 5★ that ends it", () => {
+		// The plan's last pull comes only when every 5★ comes at hard pity, so no 4★ comes on it. The
+		// per-pull chart said "> 0%" there, "possible, but below 10⁻³⁰⁰".
+		const withChar = defaultPlan();
+		const withWeapon = defaultPlan();
+		withWeapon.objectives.push(newWeapon([withWeapon.objectives[0].id]));
+		const withChronicled = defaultPlan();
+		withChronicled.objectives = [newChronicled()];
+		for (const p of [withChar, withWeapon, withChronicled]) {
+			// On a Chronicled banner a 4★ counts only once in its list.
+			const roles = Object.fromEntries(
+				p.objectives.flatMap((o) => (o.kind === 'chronicled' ? [[o.id, 'in-list' as const]] : []))
+			);
+			p.fourStars = [
+				{ ...newFourStar(), id: 'x', roles },
+				{ ...newFourStar(), id: 'y', type: 'weapon', roles }
+			];
+			const results = computeFourStars(toPlanInput(p))!;
+			const counted = fourStarItems(p, results).filter((i) => i.series?.length);
+			expect(counted.length).toBeGreaterThan(0);
+			for (const item of counted) {
+				const last = item.r!.expected.length - 1;
+				const ms = item.series!.map((s) => s.m);
+				for (const m of ms) {
+					expect(m.guaranteedFrom).toBe(last);
+					expect(pmfAt(m, last)).toBe(0);
+					expect(pmfProbAt(m, last).exact).toBe('zero');
+					expect(formatProb(pmfProbAt(m, last)).text).toBe('0%');
+					expect(pmfProbAt(m, last + 1).exact).toBe('zero');
+					expect(pmfProbAt(m, last - 1).exact).toBeNull();
+					expect(pmfProbAt(m, m.possibleFrom - 1).exact).toBe('zero');
+					expect(pmfProbAt(m, m.possibleFrom).exact).toBeNull();
+				}
+				// Only that one pull: the first copy can still come on the one before it.
+				expect(pmfAt(ms[0], last - 1)).toBeGreaterThan(0);
+			}
+		}
 	});
 
 	it('count copies while newer results are on their way, rather than rule them out', () => {

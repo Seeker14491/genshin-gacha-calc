@@ -10,7 +10,14 @@
 	import { line } from 'd3-shape';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { formatProb, probAt, type Precision, type Prob } from '#lib/engine/index.js';
-	import { crossing, pmfAt, unitWords, type Series, type Unit } from '#lib/state/results.js';
+	import {
+		crossing,
+		pmfAt,
+		pmfProbAt,
+		unitWords,
+		type Series,
+		type Unit
+	} from '#lib/state/results.js';
 	import Segmented from '../inputs/Segmented.svelte';
 	import { axisDrag, FRAME, type DragHandlers } from './frame';
 
@@ -129,12 +136,8 @@
 		return line()(pts.map(([n, v]) => [x(n), y(v)])) ?? '';
 	}
 
-	function valueAt(s: Series, N: number): Prob {
-		if (mode === 'cdf') return probAt(s.m, N);
-		const p = pmfAt(s.m, N);
-		const outside = N < s.m.possibleFrom || N > s.m.guaranteedFrom;
-		return { p, q: 1 - p, exact: outside ? 'zero' : null, ...(s.m.floor && { floor: s.m.floor }) };
-	}
+	const valueAt = (s: Series, N: number): Prob =>
+		mode === 'cdf' ? probAt(s.m, N) : pmfProbAt(s.m, N);
 	const plotValue = (s: Series, N: number) => (mode === 'cdf' ? valueAt(s, N).p : pmfAt(s.m, N));
 
 	// Direct labels: at most four series, at their 50% crossing (else 75% / 25%), skipping any that
