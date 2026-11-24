@@ -1079,6 +1079,39 @@ test('budget tabs take the arrow keys, and a removed card leaves the focus in th
 	await expect(add).toBeFocused();
 });
 
+test('a removed objective or 4★ card leaves the focus in its list', async ({ page }) => {
+	await open(page);
+	const remove = (card: Locator) => card.getByRole('button', { name: /^Remove / });
+
+	// Tracked 4★s: the remove button in the removed card's place, then, with none left, "+ 4★".
+	const addFourStar = page.getByRole('button', { name: '+ 4★' });
+	await addFourStar.click();
+	await addFourStar.click();
+	const fourStars = page.locator('[data-four-star]');
+	await remove(fourStars.nth(0)).focus();
+	await page.keyboard.press('Enter');
+	await expect(fourStars).toHaveCount(1);
+	await expect(remove(fourStars.nth(0))).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(fourStars).toHaveCount(0);
+	await expect(addFourStar).toBeFocused();
+
+	// Objectives: the one in its place, the one before it for the last card, then "+ Character".
+	await page.getByRole('button', { name: '+ Weapon' }).click();
+	await page.getByRole('button', { name: '+ Chronicled' }).click();
+	const objectives = page.locator('[data-objective]');
+	await remove(objectives.nth(1)).focus();
+	await page.keyboard.press('Enter');
+	await expect(objectives).toHaveCount(2);
+	await expect(remove(objectives.nth(1))).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(objectives).toHaveCount(1);
+	await expect(remove(objectives.nth(0))).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(objectives).toHaveCount(0);
+	await expect(page.getByRole('button', { name: '+ Character' })).toBeFocused();
+});
+
 test('with every budget switched off, the 4★ tab and the phone bar ask for one', async ({
 	page
 }) => {

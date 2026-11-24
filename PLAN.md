@@ -2385,6 +2385,10 @@ Prettier 3.10.1 with prettier-plugin-svelte 4.2.0; the commits describe them.
   - Two amounts each exact in a double could sum past 2⁵³ and round the Starglitter remainder.
     Budget fields take whole numbers up to 1,000,000,000, and the stepper stops there.
 - Measured: 289 unit tests and 82 Playwright tests.
+- Objective and tracked-4★ cards dropped the focus to the page when removed, as budget cards had.
+  All three lists now share `focusAfterRemove` (`components/inputs/removal.ts`): the remove button
+  in the removed card's place, or the one before it, or with none left the list's add button
+  ("+ Character", "+ 4★", "+ Budget"). 83 Playwright tests.
 
 ---
 

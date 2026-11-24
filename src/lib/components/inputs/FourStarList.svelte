@@ -6,16 +6,31 @@
 	import EventPools from './EventPools.svelte';
 	import FieldIssues from './FieldIssues.svelte';
 	import FourStarCard from './FourStarCard.svelte';
+	import { focusAfterRemove } from './removal';
 
 	const fourStars = $derived(store.plan.fourStars);
+
+	let list: HTMLUListElement | undefined = $state();
+	let add: HTMLButtonElement | undefined = $state();
+	/** The focus stays in the list: on the remove button in the card's place, or "+ 4★". */
+	function remove(j: number) {
+		store.removeFourStar(j);
+		focusAfterRemove(
+			() => list,
+			j,
+			() => add
+		);
+	}
 </script>
 
 <section class="space-y-3" aria-labelledby="four-stars-title">
 	<h2 id="four-stars-title" class="text-base font-semibold">Also count a 4★</h2>
 	{#if fourStars.length}
-		<ul class="space-y-3">
+		<ul bind:this={list} class="space-y-3">
 			{#each fourStars as f, j (f.id)}
-				<li class="card p-0" data-four-star={f.id}><FourStarCard index={j} /></li>
+				<li class="card p-0" data-four-star={f.id}>
+					<FourStarCard index={j} onremove={() => remove(j)} />
+				</li>
 			{/each}
 		</ul>
 	{:else}
@@ -26,6 +41,7 @@
 	<FieldIssues issues={store.issuesAt('fourStars')} />
 	<div class="flex flex-wrap items-center gap-2">
 		<button
+			bind:this={add}
 			type="button"
 			class="btn"
 			disabled={!store.canAddFourStar}

@@ -8,7 +8,14 @@
 	import FieldIssues from './FieldIssues.svelte';
 	import Segmented from './Segmented.svelte';
 
-	let { index }: { index: number } = $props();
+	let {
+		index,
+		onremove
+	}: {
+		index: number;
+		/** Removes the 4★, and puts the focus somewhere that stays (FourStarList). */
+		onremove: () => void;
+	} = $props();
 
 	const uid = $props.id();
 	const f = $derived(store.plan.fourStars[index]);
@@ -51,7 +58,8 @@
 		type="button"
 		class="btn-icon hover:text-danger"
 		aria-label="Remove {title}"
-		onclick={() => store.removeFourStar(index)}
+		data-remove
+		onclick={onremove}
 	>
 		✕
 	</button>

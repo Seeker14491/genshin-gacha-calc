@@ -17,9 +17,11 @@
 	import CharacterCard from './CharacterCard.svelte';
 	import ChronicledCard from './ChronicledCard.svelte';
 	import FieldIssues from './FieldIssues.svelte';
+	import { focusAfterRemove } from './removal';
 	import WeaponCard from './WeaponCard.svelte';
 
 	let list: HTMLOListElement | undefined = $state();
+	let addCharacter: HTMLButtonElement | undefined = $state();
 	const reduceMotion =
 		typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 	const SLIDE_MS = reduceMotion ? 0 : 150;
@@ -199,6 +201,16 @@
 			}
 		});
 	}
+
+	/** The focus stays in the list: on the remove button in the card's place, or "+ Character". */
+	function remove(i: number) {
+		store.remove(i);
+		focusAfterRemove(
+			() => list,
+			i,
+			() => addCharacter
+		);
+	}
 </script>
 
 <section class="space-y-3" aria-labelledby="objectives-title">
@@ -274,7 +286,8 @@
 						type="button"
 						class="btn-icon hover:text-danger"
 						aria-label="Remove {title(i)}"
-						onclick={() => store.remove(i)}
+						data-remove
+						onclick={() => remove(i)}
 					>
 						✕
 					</button>
@@ -301,6 +314,7 @@
 
 	<div class="flex flex-wrap items-center gap-2">
 		<button
+			bind:this={addCharacter}
 			type="button"
 			class="btn"
 			disabled={!store.canAdd}

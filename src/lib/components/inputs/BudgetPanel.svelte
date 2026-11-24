@@ -6,6 +6,7 @@
 	import { store } from '#lib/state/plan.svelte.js';
 	import { budgetPartName, MAX_BUDGET_PARTS } from '#lib/state/schema.js';
 	import BudgetCard from './BudgetCard.svelte';
+	import { focusAfterRemove } from './removal';
 	import StarglitterControl from './StarglitterControl.svelte';
 
 	const parts = $derived(store.plan.budget.parts);
@@ -41,11 +42,13 @@
 	 * The focus goes to the remove button that takes the removed one's place, or the one before it;
 	 * with one card left, which has none, to "+ Budget".
 	 */
-	async function remove(i: number) {
+	function remove(i: number) {
 		store.removeBudget(i);
-		await tick();
-		const buttons = list?.querySelectorAll<HTMLButtonElement>(':scope > li [data-remove]') ?? [];
-		(buttons[Math.min(i, buttons.length - 1)] ?? addButton)?.focus();
+		focusAfterRemove(
+			() => list,
+			i,
+			() => addButton
+		);
 	}
 </script>
 
