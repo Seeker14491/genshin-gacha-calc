@@ -1,125 +1,94 @@
 <script lang="ts">
-	// Budget (PLAN.md §1.6, §4.2): total pulls, or computed from currency with per-source toggles,
-	// and whether Starglitter from the plan's pulls counts. With it on, the budget is in fates.
-	import { CURRENCY_SOURCES, type CurrencySource } from '#lib/engine/index.js';
+	// Budget (PLAN.md §1.6, §4.2): one card, or several added together, such as the pulls on hand and
+	// a coming version's, each counted while switched on; and whether Starglitter from the plan's
+	// pulls counts. With it on, the budget is in fates.
+	import { tick } from 'svelte';
 	import { store } from '#lib/state/plan.svelte.js';
-	import NumberField from './NumberField.svelte';
+	import { budgetPartName, MAX_BUDGET_PARTS } from '#lib/state/schema.js';
+	import BudgetCard from './BudgetCard.svelte';
 	import StarglitterControl from './StarglitterControl.svelte';
 
-	const b = $derived(store.plan.budget);
+	const parts = $derived(store.plan.budget.parts);
 	const view = $derived(store.budget);
-	const LABEL: Record<CurrencySource, string> = {
-		fates: 'Intertwined Fates',
-		primogems: 'Primogems',
-		crystals: 'Genesis Crystals',
-		starglitter: 'Masterless Starglitter'
-	};
-	const sg = $derived(b.starglitter.on);
+	const sg = $derived(store.plan.budget.starglitter.on);
 	const unit = $derived(sg ? 'fates' : 'pulls');
-	const tabs = $derived([
-		{ mode: 'pulls', label: sg ? 'Total fates' : 'Total pulls' },
-		{ mode: 'currency', label: 'From currency' }
-	] as const);
 	const fmt = (n: number) => n.toLocaleString('en-US');
+	/** The counted cards that give a number, and any pull their leftovers give together, as summed. */
+	const terms = $derived([
+		...parts.flatMap((p, i) => {
+			const v = view.parts[i];
+			return v.counted && v.pulls !== null ? [{ name: budgetPartName(p, i), pulls: v.pulls }] : [];
+		}),
+		...(view.combined ? [{ name: 'leftover currency combined', pulls: view.combined }] : [])
+	]);
+	/** In Starglitter mode, the counted currency's Starglitter left over joins the refunds. */
+	const sgRefunds = $derived(
+		sg &&
+			parts.some(
+				(p, i) => view.parts[i].counted && p.mode === 'currency' && p.currency.include.starglitter
+			)
+	);
 
-	let grid: HTMLDivElement | undefined = $state();
-	// Empty fields count as 0. Focus goes to the first one, ready for new amounts.
-	function clearAmounts() {
-		for (const s of CURRENCY_SOURCES) b.currency.amounts[s] = null;
-		grid?.querySelector('input')?.focus();
+	let list: HTMLUListElement | undefined = $state();
+	/** The new card's name gets the focus, ready to tell it apart. */
+	async function add() {
+		store.addBudget();
+		await tick();
+		list?.querySelector<HTMLInputElement>(':scope > li:last-child [data-name]')?.focus();
 	}
 </script>
 
 <section class="space-y-4 card" aria-labelledby="budget-title">
-	<div class="flex flex-wrap items-center justify-between gap-2">
+	{#if parts.length > 1}
 		<h2 id="budget-title" class="text-base font-semibold">Budget</h2>
-		<div role="tablist" aria-label="Budget input" class="segments">
-			{#each tabs as t (t.mode)}
-				<button
-					type="button"
-					role="tab"
-					aria-selected={b.mode === t.mode}
-					aria-controls="budget-panel"
-					class="segment px-2.5 py-1 text-sm"
-					onclick={() => (b.mode = t.mode)}>{t.label}</button
+		<ul bind:this={list} class="space-y-3">
+			{#each parts as p, i (p.id)}
+				<!-- A card not counted has a dashed border. -->
+				<li
+					class={['rounded-md border border-line p-3', !view.parts[i].counted && 'border-dashed']}
 				>
+					<BudgetCard index={i} />
+				</li>
 			{/each}
-		</div>
-	</div>
-
-	<div id="budget-panel" role="tabpanel" class="space-y-3">
-		{#if b.mode === 'pulls'}
-			<NumberField
-				label={sg ? 'Total fates' : 'Total pulls'}
-				bind:value={b.pulls}
-				min={0}
-				inputClass="w-24"
-				issues={store.issuesAt('budget')}
-			>
-				{#snippet after()}
-					{#if store.exploring && store.at !== null}
-						<button
-							type="button"
-							class="ml-1 btn px-2 py-1 text-xs"
-							title="Make the {unit} shown on the charts your budget"
-							onclick={() => store.exploreAsBudget()}>Use {fmt(store.at)} from the charts</button
-						>
-					{/if}
-				{/snippet}
-			</NumberField>
-		{:else}
-			<div class="grid gap-3 sm:grid-cols-2" bind:this={grid}>
-				{#each CURRENCY_SOURCES as s (s)}
-					<div class="space-y-1">
-						<NumberField
-							label={LABEL[s]}
-							bind:value={b.currency.amounts[s]}
-							min={0}
-							stepper={false}
-							inputClass="w-full"
-							placeholder="0"
-							issues={store.issuesAt(`budget.currency.amounts.${s}`)}
-						/>
-						<label class="flex items-center gap-1.5 text-xs text-muted">
-							<input
-								type="checkbox"
-								class="accent-accent-ink"
-								bind:checked={b.currency.include[s]}
-							/>
-							Include
-						</label>
-					</div>
-				{/each}
-			</div>
-			<button
-				type="button"
-				class="btn px-2 py-1 text-xs"
-				disabled={CURRENCY_SOURCES.every((s) => b.currency.amounts[s] === null)}
-				onclick={clearAmounts}>Clear all amounts</button
-			>
-			{#if view.breakdown}
-				{@const d = view.breakdown}
-				<div class="rounded-md bg-sunken px-3 py-2 text-sm" aria-live="polite">
-					<p>
-						<strong class="tabular-nums">{fmt(d.pulls)}</strong>
-						{unit} =
-						<span class="tabular-nums">{fmt(d.fromFates)}</span> Fates +
-						<span class="tabular-nums">{fmt(d.fromGems)}</span> from Primogems{b.currency.include
-							.crystals
-							? ' and Genesis Crystals'
-							: ''} + <span class="tabular-nums">{fmt(d.fromStarglitter)}</span> from Starglitter
-					</p>
+		</ul>
+		<div class="rounded-md bg-sunken px-3 py-2 text-sm" aria-live="polite">
+			{#if view.pulls === null}
+				<p>Total: —</p>
+				{#if store.budgetOff}
+					<p class="mt-1 text-xs text-muted">Turn on a budget to count it.</p>
+				{/if}
+			{:else}
+				<p>Total: <strong class="tabular-nums">{fmt(view.pulls)}</strong> {unit}</p>
+				<p class="mt-1 text-xs text-muted">
+					{#each terms as t, k (k)}{k ? ' + ' : ''}<span class="tabular-nums">{fmt(t.pulls)}</span>
+						({t.name}){/each}
+				</p>
+				{#if view.pooled}
+					{@const d = view.pooled}
 					<p class="mt-1 text-xs text-muted">
-						{fmt(d.gemsLeft)} Primogems left ({fmt(d.gemsShort)} short of the next pull) ·
-						{#if sg && b.currency.include.starglitter}
+						Together: {fmt(d.gemsLeft)} Primogems left ({fmt(d.gemsShort)} short of the next pull) ·
+						{#if sgRefunds}
 							{d.starglitterLeft} Starglitter left, counted with the refunds
 						{:else}
 							{d.starglitterLeft} Starglitter left ({d.starglitterShort} short)
 						{/if}
 					</p>
-				</div>
+				{/if}
 			{/if}
-		{/if}
+		</div>
+	{:else}
+		<BudgetCard index={0} />
+	{/if}
+	<div class="flex flex-wrap items-center gap-2">
+		<button
+			type="button"
+			class="btn"
+			disabled={!store.canAddBudget}
+			title="Add another source of pulls, such as a coming version's, to count in the total"
+			onclick={add}>+ Budget</button
+		>
+		{#if !store.canAddBudget}<span class="text-xs text-muted">Up to {MAX_BUDGET_PARTS} budgets.</span
+			>{/if}
 	</div>
 	<div class="border-t border-line pt-3"><StarglitterControl /></div>
 </section>

@@ -1,5 +1,5 @@
 // The planner's editable state (PLAN.md §4.2, §4.4): a superset of the engine's PlanInput that also
-// holds the budget inputs, display settings and the counter helper's history. Plain JSON, so it
+// holds the budget cards, display settings and the counter helper's history. Plain JSON, so it
 // autosaves, goes into share links and survives schema changes through `sanitizePlan`.
 import {
 	CHRONICLED_POOL,
@@ -36,6 +36,8 @@ export const MAX_NAME_LENGTH = 60;
 export const DEFAULT_MAXED_SHARE = 0.5;
 /** Tracked 4★s (PLAN.md §1.8). */
 export const MAX_FOUR_STARS = 8;
+/** Budget cards (PLAN.md §1.6). */
+export const MAX_BUDGET_PARTS = 8;
 
 export interface UiCharacter {
 	kind: 'character';
@@ -79,7 +81,13 @@ export interface UiChronicled {
 
 export type UiObjective = UiCharacter | UiWeapon | UiChronicled;
 
-export interface UiBudget {
+/** One budget card (PLAN.md §1.6): pulls from one source, such as those on hand or a coming version's. */
+export interface UiBudgetPart {
+	id: string;
+	/** Shown while there are two or more cards; empty takes the default (`budgetPartName`). */
+	label: string;
+	/** Counted in the total. A lone card always is (`partCounted`). */
+	on: boolean;
 	mode: 'pulls' | 'currency';
 	/** Direct mode; null while the field is empty. */
 	pulls: number | null;
@@ -87,6 +95,11 @@ export interface UiBudget {
 		amounts: Record<CurrencySource, number | null>;
 		include: Record<CurrencySource, boolean>;
 	};
+}
+
+export interface UiBudget {
+	/** The cards, summed while counted (`budgetView`). Never empty. */
+	parts: UiBudgetPart[];
 	/** Count Starglitter from the plan's own pulls (PLAN.md §2.6); the budget is then in fates. */
 	starglitter: {
 		on: boolean;
@@ -200,6 +213,32 @@ export function newFourStar(taken: Iterable<string> = []): UiFourStar {
 	return { id: newId(taken), name: '', type: 'character', roles: {} };
 }
 
+const ALL_CURRENCY = Object.fromEntries(CURRENCY_SOURCES.map((s) => [s, true])) as Record<
+	CurrencySource,
+	boolean
+>;
+
+/** A direct card with `pulls`; another one starts empty. */
+export function newBudgetPart(
+	taken: Iterable<string> = [],
+	pulls: number | null = null
+): UiBudgetPart {
+	return {
+		id: newId(taken),
+		label: '',
+		on: true,
+		mode: 'pulls',
+		pulls,
+		currency: {
+			amounts: Object.fromEntries(CURRENCY_SOURCES.map((s) => [s, 0])) as Record<
+				CurrencySource,
+				number | null
+			>,
+			include: { ...ALL_CURRENCY }
+		}
+	};
+}
+
 const unknownFourStar = (): UiFourStarStart => ({ known: false, pity: 0, guaranteed: false });
 
 export function defaultPlan(): UiPlan {
@@ -214,17 +253,16 @@ export function defaultPlan(): UiPlan {
 		fourStars: [],
 		pools: null,
 		budget: {
-			mode: 'pulls',
-			pulls: 100,
-			currency: {
-				amounts: { fates: 0, primogems: 0, crystals: 0, starglitter: 0 },
-				include: { fates: true, primogems: true, crystals: true, starglitter: true }
-			},
+			parts: [newBudgetPart([], 100)],
 			starglitter: { on: false, maxedShare: DEFAULT_MAXED_SHARE }
 		},
 		settings: { counter2Win: null, precision: 2 },
 		history: { results: [], sinceV5: false, lostBeforeV5: null }
 	};
+}
+
+export function budgetPartName(p: UiBudgetPart, index: number): string {
+	return p.label.trim() || `Budget ${index + 1}`;
 }
 
 /** Display names as the engine defaults them (keep in sync with `normalizePlan`). */
@@ -288,21 +326,101 @@ export function counter2Setting(value: number): number | null {
 	return Math.abs(stepped - DEFAULT_COUNTER2_WIN) < 5e-5 ? null : stepped;
 }
 
-export interface BudgetView {
-	/** null when there is no usable budget (empty field or invalid currency). */
+/** Whether a card counts in the total: switched on, or the only one. */
+export const partCounted = (plan: UiPlan, p: UiBudgetPart) =>
+	p.on || plan.budget.parts.length === 1;
+
+/** Empty, or a whole number 0 or more: what a budget field may hold. */
+const wholeOrEmpty = (x: number | null) => x === null || (Number.isInteger(x) && x >= 0);
+
+const partValid = (p: UiBudgetPart) =>
+	p.mode === 'pulls'
+		? wholeOrEmpty(p.pulls)
+		: CURRENCY_SOURCES.every((s) => wholeOrEmpty(p.currency.amounts[s]));
+
+/** A currency card's amounts as counted: empty fields and sources left out are 0. */
+const included = (p: UiBudgetPart) =>
+	Object.fromEntries(
+		CURRENCY_SOURCES.map((s) => [s, p.currency.include[s] ? (p.currency.amounts[s] ?? 0) : 0])
+	) as Record<CurrencySource, number>;
+
+export interface BudgetPartView {
+	counted: boolean;
+	/** What the card alone gives; null while its field is empty or it holds an invalid amount. */
 	pulls: number | null;
+	/** Currency mode, with valid amounts. */
 	breakdown: CurrencyBreakdown | null;
 }
 
-export function budgetView(plan: UiPlan): BudgetView {
-	const b = plan.budget;
-	if (b.mode === 'pulls') return { pulls: b.pulls, breakdown: null };
-	if (currencyIssues(plan).length) return { pulls: null, breakdown: null };
+export interface BudgetView {
+	/** The counted cards' total; null when one is invalid or none gives a number. */
+	pulls: number | null;
+	/** By card, in order. */
+	parts: BudgetPartView[];
+	/**
+	 * With two or more counted currency cards, their amounts converted together: their leftovers
+	 * combine, so two cards with 100 Primogems left each give a pull between them.
+	 */
+	pooled: CurrencyBreakdown | null;
+	/** The pulls `pooled` gives beyond the cards' own. */
+	combined: number;
+	/** Starglitter from the counted currency that buys no fate (`starglitterLeftover`). */
+	starglitterLeft: number;
+}
+
+/**
+ * The total of `parts`, all counted: their currency is converted together, so no leftover is lost
+ * between cards. Null when one is invalid; `pulls` is null when none gives a number.
+ */
+function sumParts(parts: UiBudgetPart[]) {
+	if (!parts.every(partValid)) return null;
+	const currency = parts.filter((p) => p.mode === 'currency');
+	const direct = parts.flatMap((p) => (p.mode === 'pulls' && p.pulls !== null ? [p.pulls] : []));
 	const amounts = Object.fromEntries(
-		CURRENCY_SOURCES.map((s) => [s, b.currency.amounts[s] ?? 0])
+		CURRENCY_SOURCES.map((s) => [s, currency.reduce((n, p) => n + included(p)[s], 0)])
 	) as Record<CurrencySource, number>;
-	const breakdown = currencyToPulls({ amounts, include: b.currency.include });
-	return { pulls: breakdown.pulls, breakdown };
+	const all = currencyToPulls({ amounts, include: ALL_CURRENCY });
+	const pulls =
+		currency.length || direct.length ? direct.reduce((n, x) => n + x, 0) + all.pulls : null;
+	return { pulls, currency, all };
+}
+
+export function budgetView(plan: UiPlan): BudgetView {
+	const parts: BudgetPartView[] = plan.budget.parts.map((p) => {
+		const counted = partCounted(plan, p);
+		if (!partValid(p)) return { counted, pulls: null, breakdown: null };
+		if (p.mode === 'pulls') return { counted, pulls: p.pulls, breakdown: null };
+		const breakdown = currencyToPulls({ amounts: included(p), include: ALL_CURRENCY });
+		return { counted, pulls: breakdown.pulls, breakdown };
+	});
+	const sum = sumParts(plan.budget.parts.filter((_, i) => parts[i].counted));
+	if (!sum) return { pulls: null, parts, pooled: null, combined: 0, starglitterLeft: 0 };
+	const pooled = sum.currency.length > 1 ? sum.all : null;
+	const own = plan.budget.parts.reduce(
+		(n, p, i) => n + (parts[i].counted && p.mode === 'currency' ? parts[i].pulls! : 0),
+		0
+	);
+	return {
+		pulls: sum.pulls,
+		parts,
+		pooled,
+		combined: pooled ? pooled.pulls - own : 0,
+		starglitterLeft: sum.all.starglitterLeft
+	};
+}
+
+/**
+ * What direct card `index` would hold for the total to be `total`, the other counted cards
+ * unchanged; null when it can't: it isn't counted or direct, another card is invalid, or the others
+ * give more.
+ */
+export function partFor(plan: UiPlan, index: number, total: number): number | null {
+	const p = plan.budget.parts[index];
+	if (!p || p.mode !== 'pulls' || !partCounted(plan, p)) return null;
+	const rest = sumParts(plan.budget.parts.filter((q, i) => i !== index && partCounted(plan, q)));
+	if (!rest) return null;
+	const own = total - (rest.pulls ?? 0);
+	return own >= 0 ? own : null;
 }
 
 const CURRENCY_LABEL: Record<CurrencySource, string> = {
@@ -312,40 +430,48 @@ const CURRENCY_LABEL: Record<CurrencySource, string> = {
 	starglitter: 'Masterless Starglitter'
 };
 
-function currencyIssues(plan: UiPlan): Issue[] {
-	if (plan.budget.mode !== 'currency') return [];
-	return CURRENCY_SOURCES.flatMap((s) => {
-		const x = plan.budget.currency.amounts[s];
-		if (x === null || (Number.isInteger(x) && x >= 0)) return [];
-		return [
-			{
-				severity: 'error' as const,
-				path: `budget.currency.amounts.${s}`,
-				code: 'currency-range',
-				message: `${CURRENCY_LABEL[s]} must be a whole number, 0 or more.`
-			}
-		];
-	});
-}
-
-/** A direct budget must be a whole number. */
+/**
+ * Each counted card's fields: a direct budget a whole number, currency amounts whole and 0 or more.
+ * A card not counted holds no error, as it is used nowhere. With two or more cards, each message
+ * names its card.
+ */
 function budgetIssues(plan: UiPlan): Issue[] {
-	const { mode, pulls, starglitter } = plan.budget;
-	if (mode !== 'pulls' || pulls === null || (Number.isInteger(pulls) && pulls >= 0)) return [];
+	const { parts, starglitter } = plan.budget;
 	const unit = starglitter.on ? 'fates' : 'pulls';
-	return [
-		{
-			severity: 'error',
-			path: 'budget',
-			code: 'budget-range',
-			message: `The budget must be a whole number of ${unit}.`
+	return parts.flatMap((p, i): Issue[] => {
+		if (!partCounted(plan, p)) return [];
+		const path = `budget.parts.${i}`;
+		const named = (message: string) =>
+			parts.length > 1 ? `${budgetPartName(p, i)}: ${message}` : message;
+		if (p.mode === 'pulls') {
+			if (wholeOrEmpty(p.pulls)) return [];
+			return [
+				{
+					severity: 'error',
+					path: `${path}.pulls`,
+					code: 'budget-range',
+					message: named(`The budget must be a whole number of ${unit}.`)
+				}
+			];
 		}
-	];
+		return CURRENCY_SOURCES.flatMap((s): Issue[] =>
+			wholeOrEmpty(p.currency.amounts[s])
+				? []
+				: [
+						{
+							severity: 'error',
+							path: `${path}.currency.amounts.${s}`,
+							code: 'currency-range',
+							message: named(`${CURRENCY_LABEL[s]} must be a whole number, 0 or more.`)
+						}
+					]
+		);
+	});
 }
 
 /** Input checks the engine can't see: it gets neither the budget nor the currency. */
 export function uiIssues(plan: UiPlan): Issue[] {
-	const issues = [...budgetIssues(plan), ...currencyIssues(plan)];
+	const issues = budgetIssues(plan);
 	if (plan.objectives.length > MAX_OBJECTIVES) {
 		issues.push({
 			severity: 'error',
@@ -366,13 +492,11 @@ export function uiIssues(plan: UiPlan): Issue[] {
 }
 
 /**
- * Starglitter already held that buys no fate on its own (amount mod 5): with Starglitter counted it
- * joins the refunds, so 3 left over plus 2 refunded make a fate.
+ * Starglitter already held that buys no fate on its own (the counted cards' together, mod 5): with
+ * Starglitter counted it joins the refunds, so 3 left over plus 2 refunded make a fate.
  */
 export function starglitterLeftover(plan: UiPlan): number {
-	const b = plan.budget;
-	if (b.mode !== 'currency' || !b.currency.include.starglitter) return 0;
-	return budgetView(plan).breakdown?.starglitterLeft ?? 0;
+	return budgetView(plan).starglitterLeft;
 }
 
 /**
@@ -612,9 +736,6 @@ export function sanitizePlan(raw: unknown): UiPlan {
 	const wp = isObj(start.weapon) ? start.weapon : {};
 	const rp = isObj(start.chronicled) ? start.chronicled : {};
 	const budget = isObj(raw.budget) ? raw.budget : {};
-	const currency = isObj(budget.currency) ? budget.currency : {};
-	const amounts = isObj(currency.amounts) ? currency.amounts : {};
-	const include = isObj(currency.include) ? currency.include : {};
 	const settings = isObj(raw.settings) ? raw.settings : {};
 	const sg = isObj(budget.starglitter) ? budget.starglitter : {};
 	const pools = isObj(raw.pools) ? raw.pools : null;
@@ -668,16 +789,7 @@ export function sanitizePlan(raw: unknown): UiPlan {
 			weapons4: pool('weapons4')
 		},
 		budget: {
-			mode: oneOf(budget.mode, ['pulls', 'currency'] as const, 'pulls'),
-			pulls: numOrNull(budget.pulls, d.budget.pulls),
-			currency: {
-				amounts: Object.fromEntries(
-					CURRENCY_SOURCES.map((s) => [s, numOrNull(amounts[s], 0)])
-				) as Record<CurrencySource, number | null>,
-				include: Object.fromEntries(
-					CURRENCY_SOURCES.map((s) => [s, bool(include[s], true)])
-				) as Record<CurrencySource, boolean>
-			},
+			parts: sanitizeBudgetParts(budget.parts) ?? d.budget.parts,
 			starglitter: {
 				on: bool(sg.on, false),
 				maxedShare: num(sg.maxedShare, DEFAULT_MAXED_SHARE)
@@ -689,6 +801,39 @@ export function sanitizePlan(raw: unknown): UiPlan {
 		},
 		history: sanitizeHistory(raw.history)
 	};
+}
+
+/** The budget cards, null for none: a plan always has one. A lone card is switched on. */
+function sanitizeBudgetParts(raw: unknown): UiBudgetPart[] | null {
+	const out: UiBudgetPart[] = [];
+	const ids = new Set<string>();
+	for (const x of Array.isArray(raw) ? raw : []) {
+		if (!isObj(x)) continue;
+		let id = savedId(x.id);
+		if (!id || ids.has(id)) id = newId(ids);
+		ids.add(id);
+		const currency = isObj(x.currency) ? x.currency : {};
+		const amounts = isObj(currency.amounts) ? currency.amounts : {};
+		const include = isObj(currency.include) ? currency.include : {};
+		out.push({
+			id,
+			label: str(x.label),
+			on: bool(x.on, true),
+			mode: oneOf(x.mode, ['pulls', 'currency'] as const, 'pulls'),
+			pulls: numOrNull(x.pulls, null),
+			currency: {
+				amounts: Object.fromEntries(
+					CURRENCY_SOURCES.map((s) => [s, numOrNull(amounts[s], 0)])
+				) as Record<CurrencySource, number | null>,
+				include: Object.fromEntries(
+					CURRENCY_SOURCES.map((s) => [s, bool(include[s], true)])
+				) as Record<CurrencySource, boolean>
+			}
+		});
+		if (out.length === MAX_BUDGET_PARTS) break;
+	}
+	if (out.length === 1) out[0].on = true;
+	return out.length ? out : null;
 }
 
 function sanitizeFourStarStart(raw: unknown): UiFourStarStart {

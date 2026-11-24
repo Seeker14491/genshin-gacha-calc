@@ -416,6 +416,12 @@ wish's in Starglitter mode.
 - Direct mode is one "Total pulls" number.
 - With Starglitter feedback on, the starting Starglitter remainder (`SG mod 5`) is added to the
   refund pool, so 3 leftover Starglitter plus 2 earned make a pull.
+- **Budget cards** (2026-11-24): the budget can come from several cards, such as the pulls on hand
+  and a coming version's, each direct or from currency. The budget is the total of the cards
+  switched on, so a source can be left out to see the odds without it. The currency of the counted
+  cards is converted together, not card by card, so no leftover is lost between them: two cards
+  with 100 Primogems left each give a pull between them, and the Starglitter remainder above is
+  that of all counted cards. With none on, or only empty ones, there is no budget.
 
 ### 1.7 Chronicled Wish and Lightrace Wish (phase 7, 2026-10-24)
 
@@ -1264,6 +1270,12 @@ joint process, in `plan/copycount.ts`:
 - **Budget.** Tabs "Total pulls" | "From currency".
   - Currency: Intertwined Fates, Primogems, Genesis Crystals, Starglitter, each with an include
     toggle and a live breakdown.
+  - "+ Budget" adds a card (up to 8, §1.6). One card looks as it always did. With two or more,
+    each has a name ("Budget 2" until named), a switch that counts it in the total, its own tabs
+    and a remove button. A card switched off has a dashed border and holds no input error, since
+    nothing reads it. Below the cards a total lists what each counted card gives, any pull the
+    pooled leftovers add, and the leftovers together. The last card left is counted again: alone it
+    has no switch.
   - "Count Starglitter from these pulls": a toggle plus the *t* slider (labeled ends, live refund %
     per banner, an "i" explaining the model).
 - A display-precision setting (0/1/2 decimals or full).
@@ -1289,7 +1301,8 @@ joint process, in `plan/copycount.ts`:
      counts without changing the budget, which stays as a dashed line. Going back: clicking the
      dashed line in either chart, or the panel's gold "Back to budget" button, which takes the
      place of its "your budget" badge so nothing on the page moves. A direct budget can take the
-     count ("Use N from the charts", beside the budget field).
+     count ("Use N from the charts", beside the budget field). With several cards, a counted direct
+     card takes what the others don't give, if they give no more than the count.
    - stacked above pulls needed on one x frame (the same margins and range), so the gold and
      budget lines continue from one chart into the other
    - **linear axes only**; no logit or other distorted scale. Tooltips and labels use the §3
@@ -1346,6 +1359,9 @@ at most four, and the results table for everything.
   helper opens with them; its own list, saved for a counter picked by hand, stays local.
 - Phase 9: saved plans and share links carry the tracked 4★s, their roles by objective and the 4★
   start states. The pools still carry no value while at the defaults (§4.2).
+- Share links carry every budget card, switched on or off, with its name while there are two or
+  more. A card's unused mode (the currency of a direct card, the count of a currency card) stays
+  the reader's, card by card.
 
 ---
 
@@ -1391,7 +1407,7 @@ genshin-gacha-calc/
 │  │  ├─ state/results.ts       # chart views of a PlanResult: series, outcome chain, quantiles, x range, table rows, 4★ copy milestones
 │  │  └─ components/
 │  │     ├─ PlanNotices (shared plan, unreadable link, blocked storage), SiteFooter, ScrollTable
-│  │     ├─ inputs/  StartState, ObjectiveList, CharacterCard, WeaponCard, ChronicledCard, BudgetPanel, BudgetBar, CounterHelper, RadianceSetting, StarglitterControl, EventPools (phase 9: FourStarList, FourStarCard, FourStarStart)
+│  │     ├─ inputs/  StartState, ObjectiveList, CharacterCard, WeaponCard, ChronicledCard, BudgetPanel, BudgetCard, BudgetBar, CounterHelper, RadianceSetting, StarglitterControl, EventPools (phase 9: FourStarList, FourStarCard, FourStarStart)
 │  │     ├─ charts/  MilestoneCurves, PullsNeeded, OutcomeBar, PityChart, palette.ts
 │  │     └─ results/ Results (the 5★ / 4★ tabs), AtBudget, FourStarPanel, ResultsTable, ProbText
 │  └─ routes/ layout.css (@import "tailwindcss"; theme tokens), +layout.svelte, +layout.ts (prerender), +page.svelte, +error.svelte, methodology/+page.svelte

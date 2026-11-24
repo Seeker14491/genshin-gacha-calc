@@ -5,17 +5,21 @@ import {
 	counter2Setting,
 	defaultPlan,
 	fourStarRole,
+	MAX_BUDGET_PARTS,
 	MAX_FOUR_STARS,
 	milestoneChips,
+	newBudgetPart,
 	newCharacter,
 	newChronicled,
 	newFourStar,
 	newWeapon,
+	partFor,
 	sameBannerHints,
 	sanitizePlan,
 	toPlanInput,
 	uiIssues,
 	MAX_OBJECTIVES,
+	type UiBudgetPart,
 	type UiPlan,
 	type UiWeapon
 } from './schema';
@@ -101,13 +105,18 @@ describe('plan state → engine input', () => {
 
 	it('an empty budget means no budget, not an error; a fractional one is a UI error', () => {
 		const p = defaultPlan();
-		p.budget.pulls = null;
+		const [part] = p.budget.parts;
+		part.pulls = null;
 		expect(uiIssues(p)).toEqual([]);
-		p.budget.pulls = 2.5;
-		expect(uiIssues(p).map((i) => `${i.path}:${i.code}`)).toEqual(['budget:budget-range']);
+		expect(budgetView(p).pulls).toBeNull();
+		part.pulls = 2.5;
+		expect(uiIssues(p).map((i) => `${i.path}:${i.code}`)).toEqual([
+			'budget.parts.0.pulls:budget-range'
+		]);
+		expect(budgetView(p).pulls).toBeNull();
 		p.budget.starglitter.on = true;
 		expect(uiIssues(p)[0].message).toBe('The budget must be a whole number of fates.');
-		p.budget.pulls = -1;
+		part.pulls = -1;
 		p.budget.starglitter.on = false;
 		expect(uiIssues(p)[0].message).toBe('The budget must be a whole number of pulls.');
 	});
@@ -134,10 +143,12 @@ describe('plan state → engine input', () => {
 describe('budget from currency', () => {
 	it('uses the currency breakdown in currency mode', () => {
 		const p = defaultPlan();
-		p.budget.mode = 'currency';
-		p.budget.currency.amounts = { fates: 10, primogems: 1700, crystals: null, starglitter: 7 };
+		const [part] = p.budget.parts;
+		part.mode = 'currency';
+		part.currency.amounts = { fates: 10, primogems: 1700, crystals: null, starglitter: 7 };
 		expect(budgetView(p).pulls).toBe(10 + 10 + 1);
-		p.budget.currency.include.fates = false;
+		expect(budgetView(p).parts[0].breakdown).toMatchObject({ gemsLeft: 100, starglitterLeft: 2 });
+		part.currency.include.fates = false;
 		expect(budgetView(p).pulls).toBe(11);
 	});
 
@@ -146,14 +157,15 @@ describe('budget from currency', () => {
 		expect(toPlanInput(p).starglitter).toBeUndefined();
 		p.budget.starglitter.on = true;
 		expect(toPlanInput(p).starglitter).toEqual({ maxedShare: 0.5, leftover: 0 });
-		p.budget.mode = 'currency';
-		p.budget.currency.amounts = { fates: 10, primogems: 0, crystals: 0, starglitter: 13 };
+		const [part] = p.budget.parts;
+		part.mode = 'currency';
+		part.currency.amounts = { fates: 10, primogems: 0, crystals: 0, starglitter: 13 };
 		p.budget.starglitter.maxedShare = 0.25;
 		expect(budgetView(p).pulls).toBe(12);
 		const input = toPlanInput(p);
 		expect(input.starglitter).toEqual({ maxedShare: 0.25, leftover: 3 });
 		expect(validatePlan(input)).toEqual([]);
-		p.budget.currency.include.starglitter = false;
+		part.currency.include.starglitter = false;
 		expect(toPlanInput(p).starglitter).toEqual({ maxedShare: 0.25, leftover: 0 });
 	});
 
@@ -311,17 +323,152 @@ describe('budget from currency', () => {
 
 	it('invalid amounts are UI errors and give no budget', () => {
 		const p = defaultPlan();
-		p.budget.mode = 'currency';
-		p.budget.currency.amounts.primogems = -5;
-		p.budget.currency.amounts.fates = 2.5;
+		const [part] = p.budget.parts;
+		part.mode = 'currency';
+		part.currency.amounts.primogems = -5;
+		part.currency.amounts.fates = 2.5;
 		expect(uiIssues(p).map((i) => i.path)).toEqual([
-			'budget.currency.amounts.fates',
-			'budget.currency.amounts.primogems'
+			'budget.parts.0.currency.amounts.fates',
+			'budget.parts.0.currency.amounts.primogems'
 		]);
 		expect(budgetView(p).pulls).toBeNull();
 		// In direct mode the currency fields don't matter.
-		p.budget.mode = 'pulls';
+		part.mode = 'pulls';
 		expect(uiIssues(p)).toEqual([]);
+	});
+});
+
+describe('budget cards', () => {
+	/** A plan with these cards, each direct with a pull count or from currency. */
+	function cards(...xs: (number | null | Partial<UiBudgetPart['currency']['amounts']>)[]): UiPlan {
+		const p = defaultPlan();
+		p.budget.parts = xs.map((x, i) => {
+			const part = newBudgetPart(
+				p.budget.parts.map((q) => q.id),
+				typeof x === 'object' && x !== null ? null : x
+			);
+			part.label = `Card ${i + 1}`;
+			if (typeof x === 'object' && x !== null) {
+				part.mode = 'currency';
+				Object.assign(part.currency.amounts, x);
+			}
+			return part;
+		});
+		return p;
+	}
+
+	it('adds up the cards switched on', () => {
+		const p = cards(80, 60, { fates: 5, primogems: 480 });
+		expect(budgetView(p).pulls).toBe(80 + 60 + 8);
+		expect(budgetView(p).parts.map((v) => v.pulls)).toEqual([80, 60, 8]);
+		p.budget.parts[1].on = false;
+		expect(budgetView(p).pulls).toBe(88);
+		expect(budgetView(p).parts.map((v) => v.counted)).toEqual([true, false, true]);
+		// An empty card adds nothing; with nothing else counted there is no budget.
+		p.budget.parts[0].pulls = null;
+		expect(budgetView(p).pulls).toBe(8);
+		p.budget.parts[2].on = false;
+		expect(budgetView(p).pulls).toBeNull();
+		expect(uiIssues(p)).toEqual([]);
+		p.budget.parts[0].on = false;
+		expect(budgetView(p).pulls).toBeNull();
+	});
+
+	it('a lone card counts even when switched off', () => {
+		const p = cards(80);
+		p.budget.parts[0].on = false;
+		expect(budgetView(p).pulls).toBe(80);
+		p.budget.parts[0].pulls = 2.5;
+		expect(uiIssues(p)).toHaveLength(1);
+	});
+
+	it('converts the currency of all counted cards together, so leftovers combine', () => {
+		const p = cards(
+			{ primogems: 3000, starglitter: 3 }, // 18 pulls, 120 Primogems and 3 Starglitter left
+			{ primogems: 12050, crystals: 60, starglitter: 4 }, // 75 pulls, 110 and 4 left
+			10
+		);
+		const v = budgetView(p);
+		expect(v.parts.map((x) => x.pulls)).toEqual([18, 75, 10]);
+		// 15,110 Primogems give 94 pulls, 70 left; 7 Starglitter give 1, 2 left.
+		expect(v.pulls).toBe(94 + 1 + 10);
+		expect(v.combined).toBe(2);
+		expect(v.pooled).toMatchObject({ pulls: 95, gemsLeft: 70, starglitterLeft: 2 });
+		expect(v.starglitterLeft).toBe(2);
+		// A source left out of one card is left out of the total only for that card.
+		p.budget.parts[1].currency.include.crystals = false;
+		expect(budgetView(p).pooled).toMatchObject({ gemsLeft: 10, starglitterLeft: 2 });
+		expect(budgetView(p).pulls).toBe(94 + 1 + 10);
+		// With one currency card counted, nothing is pooled.
+		p.budget.parts[1].on = false;
+		expect(budgetView(p)).toMatchObject({ pulls: 28, pooled: null, combined: 0 });
+		expect(budgetView(p).starglitterLeft).toBe(3);
+	});
+
+	it('sends the counted cards’ Starglitter left over together', () => {
+		const p = cards({ fates: 10, starglitter: 3 }, { starglitter: 4 });
+		p.budget.starglitter.on = true;
+		expect(toPlanInput(p).starglitter).toEqual({ maxedShare: 0.5, leftover: 2 });
+		expect(budgetView(p).pulls).toBe(11);
+		p.budget.parts[1].on = false;
+		expect(toPlanInput(p).starglitter).toEqual({ maxedShare: 0.5, leftover: 3 });
+	});
+
+	it('checks only the counted cards, naming each', () => {
+		const p = cards(2.5, { primogems: -1 });
+		p.budget.parts[1].label = '';
+		expect(uiIssues(p).map((i) => [i.path, i.message])).toEqual([
+			['budget.parts.0.pulls', 'Card 1: The budget must be a whole number of pulls.'],
+			[
+				'budget.parts.1.currency.amounts.primogems',
+				'Budget 2: Primogems must be a whole number, 0 or more.'
+			]
+		]);
+		expect(budgetView(p).pulls).toBeNull();
+		p.budget.parts[0].on = false;
+		expect(uiIssues(p).map((i) => i.path)).toEqual(['budget.parts.1.currency.amounts.primogems']);
+		p.budget.parts[1].on = false;
+		expect(uiIssues(p)).toEqual([]);
+		expect(budgetView(p).parts.map((v) => v.pulls)).toEqual([null, null]);
+	});
+
+	it('finds what a direct card needs for a total', () => {
+		const p = cards(80, { primogems: 100 }, { primogems: 100 });
+		// The others give 1 pull, from their Primogems together.
+		expect(partFor(p, 0, 200)).toBe(199);
+		expect(partFor(p, 0, 1)).toBe(0);
+		expect(partFor(p, 0, 0)).toBeNull();
+		expect(partFor(p, 1, 200)).toBeNull(); // a currency card
+		p.budget.parts[2].currency.amounts.primogems = -1;
+		expect(partFor(p, 0, 200)).toBeNull();
+		p.budget.parts[2].on = false;
+		expect(partFor(p, 0, 200)).toBe(200);
+		p.budget.parts[0].on = false;
+		expect(partFor(p, 0, 200)).toBeNull();
+	});
+
+	it('reads saved cards field by field', () => {
+		const parts = (x: unknown) => sanitizePlan({ budget: { parts: x } }).budget.parts;
+		expect(parts([])).toEqual([expect.objectContaining({ mode: 'pulls', pulls: 100 })]);
+		expect(parts('many')).toHaveLength(1);
+		const got = parts([
+			{ id: 'a', label: 'Now', on: false, mode: 'currency', currency: { amounts: { fates: 3 } } },
+			{ id: 'a', label: 7, on: 'yes', mode: 'gems', pulls: 'lots' },
+			null
+		]);
+		expect(got).toHaveLength(2);
+		expect(got[0]).toMatchObject({ id: 'a', label: 'Now', on: false, mode: 'currency' });
+		expect(got[0].currency.amounts).toEqual({
+			fates: 3,
+			primogems: 0,
+			crystals: 0,
+			starglitter: 0
+		});
+		expect(got[1]).toMatchObject({ label: '', on: true, mode: 'pulls', pulls: null });
+		expect(got[1].id).not.toBe('a');
+		// A lone card is switched on: it has no switch.
+		expect(parts([{ on: false, pulls: 5 }])).toMatchObject([{ on: true, pulls: 5 }]);
+		expect(parts(Array.from({ length: 20 }, () => ({})))).toHaveLength(MAX_BUDGET_PARTS);
 	});
 });
 
@@ -405,7 +552,7 @@ describe('sanitizing saved and shared JSON', () => {
 				{ kind: 'nonsense' },
 				{ kind: 'weapon', id: 'a', primary: { name: 'X', current: 0, target: 9 } }
 			],
-			budget: { mode: 'currency', currency: { amounts: { fates: 'many' } } },
+			budget: { parts: [{ mode: 'currency', currency: { amounts: { fates: 'many' } } }] },
 			settings: { precision: 3 },
 			history: { results: ['featured', 'teleported'], sinceV5: true, lostBeforeV5: 'yes' }
 		});
@@ -422,8 +569,8 @@ describe('sanitizing saved and shared JSON', () => {
 		expect(s.objectives[0]).toMatchObject({ id: 'a', name: '', current: 2, target: 1 });
 		expect(s.objectives[1].id).not.toBe('a'); // duplicate ids are replaced
 		expect(s.objectives[1]).toMatchObject({ primary: { target: 9 }, secondary: null });
-		expect(s.budget.mode).toBe('currency');
-		expect(s.budget.currency.amounts.fates).toBe(0);
+		expect(s.budget.parts[0].mode).toBe('currency');
+		expect(s.budget.parts[0].currency.amounts.fates).toBe(0);
 		expect(s.settings.precision).toBe(2);
 		expect(s.history).toEqual({ results: ['featured'], sinceV5: true, lostBeforeV5: null });
 	});
@@ -455,7 +602,7 @@ describe('sanitizing saved and shared JSON', () => {
 		for (const x of [null, 42, 'plan', [1, 2]]) {
 			const s = sanitizePlan(x);
 			expect(s.objectives).toHaveLength(1);
-			expect(s.budget.pulls).toBe(100);
+			expect(s.budget.parts).toMatchObject([{ mode: 'pulls', pulls: 100 }]);
 		}
 		expect(sanitizePlan({ objectives: [] }).objectives).toEqual([]);
 	});

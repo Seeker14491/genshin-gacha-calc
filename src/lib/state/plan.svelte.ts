@@ -17,12 +17,16 @@ import {
 	counter2Setting,
 	defaultPlan,
 	fourStarRole,
+	MAX_BUDGET_PARTS,
 	MAX_FOUR_STARS,
 	MAX_OBJECTIVES,
+	newBudgetPart,
 	newCharacter,
 	newChronicled,
 	newFourStar,
 	newWeapon,
+	partCounted,
+	partFor,
 	toPlanInput,
 	uiIssues,
 	type CounterHistory,
@@ -73,10 +77,19 @@ export class PlanStore {
 	/** The pull count every results view reads at. */
 	at = $derived(this.explore ?? this.budget.pulls);
 	exploring = $derived(this.explore !== null && this.explore !== this.budget.pulls);
-	/** What a change of clears `explore`: the budget, how it is entered and its unit. */
+	/**
+	 * What a change of clears `explore`: the budget, how it is entered (the counted cards' modes) and
+	 * its unit.
+	 */
 	private budgetKey = $derived(
-		`${this.plan.budget.mode}|${this.budget.pulls}|${this.plan.budget.starglitter.on}`
+		[
+			this.budget.pulls,
+			this.plan.budget.starglitter.on,
+			...this.plan.budget.parts.map((p) => (partCounted(this.plan, p) ? p.mode : 'off'))
+		].join('|')
 	);
+	/** Two or more budget cards, all switched off. */
+	budgetOff = $derived(this.plan.budget.parts.every((p) => !partCounted(this.plan, p)));
 	/** Confidence for "pulls needed", shared by the chart and the table. */
 	confidence = $state(0.9);
 	/** The milestone id pointed at in any view; every view that shows milestones marks it. */
@@ -266,15 +279,37 @@ export class PlanStore {
 		this.explore = Math.max(0, Math.round(pulls));
 	}
 
-	/** Only a direct budget can take the explored count; a currency budget comes from its sources. */
-	get canSetBudget(): boolean {
-		return this.plan.budget.mode === 'pulls';
+	/**
+	 * What counted direct card `index` would hold for the explored count to be the budget, the other
+	 * cards unchanged; null when not exploring or it can't (a currency card comes from its sources).
+	 */
+	exploreFor(index: number): number | null {
+		return this.exploring && this.explore !== null ? partFor(this.plan, index, this.explore) : null;
 	}
 
-	exploreAsBudget(): void {
-		if (this.explore === null || !this.canSetBudget) return;
-		this.plan.budget.pulls = this.explore;
+	exploreAsBudget(index: number): void {
+		const pulls = this.exploreFor(index);
+		if (pulls === null) return;
+		this.plan.budget.parts[index].pulls = pulls;
 		this.explore = null;
+	}
+
+	get canAddBudget(): boolean {
+		return this.plan.budget.parts.length < MAX_BUDGET_PARTS;
+	}
+
+	addBudget(): void {
+		if (!this.canAddBudget) return;
+		const parts = this.plan.budget.parts;
+		parts.push(newBudgetPart(parts.map((p) => p.id)));
+	}
+
+	/** The last card stays, and is counted again: alone it has no switch. */
+	removeBudget(index: number): void {
+		const parts = this.plan.budget.parts;
+		if (parts.length < 2) return;
+		parts.splice(index, 1);
+		if (parts.length === 1) parts[0].on = true;
 	}
 
 	// Settings ---------------------------------------------------------------------------------

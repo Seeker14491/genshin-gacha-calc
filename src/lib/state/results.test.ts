@@ -47,7 +47,7 @@ function mixedPlan(): PlanResult {
 	const weapon = newWeapon();
 	weapon.secondary = { name: '', current: 0, target: 1 };
 	p.objectives = [{ ...newCharacter(), target: 2 }, weapon];
-	p.budget.pulls = 300;
+	p.budget.parts[0].pulls = 300;
 	const res = computePlan(toPlanInput(p));
 	expect(res.ok).toBe(true);
 	return res;

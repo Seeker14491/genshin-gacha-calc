@@ -357,6 +357,51 @@ test('budget from currency', async ({ page }) => {
 	await expect(results(page).getByRole('heading')).toHaveText('At 0 pulls, your budget');
 });
 
+test('budget cards add up while switched on, their currency together', async ({ page }) => {
+	await open(page);
+	const heading = results(page).getByRole('heading');
+	await expect(page.getByRole('textbox', { name: /^Name of budget/ })).toHaveCount(0);
+	await page.getByRole('button', { name: '+ Budget' }).click();
+	const name = page.getByRole('textbox', { name: 'Name of budget 2' });
+	await expect(name).toBeFocused();
+	await name.fill('Next version');
+	const first = page.getByRole('group', { name: 'Budget 1' });
+	const next = page.getByRole('group', { name: 'Next version' });
+	await next.getByRole('spinbutton', { name: 'Total pulls' }).fill('60');
+	await expect(heading).toHaveText('At 160 pulls, your budget');
+	await expect(page.getByText('Total: 160 pulls')).toBeVisible();
+	await expect(page.getByText('100 (Budget 1) + 60 (Next version)')).toBeVisible();
+
+	// Switched off, a card isn't counted; with none on there is no budget.
+	await next.getByRole('switch', { name: 'Count Next version' }).uncheck({ force: true });
+	await expect(heading).toHaveText('At 100 pulls, your budget');
+	await first.getByRole('switch', { name: 'Count Budget 1' }).uncheck({ force: true });
+	await expect(results(page).getByText('Turn on a budget to see the odds.')).toBeVisible();
+	await expect(page.getByText('Turn on a budget to count it.')).toBeVisible();
+	await first.getByRole('switch').check({ force: true });
+	await next.getByRole('switch').check({ force: true });
+
+	// 18 + 75 pulls, and the 120 + 50 Primogems left over make another.
+	for (const [card, gems] of [
+		[first, '3000'],
+		[next, '12050']
+	] as const) {
+		await card.getByRole('tab', { name: 'From currency' }).click();
+		await card.getByRole('spinbutton', { name: 'Primogems' }).fill(gems);
+	}
+	await expect(heading).toHaveText('At 94 pulls, your budget');
+	await expect(
+		page.getByText('18 (Budget 1) + 75 (Next version) + 1 (leftover currency combined)')
+	).toBeVisible();
+	await expect(page.getByText(/^Together: 10 Primogems left \(150 short/)).toBeVisible();
+
+	// Back to one card, the panel is as before.
+	await page.getByRole('button', { name: 'Remove Next version' }).click();
+	await expect(heading).toHaveText('At 18 pulls, your budget');
+	await expect(page.getByRole('textbox', { name: /^Name of budget/ })).toHaveCount(0);
+	await expect(page.getByText(/^Total:/)).toHaveCount(0);
+});
+
 test('the counter helper works the counter out from the latest 5★s', async ({ page }) => {
 	await open(page);
 	await page.getByRole('button', { name: 'Calculate my counter' }).click();
@@ -947,6 +992,31 @@ test('a currency budget can be explored too', async ({ page }) => {
 	await expect(page.getByRole('button', { name: /from the charts/ })).toHaveCount(0);
 	await page.getByRole('spinbutton', { name: 'Primogems' }).fill('1600');
 	await expect(heading(page)).toHaveText('At 100 pulls, your budget');
+});
+
+test('with budget cards, a direct card can take the count from the charts', async ({ page }) => {
+	await open(page);
+	await page.getByRole('button', { name: '+ Budget' }).click();
+	const first = page.getByRole('group', { name: 'Budget 1' });
+	const second = page.getByRole('group', { name: 'Budget 2' });
+	await second.getByRole('spinbutton', { name: 'Total pulls' }).fill('60');
+	await expect(heading(page)).toHaveText('At 160 pulls, your budget');
+	const handle = goldLine(page);
+	await handle.focus();
+	await page.keyboard.press('PageUp');
+	await expect(heading(page)).toHaveText('At 170 pulls');
+	// The card takes what the others don't give.
+	await second.getByRole('button', { name: 'Use 170 from the charts' }).click();
+	await expect(second.getByRole('spinbutton', { name: 'Total pulls' })).toHaveValue('70');
+	await expect(heading(page)).toHaveText('At 170 pulls, your budget');
+	// Below what the others give, only the first card can.
+	await handle.focus();
+	for (let i = 0; i < 8; i++) await page.keyboard.press('PageDown');
+	await expect(heading(page)).toHaveText('At 90 pulls');
+	await expect(second.getByRole('button', { name: /from the charts/ })).toHaveCount(0);
+	await first.getByRole('button', { name: 'Use 90 from the charts' }).click();
+	await expect(first.getByRole('spinbutton', { name: 'Total pulls' })).toHaveValue('20');
+	await expect(heading(page)).toHaveText('At 90 pulls, your budget');
 });
 
 test('budget edits send no computation, except the Starglitter left over', async ({ page }) => {

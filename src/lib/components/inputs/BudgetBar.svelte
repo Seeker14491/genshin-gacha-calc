@@ -31,7 +31,9 @@
 			<span class="col-start-1 row-start-1">{at === null ? '—' : fmt(at)} {unit}</span>
 		</span>
 		{#if at === null}
-			<span class="flex-1 text-xs text-muted">Enter a budget</span>
+			<span class="flex-1 text-xs text-muted"
+				>{store.budgetOff ? 'Turn on a budget' : 'Enter a budget'}</span
+			>
 		{:else}
 			<input
 				type="range"

@@ -1,8 +1,8 @@
 // Share links (PLAN.md §4.4): the plan as compact JSON → base64url in the URL hash, so the app
 // never needs a server. Display settings and the counter helper's history stay local, and so do
-// the settings the shared plan doesn't use: the currency amounts in pulls mode, the Starglitter
-// slider with Starglitter mode off, the 4★ starts without a tracked 4★, and the Event pools with
-// neither. The counter-2 setting and the Event pools are included only when set, so a link made with
+// the settings the shared plan doesn't use: a budget card's currency amounts in pulls mode and its
+// pull count in currency mode, the label of a lone card, the Starglitter slider with Starglitter
+// mode off, the 4★ starts without a tracked 4★, and the Event pools with neither. The counter-2 setting and the Event pools are included only when set, so a link made with
 // the defaults follows future recalibrations and new characters.
 import { sanitizePlan, type UiPlan } from './schema';
 
@@ -31,9 +31,13 @@ function shareable(plan: UiPlan): unknown {
 			return { ...rest, ...(secondary && { secondary }) };
 		}),
 		budget: {
-			...(plan.budget.mode === 'pulls'
-				? { mode: 'pulls', pulls: plan.budget.pulls }
-				: { mode: 'currency', currency: plan.budget.currency }),
+			parts: plan.budget.parts.map((p, _, parts) => ({
+				...(parts.length > 1 && p.label && { label: p.label }),
+				...(!p.on && { on: false }),
+				...(p.mode === 'pulls'
+					? { mode: 'pulls', pulls: p.pulls }
+					: { mode: 'currency', currency: p.currency })
+			})),
 			...(plan.budget.starglitter.on && { starglitter: plan.budget.starglitter })
 		},
 		...(tracked && { fourStars: plan.fourStars }),
@@ -80,7 +84,13 @@ export function decodeShare(payload: string, keep: UiPlan): UiPlan | null {
 	const plan = sanitizePlan(raw);
 	plan.settings.precision = keep.settings.precision;
 	plan.history = structuredClone(keep.history);
-	if (plan.budget.mode === 'pulls') plan.budget.currency = structuredClone(keep.budget.currency);
+	// A card's other mode stays the reader's, card by card.
+	plan.budget.parts.forEach((p, i) => {
+		const kept = keep.budget.parts[i];
+		if (!kept) return;
+		if (p.mode === 'pulls') p.currency = structuredClone(kept.currency);
+		else p.pulls = kept.pulls;
+	});
 	// What a link leaves out because it doesn't use it stays the reader's: the slider (off), the 4★
 	// starts and the pools.
 	if (!plan.budget.starglitter.on)

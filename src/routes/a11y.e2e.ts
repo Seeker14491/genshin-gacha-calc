@@ -50,6 +50,22 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			expect(await axe(page)).toEqual([]);
 		});
 
+		test('planner: budget cards, one from currency and one switched off', async ({ page }) => {
+			await page.goto('/');
+			await page.getByRole('button', { name: '+ Budget' }).click();
+			await page.getByRole('button', { name: '+ Budget' }).click();
+			const first = page.getByRole('group', { name: 'Budget 1' });
+			await first.getByRole('tab', { name: 'From currency' }).click();
+			await first.getByRole('spinbutton', { name: 'Primogems' }).fill('1700');
+			await page.getByRole('group', { name: 'Budget 2' }).getByRole('switch').uncheck({
+				force: true
+			});
+			const third = page.getByRole('group', { name: 'Budget 3' });
+			await third.getByRole('tab', { name: 'From currency' }).click();
+			await settled(page);
+			expect(await axe(page)).toEqual([]);
+		});
+
 		test('planner: Chronicled objectives on both paths, in Starglitter mode', async ({ page }) => {
 			await page.goto('/');
 			await page.getByRole('button', { name: '+ Chronicled' }).click();

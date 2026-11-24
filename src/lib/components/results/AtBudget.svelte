@@ -119,7 +119,9 @@
 			bind:highlight={store.highlight}
 		/>
 	{:else if pulls === null}
-		<p class="text-sm text-muted">Enter a budget to see the odds.</p>
+		<p class="text-sm text-muted">
+			{store.budgetOff ? 'Turn on a budget' : 'Enter a budget'} to see the odds.
+		</p>
 	{:else}
 		<!-- ARIA tables of divs, so their rows can flow down columns. -->
 		<div class="gap-x-8 {series.length > 1 ? '@xl:columns-2' : ''}" aria-live="polite">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeShare, encodeShare, samePlan, shareFromHash, shareUrl } from './share';
-import { defaultPlan, newChronicled, newWeapon, type UiPlan } from './schema';
+import { defaultPlan, newBudgetPart, newChronicled, newWeapon, type UiPlan } from './schema';
 
 function plan(): UiPlan {
 	const p = defaultPlan();
@@ -38,6 +38,34 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(got.start).toEqual(p.start);
 		expect(got.settings.precision).toBe(0);
 		expect(got.history).toEqual({ results: ['featured'], sinceV5: true, lostBeforeV5: true });
+	});
+
+	it('carry every budget card, switched off or not, with the reader’s other mode by card', () => {
+		const p = plan();
+		const now = p.budget.parts[0];
+		now.label = 'Now';
+		now.mode = 'currency';
+		now.currency.amounts = { fates: 12, primogems: 3000, crystals: null, starglitter: 23 };
+		now.currency.include.crystals = false;
+		const next = newBudgetPart([now.id], 75);
+		next.label = 'Next version';
+		next.on = false;
+		p.budget.parts.push(next);
+		const reader = defaultPlan();
+		reader.budget.parts[0].pulls = 40;
+		reader.budget.parts[0].label = 'Mine';
+		reader.budget.parts.push(newBudgetPart([], 9));
+		reader.budget.parts[1].currency.amounts.fates = 7;
+		const got = decodeShare(encodeShare(p), reader)!;
+		expect(samePlan(got, p)).toBe(true);
+		const strip = ({ id, ...rest }: (typeof p.budget.parts)[number]) => (void id, rest);
+		expect(got.budget.parts.map(strip)).toEqual([
+			{ ...strip(now), pulls: 40 },
+			{ ...strip(next), currency: reader.budget.parts[1].currency }
+		]);
+		// A lone card's label is hidden, so it stays out.
+		p.budget.parts.pop();
+		expect(decodeShare(encodeShare(p), defaultPlan())!.budget.parts[0].label).toBe('');
 	});
 
 	it('carry a counter from the latest 5★s, but not the helper’s own list', () => {
