@@ -10,6 +10,12 @@ export interface Prob {
 	readonly exact: Exact;
 	/** p or q below this is not resolved (Starglitter mode). */
 	readonly floor?: number;
+	/**
+	 * With `exact` null, p may still be exactly 0: the support analysis doesn't decide this value (a
+	 * 4★ copy's chance on one pull). A p of 0 is then an exact 0 or a chance too small for a double,
+	 * and reads as a bound that holds either way.
+	 */
+	readonly mayBeZero?: true;
 }
 
 export const IMPOSSIBLE: Prob = { p: 0, q: 1, exact: 'zero' };

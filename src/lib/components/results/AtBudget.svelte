@@ -110,7 +110,9 @@
 		</button>
 	{/if}
 
-	{#if variant === 'copies'}
+	<!-- Without a budget the copies, like the odds, wait for one; in Starglitter mode they are read
+	     at the plan's end anyway. -->
+	{#if variant === 'copies' && (pulls !== null || result.unit === 'fates')}
 		<FourStarPanel
 			{items}
 			rows={fourStars}

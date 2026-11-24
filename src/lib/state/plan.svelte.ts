@@ -78,18 +78,21 @@ export class PlanStore {
 	at = $derived(this.explore ?? this.budget.pulls);
 	exploring = $derived(this.explore !== null && this.explore !== this.budget.pulls);
 	/**
-	 * What a change of clears `explore`: the budget, how it is entered (the counted cards' modes) and
-	 * its unit.
+	 * What a change of clears `explore`: the budget, how it is entered (the counted cards' modes), its
+	 * unit, and in Starglitter mode the Starglitter left over that joins the refunds. A card that isn't
+	 * counted changes none of them.
 	 */
 	private budgetKey = $derived(
 		[
 			this.budget.pulls,
-			this.plan.budget.starglitter.on,
-			...this.plan.budget.parts.map((p) => (partCounted(this.plan, p) ? p.mode : 'off'))
+			this.plan.budget.starglitter.on ? `fates+${this.budget.starglitterLeft}` : 'pulls',
+			...this.plan.budget.parts.flatMap((p) => (partCounted(this.plan, p) ? [p.mode] : []))
 		].join('|')
 	);
 	/** Two or more budget cards, all switched off. */
 	budgetOff = $derived(this.plan.budget.parts.every((p) => !partCounted(this.plan, p)));
+	/** A counted budget card holds an invalid amount. */
+	budgetInvalid = $derived(this.issues.some((i) => i.path.startsWith('budget.')));
 	/** Confidence for "pulls needed", shared by the chart and the table. */
 	confidence = $state(0.9);
 	/** The milestone id pointed at in any view; every view that shows milestones marks it. */

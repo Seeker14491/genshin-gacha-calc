@@ -188,6 +188,17 @@ export interface MilestoneResult extends Curve {
 	level: number;
 	/** P(the milestone needs exactly N pulls, or N fates in Starglitter mode) for N = pmf.start + i. */
 	pmf: Dist;
+	/**
+	 * A tracked 4★'s copy milestone: the pulls that can give a copy (`FourStarResult.copyPulls`). Its
+	 * pmf is exactly 0 outside them.
+	 */
+	copyPulls?: readonly CopyPulls[];
+}
+
+/** Pulls `from` … `to`, both included. */
+export interface CopyPulls {
+	from: number;
+	to: number;
 }
 
 /**
@@ -216,6 +227,13 @@ export interface FourStarResult {
 	byObjective: { objectiveId: string; role: FourStarRole; total: number }[];
 	/** The most copies counted: 7 (C6) for a character, 5 (R5) for a weapon (PLAN.md §2.11). */
 	cap: number;
+	/**
+	 * The pulls that can give a copy, in order and apart: those of the objectives the item is counted
+	 * on, each from the first pull it can start on to the one before the last it can end on (that one
+	 * is its 5★). From the exact support analysis, so no pull outside them gives a copy, whatever the
+	 * floating point says; inside them a chance can still be 0 (PLAN.md §2.11).
+	 */
+	copyPulls: CopyPulls[];
 	/**
 	 * P(exactly c copies within N pulls) at [N·(cap + 1) + c], for N = 0 … the plan's last guarantee
 	 * (flat after it) and c = 0 … cap, the last meaning cap or more. Null until counted: the engine

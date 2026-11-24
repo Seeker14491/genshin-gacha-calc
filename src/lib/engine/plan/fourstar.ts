@@ -56,7 +56,15 @@ import {
 	type NormObjective
 } from './normalize';
 import { spend } from './slice';
-import type { FourStarResult, FourStarRole, FourStarStart, FourStarType, PlanInput } from './types';
+import { initialSpans, supportStep } from './support';
+import type {
+	CopyPulls,
+	FourStarResult,
+	FourStarRole,
+	FourStarStart,
+	FourStarType,
+	PlanInput
+} from './types';
 
 // -- The 4★ state: index p₄·G + g, p₄ = 0 … hard (a 5★ can push it to hard), g the guarantee --------
 
@@ -523,7 +531,22 @@ export function* fourStarCopies(plan: NormalizedPlan, cache?: PlanCache): FourSt
 		}
 	}
 
-	const results = fourStars.map((f) => itemResult(plan, f, featured, offBanner, lastPull));
+	// Per objective, the pulls it can hold a 4★ on (the exact support analysis, PLAN.md §2.7): from
+	// the first it can start on, after the fewest pulls before it, to the one before the last it can
+	// end on, which is its 5★.
+	const spans: CopyPulls[] = [];
+	let starts = initialSpans(plan);
+	for (const o of objectives) {
+		const { next } = supportStep(o, starts, model);
+		let from = Infinity;
+		let to = -Infinity;
+		for (const s of starts.values()) from = Math.min(from, s.min + 1);
+		for (const s of next.values()) to = Math.max(to, s.max - 1);
+		spans.push({ from, to });
+		starts = next;
+	}
+
+	const results = fourStars.map((f) => itemResult(plan, f, featured, offBanner, spans, lastPull));
 	yield results.map((r) => ({ ...r }));
 
 	// Copy counts: per item, each banner's DP (shared by items with the same shares there), then the
@@ -585,12 +608,21 @@ function itemResult(
 	f: NormFourStar,
 	featured: (Dist | null)[],
 	offBanner: (Dist | null)[],
+	spans: CopyPulls[],
 	lastPull: number
 ): FourStarResult {
 	const acc = new DistAccumulator();
+	const copyPulls: CopyPulls[] = [];
 	const byObjective = plan.objectives.map((o, i) => {
 		const role = f.roles[i];
 		const w = fourStarShares(plan.pools, o, f.type, role);
+		const { from, to } = spans[i];
+		if ((w.f > 0 || w.o > 0) && from <= to) {
+			// Spans start in plan order; one that meets or overlaps the last joins it.
+			const last = copyPulls.at(-1);
+			if (last && from <= last.to + 1) last.to = Math.max(last.to, to);
+			else copyPulls.push({ from, to });
+		}
 		let total = 0;
 		for (const [d, share] of [
 			[featured[i], w.f],
@@ -616,6 +648,7 @@ function itemResult(
 		total: s,
 		byObjective,
 		cap: COPY_CAP[f.type],
+		copyPulls,
 		dist: null,
 		gain: null
 	};

@@ -160,11 +160,14 @@ export class EngineClient {
 		if (!this.last) return;
 		let fourStars = msg.fourStars;
 		if (!msg.final && fourStars) {
-			// Until the counts come, the previous ones for the same item and cap.
+			// Until the counts come, the previous ones for the same item and cap, with the spans of
+			// pulls that can give a copy they were counted for.
 			const prev = new Map(this.last.fourStars?.map((f) => [f.id, f]));
 			fourStars = fourStars.map((f) => {
 				const p = prev.get(f.id);
-				return p?.dist && p.cap === f.cap ? { ...f, dist: p.dist, gain: p.gain } : f;
+				return p?.dist && p.cap === f.cap
+					? { ...f, dist: p.dist, gain: p.gain, copyPulls: p.copyPulls }
+					: f;
 			});
 		}
 		this.update({ ...this.last, fourStars, fourStarsPending: false, countsPending: !msg.final });

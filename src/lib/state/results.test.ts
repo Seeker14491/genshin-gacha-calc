@@ -4,6 +4,7 @@ import {
 	computePlan,
 	formatProb,
 	probAt,
+	type MilestoneResult,
 	type PlanResult
 } from '#lib/engine/index.js';
 import {
@@ -200,6 +201,18 @@ describe('pulls needed', () => {
 				expect(pmfAt(m, N)).toBeGreaterThan(0);
 			}
 		}
+	});
+
+	it('reads a 5★ certain on its only possible pull as exactly 100%', () => {
+		// Guaranteed at pity 89: the next pull is the featured 5★. It read "< 100%".
+		const [m] = singlePlan((p) => {
+			p.start.character = { ...p.start.character, pity: 89, guaranteed: true };
+		}).milestones;
+		expect([m.possibleFrom, m.guaranteedFrom]).toEqual([1, 1]);
+		expect(pmfProbAt(m, 1).exact).toBe('one');
+		expect(formatProb(pmfProbAt(m, 1)).text).toBe('100%');
+		expect(pmfProbAt(m, 0).exact).toBe('zero');
+		expect(pmfProbAt(m, 2).exact).toBe('zero');
 	});
 });
 
@@ -424,8 +437,81 @@ describe('4★ copies (PLAN.md §4.3)', () => {
 				}
 				// Only that one pull: the first copy can still come on the one before it.
 				expect(pmfAt(ms[0], last - 1)).toBeGreaterThan(0);
+				// Counted on every objective, the spans are the plan's pulls but its last.
+				expect(item.r!.copyPulls).toEqual([{ from: 1, to: last - 1 }]);
 			}
 		}
+	});
+
+	it('read no copy as exactly 0% past the objectives the 4★ is counted on', () => {
+		/** Characters at C0, the first from `pity` and guaranteed; the 4★ counted on `on`. */
+		const counts = (pity: number, on: boolean[]) => {
+			const p = defaultPlan();
+			p.start.character = { ...p.start.character, pity, guaranteed: pity > 0 };
+			p.objectives = on.map(() => newCharacter());
+			const roles = Object.fromEntries(
+				p.objectives.flatMap((o, i) => (on[i] ? [] : [[o.id, 'none' as const]]))
+			);
+			p.fourStars = [{ ...newFourStar(), id: 'x', roles }];
+			const [item] = fourStarItems(p, computeFourStars(toPlanInput(p))!);
+			const r = item.r!;
+			// Sound: no pull outside the spans gives any copy.
+			const C = r.cap + 1;
+			const last = r.expected.length - 1;
+			for (let N = 0; N <= last; N++)
+				if (!r.copyPulls.some((s) => s.from <= N && N <= s.to))
+					for (let c = 0; c < C; c++) expect(r.gain![N * C + c]).toBe(0);
+			return { r, m: item.series![0].m, last };
+		};
+		const zero = (m: MilestoneResult, N: number) => pmfProbAt(m, N).exact === 'zero';
+
+		// Counted on the first of two: the second's pulls, from 180, give none, and read 0%, not
+		// "> 0%"; the first's last pull is its 5★.
+		const first = counts(0, [true, false]);
+		expect(first.r.copyPulls).toEqual([{ from: 1, to: 179 }]);
+		expect(first.last).toBe(360);
+		expect(pmfAt(first.m, 179)).toBeGreaterThan(0);
+		expect(zero(first.m, 179)).toBe(false);
+		for (const N of [180, 181, 270, 359, 360]) {
+			expect(zero(first.m, N)).toBe(true);
+			expect(formatProb(pmfProbAt(first.m, N)).text).toBe('0%');
+		}
+
+		// Guaranteed at pity 88: the 89th pull may be a 4★, the 90th is the 5★, and the second
+		// objective counts none.
+		const late = counts(88, [true, false]);
+		expect(late.r.copyPulls).toEqual([{ from: 1, to: 1 }]);
+		expect(pmfAt(late.m, 1)).toBeGreaterThan(0);
+		expect([1, 2, 3, 100].map((N) => zero(late.m, N))).toEqual([false, true, true, true]);
+
+		// Counted on the first and third: pull 2 is the first's 5★ or in the second, so it gives none.
+		const gap = counts(88, [true, false, true]);
+		expect(gap.r.copyPulls).toEqual([
+			{ from: 1, to: 1 },
+			{ from: 3, to: 361 }
+		]);
+		expect([1, 2, 3].map((N) => zero(gap.m, N))).toEqual([false, true, false]);
+		expect(pmfAt(gap.m, 3)).toBeGreaterThan(0);
+	});
+
+	it('read a copy chance of 0 inside the spans as a bound, not "> 0%"', () => {
+		// Guaranteed at pity 88, then a weapon at pity 76: pull 2 is the character's 90th pull or the
+		// weapon's first, a 5★ either way. It is inside the spans, which the support analysis gives
+		// per objective, yet no copy comes on it.
+		const p = defaultPlan();
+		p.start.character = { ...p.start.character, pity: 88, guaranteed: true };
+		p.start.weapon = { ...p.start.weapon, pity: 76 };
+		p.objectives.push(newWeapon([p.objectives[0].id]));
+		p.fourStars = [{ ...newFourStar(), id: 'x' }];
+		const [item] = fourStarItems(p, computeFourStars(toPlanInput(p))!);
+		const m = item.series![0].m;
+		expect(item.r!.copyPulls).toEqual([{ from: 1, to: item.r!.expected.length - 2 }]);
+		expect(pmfAt(m, 2)).toBe(0);
+		expect(pmfProbAt(m, 2)).toMatchObject({ exact: null, mayBeZero: true });
+		expect(formatProb(pmfProbAt(m, 2)).text).toBe('< 10⁻³⁰⁰\u202f%');
+		// Above 0, a chance is one: the DP adds only non-negative terms.
+		expect(pmfAt(m, 3)).toBeGreaterThan(0);
+		expect(pmfProbAt(m, 3).mayBeZero).toBeUndefined();
 	});
 
 	it('count copies while newer results are on their way, rather than rule them out', () => {

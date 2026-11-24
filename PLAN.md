@@ -421,7 +421,8 @@ wish's in Starglitter mode.
   switched on, so a source can be left out to see the odds without it. The currency of the counted
   cards is converted together, not card by card, so no leftover is lost between them: two cards
   with 100 Primogems left each give a pull between them, and the Starglitter remainder above is
-  that of all counted cards. With none on, or only empty ones, there is no budget.
+  that of all counted cards. With none on, or only empty "Total pulls" fields, there is no budget;
+  a currency card's empty fields count as 0, as they always have.
 
 ### 1.7 Chronicled Wish and Lightrace Wish (phase 7, 2026-10-24)
 
@@ -1178,6 +1179,19 @@ joint process, in `plan/copycount.ts`:
   and 4★ pity 0 is 2.4 × 10⁻¹⁹, and came out 0. A quantile the plan never reaches is null, and
   there is no mean. The outcome bar reads the exact counts directly.
   Milestones the plan's pulls can't reach are left out.
+- **Exact zeros of the per-pull chance** (`copyPulls`, 2026-11-24): a pmf of 0 in floating point
+  isn't proof, since the chance the plan is still running underflows near the end of a long plan
+  (every 5★ at hard pity and every 50/50 lost: about 10⁻¹⁴ per copy). So the per-pull view says
+  0% only from the support analysis (§2.7): a copy comes only on a pull of an objective the item is
+  counted on, from the first pull that objective can start on (after the fewest pulls before it) to
+  the one before the last it can end on, which is its 5★. The engine gives these spans with the
+  item (`FourStarResult.copyPulls`); outside them, and so past the last such objective, it is 0%.
+  The spans are a superset: inside one a chance can still be exactly 0 (a pull that is a 5★ in
+  every objective it can fall in, or an off-banner item's first 4★ under a 4★ guarantee). A 0 there
+  is an exact 0 or a chance too small for a double, so it reads as the bound "< 10⁻³⁰⁰ %", true
+  either way (`Prob.mayBeZero`), not "> 0%"; a chance above 0 is one, as the DP adds only
+  non-negative terms. A unit test checks, on the plans it builds, that no pull outside the spans
+  gives a copy.
 
 **Rejected (measured or worked through):**
 - **The PGF in z at points, with interpolation**: catastrophic loss of precision.
@@ -1200,6 +1214,7 @@ joint process, in `plan/copycount.ts`:
 | q would round to 0 | **> 99.99%** | "Fails about 1 in 2.4 billion" (from q) |
 | p ≥ ½ otherwise | 100 − q, rounded | computed from q, never from p |
 | underflow (p = 0 but possible) | **> 0%** | "below 10⁻³⁰⁰" |
+| p = 0 that may be exact (`mayBeZero`: a 4★ copy's per-pull chance, §2.11) | **< 10⁻³⁰⁰ %** | "below 10⁻³⁰⁰, or impossible" |
 
 - Display precision is a setting: 0, 1 or 2 decimals, or "full" with significant figures. In full
   mode near 1 it shows "99.999 999 82%" built from q.
@@ -1275,7 +1290,8 @@ joint process, in `plan/copycount.ts`:
     and a remove button. A card switched off has a dashed border and holds no input error, since
     nothing reads it. Below the cards a total lists what each counted card gives, any pull the
     pooled leftovers add, and the leftovers together. The last card left is counted again: alone it
-    has no switch.
+    has no switch. Every field takes a whole number up to 1,000,000,000, so the cards' sum stays
+    exact (past 2⁵³ it would round, and the Starglitter left over with it).
   - "Count Starglitter from these pulls": a toggle plus the *t* slider (labeled ends, live refund %
     per banner, an "i" explaining the model).
 - A display-precision setting (0/1/2 decimals or full).
@@ -2343,6 +2359,32 @@ planner text; the commits describe them.
     range. It polls the width and waits for the result. The tests that depend on timing hold the
     page's clock (`holdTimers`).
 - Measured: 276 unit tests and 75 Playwright tests.
+
+**After phase 9 (2026-11-24).** 0% on a 4★ copy curve's last pull, budget cards (§1.6, §4.2), and
+Prettier 3.10.1 with prettier-plugin-svelte 4.2.0; the commits describe them.
+- Review (Codex, GPT-6.1 Terra max; `research/reviews/2026-11-24-codex-budget-cards-review-*`):
+  three rounds, approved in the third. 12 findings, all verified: 11 fixed, each with a test that
+  fails without its fix, and one answered (an empty currency card is a budget of 0, as empty
+  currency fields have always counted as 0; §1.6 now says only empty "Total pulls" fields leave no
+  budget).
+  - The last-pull fix covered only the plan's end: a 4★ counted on the first of two objectives read
+    "> 0%" on every pull of the second. A floating-point 0 can't decide it, since the chance the
+    plan is still running underflows near the end of a long plan. The engine gives each item the
+    spans of pulls that can give a copy, from the support analysis (`copyPulls`, §2.11); outside
+    them the chance is exactly 0, and a 0 inside them reads as the bound "< 10⁻³⁰⁰ %"
+    (`mayBeZero`, §3). While the counts are pending, the client keeps the spans with the previous
+    counts they describe.
+  - A 5★ certain on its only possible pull (guaranteed at pity 89) read "< 100%" in the per-pull
+    view; it reads 100%.
+  - With no budget, the 4★ tab showed plan-end copies under "At your budget"; it asks for a budget,
+    like the 5★ tab. The phone bar says "Fix the budget" for an invalid card, not "Enter a budget".
+  - The explored count survived a new Starglitter remainder (engine input in Starglitter mode) and
+    reset on removing a card that wasn't counted; the reverse now.
+  - The budget tabs follow the ARIA tabs pattern (arrow keys, Home, End, one tab stop, a labelled
+    panel), and removing a card hands the focus to the remove button in its place, or "+ Budget".
+  - Two amounts each exact in a double could sum past 2⁵³ and round the Starglitter remainder.
+    Budget fields take whole numbers up to 1,000,000,000, and the stepper stops there.
+- Measured: 289 unit tests and 82 Playwright tests.
 
 ---
 

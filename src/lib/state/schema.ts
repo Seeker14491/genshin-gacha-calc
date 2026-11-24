@@ -38,6 +38,12 @@ export const DEFAULT_MAXED_SHARE = 0.5;
 export const MAX_FOUR_STARS = 8;
 /** Budget cards (PLAN.md §1.6). */
 export const MAX_BUDGET_PARTS = 8;
+/**
+ * The most a budget field takes: far past any plan's pulls, and small enough that every card's
+ * amounts summed stay exact in a double (beyond 2⁵³ a sum rounds, and with it the Starglitter left
+ * over).
+ */
+export const MAX_BUDGET_AMOUNT = 1_000_000_000;
 
 export interface UiCharacter {
 	kind: 'character';
@@ -330,8 +336,10 @@ export function counter2Setting(value: number): number | null {
 export const partCounted = (plan: UiPlan, p: UiBudgetPart) =>
 	p.on || plan.budget.parts.length === 1;
 
-/** Empty, or a whole number 0 or more: what a budget field may hold. */
-const wholeOrEmpty = (x: number | null) => x === null || (Number.isInteger(x) && x >= 0);
+/** Empty, or a whole number from 0 to MAX_BUDGET_AMOUNT: what a budget field may hold. */
+const wholeOrEmpty = (x: number | null) =>
+	x === null || (Number.isInteger(x) && x >= 0 && x <= MAX_BUDGET_AMOUNT);
+const MAX_AMOUNT_TEXT = MAX_BUDGET_AMOUNT.toLocaleString('en-US');
 
 const partValid = (p: UiBudgetPart) =>
 	p.mode === 'pulls'
@@ -431,7 +439,7 @@ const CURRENCY_LABEL: Record<CurrencySource, string> = {
 };
 
 /**
- * Each counted card's fields: a direct budget a whole number, currency amounts whole and 0 or more.
+ * Each counted card's fields: whole numbers from 0 to MAX_BUDGET_AMOUNT.
  * A card not counted holds no error, as it is used nowhere. With two or more cards, each message
  * names its card.
  */
@@ -450,7 +458,9 @@ function budgetIssues(plan: UiPlan): Issue[] {
 					severity: 'error',
 					path: `${path}.pulls`,
 					code: 'budget-range',
-					message: named(`The budget must be a whole number of ${unit}.`)
+					message: named(
+						`The budget must be a whole number of ${unit} from 0 to ${MAX_AMOUNT_TEXT}.`
+					)
 				}
 			];
 		}
@@ -462,7 +472,9 @@ function budgetIssues(plan: UiPlan): Issue[] {
 							severity: 'error',
 							path: `${path}.currency.amounts.${s}`,
 							code: 'currency-range',
-							message: named(`${CURRENCY_LABEL[s]} must be a whole number, 0 or more.`)
+							message: named(
+								`${CURRENCY_LABEL[s]} must be a whole number from 0 to ${MAX_AMOUNT_TEXT}.`
+							)
 						}
 					]
 		);

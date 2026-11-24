@@ -64,7 +64,10 @@ export function formatProb(
 		return { text: `> ${group(nines(n))}%`, badge: null, detail };
 	}
 	if (p <= q) {
-		if (p <= 0) return { text: '> 0%', badge: null, detail: 'Possible, but below 10⁻³⁰⁰' };
+		if (p <= 0)
+			return prob.mayBeZero
+				? { text: `< 10⁻³⁰⁰${THIN}%`, badge: null, detail: 'Below 10⁻³⁰⁰, or impossible' }
+				: { text: '> 0%', badge: null, detail: 'Possible, but below 10⁻³⁰⁰' };
 		return {
 			text: formatSmall(p * 100, precision),
 			badge: null,

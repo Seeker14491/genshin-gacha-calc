@@ -4,11 +4,18 @@
 	// and a switch that counts it in the total, and can be removed.
 	import { CURRENCY_SOURCES, type CurrencySource } from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
-	import { budgetPartName, MAX_NAME_LENGTH } from '#lib/state/schema.js';
+	import { budgetPartName, MAX_BUDGET_AMOUNT, MAX_NAME_LENGTH } from '#lib/state/schema.js';
 	import NumberField from './NumberField.svelte';
 	import Toggle from './Toggle.svelte';
 
-	let { index }: { index: number } = $props();
+	let {
+		index,
+		onremove
+	}: {
+		index: number;
+		/** Removes the card, and puts the focus somewhere that stays (BudgetPanel). */
+		onremove?: () => void;
+	} = $props();
 
 	const uid = $props.id();
 	const p = $derived(store.plan.budget.parts[index]);
@@ -32,6 +39,26 @@
 	const fromCharts = $derived(store.exploreFor(index));
 	const fmt = (n: number) => n.toLocaleString('en-US');
 
+	let tablistEl: HTMLDivElement | undefined = $state();
+	/** Arrow keys, Home and End move between the tabs (the ARIA tabs pattern). */
+	function onTabKey(e: KeyboardEvent) {
+		const i = tabs.findIndex((t) => t.mode === p.mode);
+		const next =
+			e.key === 'ArrowRight'
+				? (i + 1) % tabs.length
+				: e.key === 'ArrowLeft'
+					? (i + tabs.length - 1) % tabs.length
+					: e.key === 'Home'
+						? 0
+						: e.key === 'End'
+							? tabs.length - 1
+							: null;
+		if (next === null) return;
+		e.preventDefault();
+		p.mode = tabs[next].mode;
+		tablistEl?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+	}
+
 	let grid: HTMLDivElement | undefined = $state();
 	// Empty fields count as 0. Focus goes to the first one, ready for new amounts.
 	function clearAmounts() {
@@ -42,6 +69,7 @@
 
 {#snippet tablist()}
 	<div
+		bind:this={tablistEl}
 		role="tablist"
 		aria-label={multi ? `How ${title} is entered` : 'Budget input'}
 		class="segments"
@@ -50,10 +78,13 @@
 			<button
 				type="button"
 				role="tab"
+				id="budget-tab-{uid}-{t.mode}"
 				aria-selected={p.mode === t.mode}
 				aria-controls="budget-panel-{uid}"
+				tabindex={p.mode === t.mode ? 0 : -1}
 				class="segment px-2.5 py-1 text-sm"
 				onclick={() => (p.mode = t.mode)}
+				onkeydown={onTabKey}
 			>
 				{t.label}
 			</button>
@@ -78,7 +109,8 @@
 				type="button"
 				class="btn-icon hover:text-danger"
 				aria-label="Remove {title}"
-				onclick={() => store.removeBudget(index)}
+				data-remove
+				onclick={() => (onremove ? onremove() : store.removeBudget(index))}
 			>
 				✕
 			</button>
@@ -91,12 +123,18 @@
 		</div>
 	{/if}
 
-	<div id="budget-panel-{uid}" role="tabpanel" class="space-y-3">
+	<div
+		id="budget-panel-{uid}"
+		role="tabpanel"
+		aria-labelledby="budget-tab-{uid}-{p.mode}"
+		class="space-y-3"
+	>
 		{#if p.mode === 'pulls'}
 			<NumberField
 				label={sg ? 'Total fates' : 'Total pulls'}
 				bind:value={p.pulls}
 				min={0}
+				max={MAX_BUDGET_AMOUNT}
 				inputClass="w-24"
 				issues={store.issuesAt(`${path}.pulls`)}
 			>
@@ -123,6 +161,7 @@
 							label={LABEL[s]}
 							bind:value={p.currency.amounts[s]}
 							min={0}
+							max={MAX_BUDGET_AMOUNT}
 							stepper={false}
 							inputClass="w-full"
 							placeholder="0"

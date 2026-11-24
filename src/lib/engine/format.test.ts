@@ -63,6 +63,13 @@ describe('probability display rules (PLAN.md §3)', () => {
 	it('handles underflow without claiming exactness', () => {
 		expect(formatProb(prob(0, 1), 2)).toMatchObject({ text: '> 0%', badge: null });
 		expect(formatProb(prob(1, 0), 2)).toMatchObject({ text: '< 100%', badge: null });
+		// A 0 the support analysis doesn't decide may be exact: a bound, true either way.
+		for (const precision of [0, 2, 'full'] as const)
+			expect(formatProb({ ...prob(0, 1), mayBeZero: true }, precision)).toMatchObject({
+				text: `< 10⁻³⁰⁰${T}%`,
+				badge: null
+			});
+		expect(text({ ...prob(1e-20), mayBeZero: true }, 2)).toBe('< 0.01%');
 	});
 
 	it("'full' mode shows significant figures, near 1 built from q", () => {

@@ -1019,6 +1019,93 @@ test('with budget cards, a direct card can take the count from the charts', asyn
 	await expect(heading(page)).toHaveText('At 90 pulls, your budget');
 });
 
+test('the explored count stays through a card not counted, but not a new Starglitter left over', async ({
+	page
+}) => {
+	await open(page);
+	await page.getByRole('button', { name: '+ Budget' }).click();
+	await page
+		.getByRole('group', { name: 'Budget 2' })
+		.getByRole('switch', { name: 'Count Budget 2' })
+		.uncheck({ force: true });
+	await goldLine(page).focus();
+	await page.keyboard.press('PageUp');
+	await expect(heading(page)).toHaveText('At 110 pulls');
+	await page.getByRole('button', { name: 'Remove Budget 2' }).click();
+	await expect(heading(page)).toHaveText('At 110 pulls');
+	await expect(backButton(page)).toHaveText('← Back to budget: 100');
+
+	// In Starglitter mode the Starglitter left over joins the refunds: a new amount is a new budget,
+	// though the fates stay 100.
+	await page
+		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
+		.check({ force: true });
+	await page.getByRole('tab', { name: 'From currency' }).click();
+	await page.getByRole('spinbutton', { name: 'Intertwined Fates' }).fill('100');
+	await page.getByRole('spinbutton', { name: 'Masterless Starglitter' }).fill('1');
+	await expect(heading(page)).toHaveText('At 100 fates, your budget');
+	await goldLine(page, 'fates').focus();
+	await page.keyboard.press('PageUp');
+	await expect(heading(page)).toHaveText('At 110 fates');
+	await page.getByRole('spinbutton', { name: 'Masterless Starglitter' }).fill('4');
+	await expect(heading(page)).toHaveText('At 100 fates, your budget');
+});
+
+test('budget tabs take the arrow keys, and a removed card leaves the focus in the panel', async ({
+	page
+}) => {
+	await open(page);
+	const tab = (name: string) => page.getByRole('tab', { name });
+	await tab('Total pulls').focus();
+	await page.keyboard.press('ArrowRight');
+	await expect(tab('From currency')).toBeFocused();
+	await expect(tab('From currency')).toHaveAttribute('aria-selected', 'true');
+	await expect(tab('Total pulls')).toHaveAttribute('tabindex', '-1');
+	await expect(page.getByRole('tabpanel', { name: 'From currency' })).toBeVisible();
+	await page.keyboard.press('Home');
+	await expect(tab('Total pulls')).toBeFocused();
+	await expect(page.getByRole('tabpanel', { name: 'Total pulls' })).toBeVisible();
+
+	// Removed from the keyboard, a card hands the focus to the remove button in its place; the
+	// last card left has none, so it goes to "+ Budget".
+	const add = page.getByRole('button', { name: '+ Budget' });
+	await add.click();
+	await add.click();
+	await page.getByRole('textbox', { name: 'Name of budget 3' }).fill('Third');
+	await page.getByRole('button', { name: 'Remove Budget 2' }).focus();
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('button', { name: 'Remove Third' })).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(add).toBeFocused();
+});
+
+test('with every budget switched off, the 4★ tab and the phone bar ask for one', async ({
+	page
+}) => {
+	await open(page);
+	await page.getByRole('button', { name: '+ 4★' }).click();
+	await page.getByRole('tab', { name: '4★ copies' }).click();
+	await page.getByRole('button', { name: '+ Budget' }).click();
+	for (const name of ['Budget 1', 'Budget 2'])
+		await page
+			.getByRole('group', { name })
+			.getByRole('switch', { name: `Count ${name}` })
+			.uncheck({ force: true });
+	await expect(results(page).getByText('Turn on a budget to see the odds.')).toBeVisible();
+	await expect(results(page).locator('[data-four-star]')).toHaveCount(0);
+
+	// A counted card with an invalid amount isn't missing: it needs fixing.
+	await page.setViewportSize({ width: 390, height: 800 });
+	const bar = page.getByRole('region', { name: 'Quick budget' });
+	await expect(bar).toContainText('Turn on a budget');
+	const first = page.getByRole('group', { name: 'Budget 1' });
+	await first.getByRole('switch', { name: 'Count Budget 1' }).check({ force: true });
+	await first.getByRole('spinbutton', { name: 'Total pulls' }).fill('-1');
+	await expect(bar).toContainText('Fix the budget');
+	await first.getByRole('spinbutton', { name: 'Total pulls' }).fill('');
+	await expect(bar).toContainText('Enter a budget');
+});
+
 test('budget edits send no computation, except the Starglitter left over', async ({ page }) => {
 	await page.addInitScript(() => {
 		const w = window as unknown as { enginePosts: number };
@@ -1156,6 +1243,9 @@ test('the budget field steps by one and takes any whole number', async ({ page }
 	await page.getByRole('button', { name: 'Decrease total pulls' }).click();
 	await page.getByRole('button', { name: 'Decrease total pulls' }).click();
 	await expect(pulls(page)).toHaveValue('4');
+	// It stops at the most a budget field takes.
+	await pulls(page).fill('1000000000');
+	await expect(page.getByRole('button', { name: 'Increase total pulls' })).toBeDisabled();
 });
 
 test('the curves switch view, span every guarantee, hide series, and read out by keyboard', async ({

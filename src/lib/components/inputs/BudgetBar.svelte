@@ -32,7 +32,11 @@
 		</span>
 		{#if at === null}
 			<span class="flex-1 text-xs text-muted">
-				{store.budgetOff ? 'Turn on a budget' : 'Enter a budget'}
+				{store.budgetOff
+					? 'Turn on a budget'
+					: store.budgetInvalid
+						? 'Fix the budget'
+						: 'Enter a budget'}
 			</span>
 		{:else}
 			<input

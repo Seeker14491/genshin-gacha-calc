@@ -36,6 +36,17 @@
 		await tick();
 		list?.querySelector<HTMLInputElement>(':scope > li:last-child [data-name]')?.focus();
 	}
+	let addButton: HTMLButtonElement | undefined = $state();
+	/**
+	 * The focus goes to the remove button that takes the removed one's place, or the one before it;
+	 * with one card left, which has none, to "+ Budget".
+	 */
+	async function remove(i: number) {
+		store.removeBudget(i);
+		await tick();
+		const buttons = list?.querySelectorAll<HTMLButtonElement>(':scope > li [data-remove]') ?? [];
+		(buttons[Math.min(i, buttons.length - 1)] ?? addButton)?.focus();
+	}
 </script>
 
 <section class="space-y-4 card" aria-labelledby="budget-title">
@@ -47,7 +58,7 @@
 				<li
 					class={['rounded-md border border-line p-3', !view.parts[i].counted && 'border-dashed']}
 				>
-					<BudgetCard index={i} />
+					<BudgetCard index={i} onremove={() => remove(i)} />
 				</li>
 			{/each}
 		</ul>
@@ -81,6 +92,7 @@
 	{/if}
 	<div class="flex flex-wrap items-center gap-2">
 		<button
+			bind:this={addButton}
 			type="button"
 			class="btn"
 			disabled={!store.canAddBudget}

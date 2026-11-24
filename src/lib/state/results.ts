@@ -192,15 +192,30 @@ export function pmfAt(m: MilestoneResult, N: number): number {
 }
 
 /**
- * `pmfAt` as a `Prob`, exactly 0 where it can't happen: outside the support, and on a 4★ copy
- * curve's last pull. That pull comes only when every 5★ comes at hard pity, so it is always the 5★
- * that ends the plan.
+ * `pmfAt` as a `Prob`, exact where the support analysis decides it. 0 outside the support, and on a
+ * 4★ copy curve outside the pulls that can give a copy (`copyPulls`): past the objectives it is
+ * counted on, the last pull of each being its 5★, as is the plan's last pull. 1 on a 5★ milestone's
+ * only possible pull (a guaranteed 5★ at pity 89). A 5★ milestone's chance is above 0 on every pull
+ * of its support; a copy's of 0 inside the spans may be exact (`mayBeZero`).
  */
 export function pmfProbAt(m: MilestoneResult, N: number): Prob {
 	const p = pmfAt(m, N);
+	if (!m.capped && N === m.possibleFrom && N === m.guaranteedFrom)
+		return { p: 1, q: 0, exact: 'one' };
 	const end = m.capped ? m.guaranteedFrom - 1 : m.guaranteedFrom;
-	const exact = N < m.possibleFrom || N > end ? 'zero' : null;
-	return { p, q: 1 - p, exact, ...(m.floor && { floor: m.floor }) };
+	const possible =
+		N >= m.possibleFrom &&
+		N <= end &&
+		(!m.copyPulls || m.copyPulls.some((s) => s.from <= N && N <= s.to));
+	return {
+		p,
+		q: 1 - p,
+		exact: possible ? null : 'zero',
+		...(m.floor && { floor: m.floor }),
+		// Inside the spans the support analysis doesn't decide a copy's chance on one pull: a 0 may
+		// be exact (that pull a forced 5★, say) or too small for a double.
+		...(possible && m.copyPulls && p === 0 && { mayBeZero: true as const })
+	};
 }
 
 // -- Table ----------------------------------------------------------------------------------------
@@ -338,7 +353,8 @@ export function copyMilestones(
 			capped: true,
 			cdf,
 			sf,
-			pmf: { start: possibleFrom, p }
+			pmf: { start: possibleFrom, p },
+			copyPulls: r.copyPulls
 		});
 	}
 	return out;

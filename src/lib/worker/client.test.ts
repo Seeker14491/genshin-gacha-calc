@@ -28,7 +28,7 @@ class FakeWorker {
 	}
 	/**
 	 * A 4★ message: one item, its id the input's name; the final one has counts, `dist` tagged by
-	 * the name too.
+	 * the name too. The spans of pulls that can give a copy come with every message.
 	 */
 	answerFourStars(req: EngineRequest, final = true, id?: string) {
 		const name = (req.input as unknown as { name: string }).name;
@@ -36,6 +36,7 @@ class FakeWorker {
 			id: id ?? name,
 			cap: 7,
 			expected: name,
+			copyPulls: name,
 			dist: final ? name : null,
 			gain: final ? name : null
 		};
@@ -137,31 +138,32 @@ describe('engine client (PLAN.md §2.9)', () => {
 		const client = new EngineClient((u) => updates.push(u));
 		const w = FakeWorker.last;
 		const view = (u: EngineUpdate) =>
-			u.fourStars?.map((f) => [f.id, f.expected, f.dist] as unknown) ?? null;
+			u.fourStars?.map((f) => [f.id, f.expected, f.dist, f.copyPulls] as unknown) ?? null;
 		client.request(input('A'), true);
 		w.answer(w.sent[0], true);
 		expect(updates.at(-1)).toMatchObject({ fourStarsPending: true, countsPending: true });
 		w.answerFourStars(w.sent[0], false, 'x');
 		expect(updates.at(-1)).toMatchObject({ fourStarsPending: false, countsPending: true });
-		expect(view(updates.at(-1)!)).toEqual([['x', 'A', null]]);
+		expect(view(updates.at(-1)!)).toEqual([['x', 'A', null, 'A']]);
 		expect(client.busy).toBe(false);
 		w.answerFourStars(w.sent[0], true, 'x');
 		expect(updates.at(-1)).toMatchObject({ countsPending: false });
-		expect(view(updates.at(-1)!)).toEqual([['x', 'A', 'A']]);
+		expect(view(updates.at(-1)!)).toEqual([['x', 'A', 'A', 'A']]);
 
-		// B's expected copies show with A's counts for the same item until B's counts come.
+		// B's expected copies show with A's counts for the same item until B's counts come, and
+		// with A's spans, which those counts are for.
 		client.request(input('B'), true);
 		w.answer(w.sent[1], true);
 		w.answerFourStars(w.sent[1], false, 'x');
-		expect(view(updates.at(-1)!)).toEqual([['x', 'B', 'A']]);
+		expect(view(updates.at(-1)!)).toEqual([['x', 'B', 'A', 'A']]);
 		expect(updates.at(-1)!.countsPending).toBe(true);
 		w.answerFourStars(w.sent[1], true, 'x');
-		expect(view(updates.at(-1)!)).toEqual([['x', 'B', 'B']]);
+		expect(view(updates.at(-1)!)).toEqual([['x', 'B', 'B', 'B']]);
 		// A new item has no counts to keep.
 		client.request(input('C'), true);
 		w.answer(w.sent[2], true);
 		w.answerFourStars(w.sent[2], false, 'y');
-		expect(view(updates.at(-1)!)).toEqual([['y', 'C', null]]);
+		expect(view(updates.at(-1)!)).toEqual([['y', 'C', null, 'C']]);
 	});
 
 	it("says when the 4★ part fails, keeping this request's expected copies if they came", () => {

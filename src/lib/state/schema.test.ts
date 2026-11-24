@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_COUNTER2_WIN, validatePlan } from '#lib/engine/index.js';
+import { CURRENCY_SOURCES, DEFAULT_COUNTER2_WIN, validatePlan } from '#lib/engine/index.js';
 import {
 	budgetView,
 	counter2Setting,
 	defaultPlan,
 	fourStarRole,
+	MAX_BUDGET_AMOUNT,
 	MAX_BUDGET_PARTS,
 	MAX_FOUR_STARS,
 	milestoneChips,
@@ -115,10 +116,14 @@ describe('plan state → engine input', () => {
 		]);
 		expect(budgetView(p).pulls).toBeNull();
 		p.budget.starglitter.on = true;
-		expect(uiIssues(p)[0].message).toBe('The budget must be a whole number of fates.');
+		expect(uiIssues(p)[0].message).toBe(
+			'The budget must be a whole number of fates from 0 to 1,000,000,000.'
+		);
 		part.pulls = -1;
 		p.budget.starglitter.on = false;
-		expect(uiIssues(p)[0].message).toBe('The budget must be a whole number of pulls.');
+		expect(uiIssues(p)[0].message).toBe(
+			'The budget must be a whole number of pulls from 0 to 1,000,000,000.'
+		);
 	});
 
 	it('the counter-2 setting goes in only when non-default', () => {
@@ -414,14 +419,41 @@ describe('budget cards', () => {
 		expect(toPlanInput(p).starglitter).toEqual({ maxedShare: 0.5, leftover: 3 });
 	});
 
+	it('takes amounts up to a billion, so the cards add up exactly', () => {
+		// Two Starglitter amounts near 2⁵², each exact in a double, summed to one off: a remainder
+		// of 2 for 3, and other odds.
+		const huge = cards({ starglitter: 4503599627370496 }, { starglitter: 4503599627370497 });
+		expect(uiIssues(huge).map((i) => i.path)).toEqual([
+			'budget.parts.0.currency.amounts.starglitter',
+			'budget.parts.1.currency.amounts.starglitter'
+		]);
+		expect(budgetView(huge).pulls).toBeNull();
+		expect(uiIssues(cards(MAX_BUDGET_AMOUNT + 1)).map((i) => i.code)).toEqual(['budget-range']);
+		// At the most on every card and source, the sum is exact.
+		const all = Object.fromEntries(CURRENCY_SOURCES.map((s) => [s, MAX_BUDGET_AMOUNT]));
+		const most = cards(
+			...Array.from({ length: MAX_BUDGET_PARTS - 1 }, () => all),
+			MAX_BUDGET_AMOUNT
+		);
+		most.budget.starglitter.on = true;
+		expect(uiIssues(most)).toEqual([]);
+		const { pulls, starglitterLeft } = budgetView(most);
+		expect(Number.isSafeInteger(pulls)).toBe(true);
+		// 7 × 10⁹ Starglitter: 1.4 × 10⁹ fates, none left over.
+		expect(starglitterLeft).toBe(0);
+	});
+
 	it('checks only the counted cards, naming each', () => {
 		const p = cards(2.5, { primogems: -1 });
 		p.budget.parts[1].label = '';
 		expect(uiIssues(p).map((i) => [i.path, i.message])).toEqual([
-			['budget.parts.0.pulls', 'Card 1: The budget must be a whole number of pulls.'],
+			[
+				'budget.parts.0.pulls',
+				'Card 1: The budget must be a whole number of pulls from 0 to 1,000,000,000.'
+			],
 			[
 				'budget.parts.1.currency.amounts.primogems',
-				'Budget 2: Primogems must be a whole number, 0 or more.'
+				'Budget 2: Primogems must be a whole number from 0 to 1,000,000,000.'
 			]
 		]);
 		expect(budgetView(p).pulls).toBeNull();
