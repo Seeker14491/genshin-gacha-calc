@@ -28,8 +28,8 @@
 			aria-label="Share link"
 			onfocus={(e) => e.currentTarget.select()}
 		/>
-		<span class="text-xs text-muted" aria-live="polite"
-			>{status === 'copied' ? 'Copied' : 'Select and copy the link'}</span
-		>
+		<span class="text-xs text-muted" aria-live="polite">
+			{status === 'copied' ? 'Copied' : 'Select and copy the link'}
+		</span>
 	{/if}
 </div>

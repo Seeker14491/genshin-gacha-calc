@@ -53,8 +53,10 @@
 				aria-selected={p.mode === t.mode}
 				aria-controls="budget-panel-{uid}"
 				class="segment px-2.5 py-1 text-sm"
-				onclick={() => (p.mode = t.mode)}>{t.label}</button
+				onclick={() => (p.mode = t.mode)}
 			>
+				{t.label}
+			</button>
 		{/each}
 	</div>
 {/snippet}
@@ -76,8 +78,10 @@
 				type="button"
 				class="btn-icon hover:text-danger"
 				aria-label="Remove {title}"
-				onclick={() => store.removeBudget(index)}>✕</button
+				onclick={() => store.removeBudget(index)}
 			>
+				✕
+			</button>
 		</div>
 		<div>{@render tablist()}</div>
 	{:else}
@@ -105,8 +109,9 @@
 								? `Make the ${unit} shown on the charts your budget`
 								: `Set ${title} to ${fmt(fromCharts)}, for ${fmt(store.at)} ${unit} in all`}
 							onclick={() => store.exploreAsBudget(index)}
-							>Use {fmt(store.at)} from the charts</button
 						>
+							Use {fmt(store.at)} from the charts
+						</button>
 					{/if}
 				{/snippet}
 			</NumberField>
@@ -138,8 +143,10 @@
 				type="button"
 				class="btn px-2 py-1 text-xs"
 				disabled={CURRENCY_SOURCES.every((s) => p.currency.amounts[s] === null)}
-				onclick={clearAmounts}>Clear all amounts</button
+				onclick={clearAmounts}
 			>
+				Clear all amounts
+			</button>
 			{#if view.breakdown}
 				{@const d = view.breakdown}
 				<div class="rounded-md bg-sunken px-3 py-2 text-sm" aria-live="polite">

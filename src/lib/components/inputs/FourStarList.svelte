@@ -29,10 +29,13 @@
 			type="button"
 			class="btn"
 			disabled={!store.canAddFourStar}
-			onclick={() => store.addFourStar()}>+ 4★</button
+			onclick={() => store.addFourStar()}
 		>
-		{#if !store.canAddFourStar}<span class="text-xs text-muted">Up to {MAX_FOUR_STARS} 4★s.</span
-			>{/if}
+			+ 4★
+		</button>
+		{#if !store.canAddFourStar}<span class="text-xs text-muted">
+				Up to {MAX_FOUR_STARS} 4★s.
+			</span>{/if}
 	</div>
 	{#if fourStars.length && !store.plan.budget.starglitter.on}
 		<div class="rounded-md border border-line bg-sunken px-3 py-1"><EventPools /></div>

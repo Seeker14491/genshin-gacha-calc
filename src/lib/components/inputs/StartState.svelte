@@ -117,9 +117,9 @@
 							: 'Settled by your latest 5★s.'}
 					{:else if odds}Odds given your latest 5★s: {oddsText}.{/if}
 				{/if}
-				<button type="button" class="link" onclick={() => (helperOpen = true)}
-					>Calculate my counter</button
-				>
+				<button type="button" class="link" onclick={() => (helperOpen = true)}>
+					Calculate my counter
+				</button>
 			</p>
 		</div>
 		{#if tracked}<FourStarStart banner="character" />{/if}

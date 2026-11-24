@@ -85,10 +85,13 @@
 			class="btn"
 			disabled={!store.canAddBudget}
 			title="Add another source of pulls, such as a coming version's, to count in the total"
-			onclick={add}>+ Budget</button
+			onclick={add}
 		>
-		{#if !store.canAddBudget}<span class="text-xs text-muted">Up to {MAX_BUDGET_PARTS} budgets.</span
-			>{/if}
+			+ Budget
+		</button>
+		{#if !store.canAddBudget}<span class="text-xs text-muted">
+				Up to {MAX_BUDGET_PARTS} budgets.
+			</span>{/if}
 	</div>
 	<div class="border-t border-line pt-3"><StarglitterControl /></div>
 </section>

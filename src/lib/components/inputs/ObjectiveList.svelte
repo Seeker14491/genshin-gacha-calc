@@ -233,8 +233,8 @@
 						onpointercancel={(e) => e.pointerId === drag?.pointer && end(false)}
 						onlostpointercapture={(e) => e.pointerId === drag?.pointer && end(false)}
 					>
-						<svg viewBox="0 0 16 16" class="size-4" fill="currentColor" aria-hidden="true"
-							><circle cx="5.5" cy="4" r="1.3" /><circle cx="10.5" cy="4" r="1.3" /><circle
+						<svg viewBox="0 0 16 16" class="size-4" fill="currentColor" aria-hidden="true">
+							<circle cx="5.5" cy="4" r="1.3" /><circle cx="10.5" cy="4" r="1.3" /><circle
 								cx="5.5"
 								cy="8"
 								r="1.3"
@@ -242,8 +242,8 @@
 								cx="10.5"
 								cy="12"
 								r="1.3"
-							/></svg
-						>
+							/>
+						</svg>
 					</button>
 					<span class="text-xs font-semibold text-muted tabular-nums">{i + 1}</span>
 					<span class="min-w-0 flex-1 truncate text-sm font-medium">
@@ -256,22 +256,28 @@
 						data-dir="up"
 						aria-label="Move {title(i)} up"
 						disabled={i === 0}
-						onclick={() => moveBy(i, -1)}>↑</button
+						onclick={() => moveBy(i, -1)}
 					>
+						↑
+					</button>
 					<button
 						type="button"
 						class="btn-icon"
 						data-dir="down"
 						aria-label="Move {title(i)} down"
 						disabled={i === objectives.length - 1}
-						onclick={() => moveBy(i, 1)}>↓</button
+						onclick={() => moveBy(i, 1)}
 					>
+						↓
+					</button>
 					<button
 						type="button"
 						class="btn-icon hover:text-danger"
 						aria-label="Remove {title(i)}"
-						onclick={() => store.remove(i)}>✕</button
+						onclick={() => store.remove(i)}
 					>
+						✕
+					</button>
 				</div>
 				<div class="p-4">
 					{#if o.kind === 'character'}
@@ -298,18 +304,23 @@
 			type="button"
 			class="btn"
 			disabled={!store.canAdd}
-			onclick={() => store.add('character')}>+ Character</button
+			onclick={() => store.add('character')}
 		>
-		<button type="button" class="btn" disabled={!store.canAdd} onclick={() => store.add('weapon')}
-			>+ Weapon</button
-		>
+			+ Character
+		</button>
+		<button type="button" class="btn" disabled={!store.canAdd} onclick={() => store.add('weapon')}>
+			+ Weapon
+		</button>
 		<button
 			type="button"
 			class="btn"
 			disabled={!store.canAdd}
-			onclick={() => store.add('chronicled')}>+ Chronicled</button
+			onclick={() => store.add('chronicled')}
 		>
-		{#if !store.canAdd}<span class="text-xs text-muted">Up to {MAX_OBJECTIVES} objectives.</span
-			>{/if}
+			+ Chronicled
+		</button>
+		{#if !store.canAdd}<span class="text-xs text-muted">
+				Up to {MAX_OBJECTIVES} objectives.
+			</span>{/if}
 	</div>
 </section>

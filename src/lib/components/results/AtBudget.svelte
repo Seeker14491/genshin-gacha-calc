@@ -66,17 +66,20 @@
 					<span
 						class="col-start-1 row-start-1 justify-self-start rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-medium text-accent-ink"
 						class:invisible={store.exploring}
-						aria-hidden="true">your budget</span
+						aria-hidden="true"
 					>
+						your budget
+					</span>
 					<button
 						type="button"
 						class="col-start-1 row-start-1 rounded-full bg-accent-ink px-2.5 py-0.5 text-xs font-semibold text-surface shadow-sm hover:bg-accent-ink/85"
 						class:invisible={!store.exploring}
 						onclick={() => (store.explore = null)}
-						>← Back to budget{#if store.budget.pulls !== null}: <span class="tabular-nums"
-								>{fmt(store.budget.pulls)}</span
-							>{/if}</button
 					>
+						← Back to budget{#if store.budget.pulls !== null}: <span class="tabular-nums">
+								{fmt(store.budget.pulls)}
+							</span>{/if}
+					</button>
 				</span>
 			{/if}
 		</div>

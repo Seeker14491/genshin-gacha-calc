@@ -140,8 +140,10 @@
 				Starglitter mode is the one approximation: it is checked against a pull-by-pull simulation
 				and stays within 0.2 percentage points when a plan's objectives share no characters (<a
 					class="link"
-					href="#starglitter">Starglitter mode</a
-				>).
+					href="#starglitter"
+				>
+					Starglitter mode
+				</a>).
 			</p>
 			<p>
 				The model is the community's reconstruction of the game's rules. HoYoverse publishes the
@@ -182,10 +184,10 @@
 								<td>+{pct(f.step, 0)}</td>
 								<td>{f.certainAt}</td>
 								<td>{f.meanPulls.toFixed(2)}</td>
-								<td
-									>{pct(f.consolidated, 3)}
-									<span class="text-muted">(official {pct(f.official.consolidated, 2)})</span></td
-								>
+								<td>
+									{pct(f.consolidated, 3)}
+									<span class="text-muted">(official {pct(f.official.consolidated, 2)})</span>
+								</td>
 							</tr>
 						{/each}
 					</tbody>
@@ -334,8 +336,10 @@
 				<a
 					class="link"
 					href="https://github.com/MadeBaruna/paimon-moe-api/blob/main/src/queue/wish.ts"
-					rel="external noopener">upload validator</a
+					rel="external noopener"
 				>
+					upload validator
+				</a>
 				does not list her as a standard 5★, so it rejects every banner upload that contains her. Uploads
 				with a Mizuki loss are dropped whole, which biases the rate upward in a way no simple correction
 				can undo. The site also reads high without it: in versions 4.1–4.8, when the true rate was exactly
@@ -524,17 +528,16 @@
 						</tr>
 					</thead>
 					<tbody>
-						<tr
-							><th scope="row">Pity</th><td>yes</td><td>yes</td><td>yes, shared with Lightrace</td
-							></tr
-						>
+						<tr>
+							<th scope="row">Pity</th><td>yes</td><td>yes</td><td>yes, shared with Lightrace</td>
+						</tr>
 						<tr><th scope="row">Guarantee</th><td>yes</td><td>yes</td><td>—</td></tr>
 						<tr><th scope="row">Radiance counter</th><td>yes</td><td>—</td><td>—</td></tr>
-						<tr
-							><th scope="row">Fate Points</th><td>—</td><td
-								>no: each weapon card is its own banner</td
-							><td>no: getting the item resets them</td></tr
-						>
+						<tr>
+							<th scope="row">Fate Points</th><td>—</td><td>
+								no: each weapon card is its own banner
+							</td><td>no: getting the item resets them</td>
+						</tr>
 					</tbody>
 				</table>
 			</ScrollTable>
@@ -612,10 +615,12 @@
 							<th scope="row">4★ character</th>
 							{#each STARGLITTER.char4 as v, i (i)}<td>{v}</td>{/each}
 						</tr>
-						<tr><th scope="row">5★ weapon</th><td colspan="3">{STARGLITTER.weapon5}, always</td></tr
-						>
-						<tr><th scope="row">4★ weapon</th><td colspan="3">{STARGLITTER.weapon4}, always</td></tr
-						>
+						<tr>
+							<th scope="row">5★ weapon</th><td colspan="3">{STARGLITTER.weapon5}, always</td>
+						</tr>
+						<tr>
+							<th scope="row">4★ weapon</th><td colspan="3">{STARGLITTER.weapon4}, always</td>
+						</tr>
 					</tbody>
 				</table>
 			</ScrollTable>
@@ -681,11 +686,11 @@
 										f.perPull.offCharacter / f.perPull.all
 									)}
 									/ {pct((off - f.perPull.offCharacter) / f.perPull.all)}
-									<span class="text-muted"
-										>(measured {pct(f.measured.featured)} / {pct(f.measured.offCharacters)} / {pct(
+									<span class="text-muted">
+										(measured {pct(f.measured.featured)} / {pct(f.measured.offCharacters)} / {pct(
 											f.measured.offWeapons
-										)})</span
-									>
+										)})
+									</span>
 								</td>
 							</tr>
 						{/each}
@@ -939,19 +944,25 @@
 					wiki's <a
 						class="link"
 						href="https://genshin-impact.fandom.com/wiki/Wish"
-						rel="external noopener">Wish</a
-					>,
+						rel="external noopener"
+					>
+						Wish
+					</a>,
 					<a
 						class="link"
 						href="https://genshin-impact.fandom.com/wiki/Chronicled_Wish"
-						rel="external noopener">Chronicled Wish</a
+						rel="external noopener"
 					>
+						Chronicled Wish
+					</a>
 					and
 					<a
 						class="link"
 						href="https://genshin-impact.fandom.com/wiki/Masterless_Starglitter"
-						rel="external noopener">Masterless Starglitter</a
-					> pages.
+						rel="external noopener"
+					>
+						Masterless Starglitter
+					</a> pages.
 				</li>
 				<li>
 					OneBST's Capturing Radiance counter model (Reddit, December 2024;

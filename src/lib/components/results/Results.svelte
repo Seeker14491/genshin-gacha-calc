@@ -107,8 +107,10 @@
 					tabindex={tab === t.value ? 0 : -1}
 					class="segment px-3 py-1 text-sm"
 					onclick={() => (store.resultsTab = t.value)}
-					onkeydown={onTabKey}>{t.label}</button
+					onkeydown={onTabKey}
 				>
+					{t.label}
+				</button>
 			{/each}
 		</div>
 	{/if}

@@ -51,15 +51,17 @@
 		type="button"
 		class="btn-icon hover:text-danger"
 		aria-label="Remove {title}"
-		onclick={() => store.removeFourStar(index)}>✕</button
+		onclick={() => store.removeFourStar(index)}
 	>
+		✕
+	</button>
 </div>
 <div class="space-y-3 p-4">
 	<div class="flex flex-wrap items-end gap-x-4 gap-y-3">
 		<div class="min-w-0 flex-1 basis-40">
-			<label for="name-{uid}" class="block text-sm font-medium"
-				>4★ {f.type === 'character' ? 'character' : 'weapon'}</label
-			>
+			<label for="name-{uid}" class="block text-sm font-medium">
+				4★ {f.type === 'character' ? 'character' : 'weapon'}
+			</label>
 			<input
 				id="name-{uid}"
 				class="mt-1 w-full field"
@@ -107,11 +109,13 @@
 				class="btn px-2 py-1 text-xs"
 				disabled={!featuredSomewhere}
 				title={featuredSomewhere ? undefined : 'No objective features it'}
-				onclick={() => store.onlyWhenFeatured(index)}>Only when featured</button
+				onclick={() => store.onlyWhenFeatured(index)}
 			>
-			<span class="text-xs text-muted"
-				>New this version? It drops off-banner only from the next one.</span
-			>
+				Only when featured
+			</button>
+			<span class="text-xs text-muted">
+				New this version? It drops off-banner only from the next one.
+			</span>
 		</div>
 	{:else}
 		<p class="text-xs text-muted">Its copies come from your objectives' pulls: add one above.</p>

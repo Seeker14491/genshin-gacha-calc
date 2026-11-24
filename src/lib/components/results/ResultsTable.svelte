@@ -135,12 +135,12 @@
 		</h2>
 		<div class="flex items-center gap-2">
 			{#if pending}<span class="text-xs text-muted">Updating…</span>{/if}
-			<span class="text-xs text-muted" aria-live="polite"
-				>{copied === 'yes' ? 'Copied' : copied === 'no' ? 'Copy failed' : ''}</span
-			>
-			<button type="button" class="btn px-2 py-1 text-xs" disabled={pending} onclick={copy}
-				>Copy as text</button
-			>
+			<span class="text-xs text-muted" aria-live="polite">
+				{copied === 'yes' ? 'Copied' : copied === 'no' ? 'Copy failed' : ''}
+			</span>
+			<button type="button" class="btn px-2 py-1 text-xs" disabled={pending} onclick={copy}>
+				Copy as text
+			</button>
 		</div>
 	</div>
 	{#if !rows.length}
@@ -188,8 +188,10 @@
 								{:else}
 									<td
 										class="px-2 py-1.5 text-right tabular-nums"
-										class:font-semibold={c.key === 'budget'}>{cell(r, c.key)}</td
+										class:font-semibold={c.key === 'budget'}
 									>
+										{cell(r, c.key)}
+									</td>
 								{/if}
 							{/each}
 						</tr>
@@ -205,9 +207,9 @@
 				<thead class="bg-sunken text-xs text-muted">
 					<tr>
 						{#each fourStarColumns as c, i (c)}
-							<th scope="col" class="px-2 py-1.5 font-medium {i ? 'text-right' : 'text-left'}"
-								>{c}</th
-							>
+							<th scope="col" class="px-2 py-1.5 font-medium {i ? 'text-right' : 'text-left'}">
+								{c}
+							</th>
 						{/each}
 					</tr>
 				</thead>

@@ -50,8 +50,10 @@
 				class="btn-icon"
 				aria-label="Decrease {label.toLowerCase()}"
 				disabled={value !== null && min !== undefined && value <= min}
-				onclick={() => bump(-step)}>−</button
+				onclick={() => bump(-step)}
 			>
+				−
+			</button>
 		{/if}
 		<input
 			id="n-{uid}"
@@ -72,8 +74,10 @@
 				class="btn-icon"
 				aria-label="Increase {label.toLowerCase()}"
 				disabled={value !== null && max !== undefined && value >= max}
-				onclick={() => bump(step)}>+</button
+				onclick={() => bump(step)}
 			>
+				+
+			</button>
 		{/if}
 		{@render after?.()}
 	</div>

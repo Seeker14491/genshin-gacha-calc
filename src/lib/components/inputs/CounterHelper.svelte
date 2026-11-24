@@ -196,23 +196,26 @@
 							class="size-3.5 justify-self-center text-muted"
 							fill="currentColor"
 							aria-hidden="true"
-							><path
-								d="M3.25 1.5a.75.75 0 0 1 .75.75V3h7.7a.5.5 0 0 1 .4.8L10.4 6l1.7 2.2a.5.5 0 0 1-.4.8H4v5.25a.75.75 0 0 1-1.5 0V2.25a.75.75 0 0 1 .75-.75Z"
-							/></svg
 						>
+							<path
+								d="M3.25 1.5a.75.75 0 0 1 .75.75V3h7.7a.5.5 0 0 1 .4.8L10.4 6l1.7 2.2a.5.5 0 0 1-.4.8H4v5.25a.75.75 0 0 1-1.5 0V2.25a.75.75 0 0 1 .75-.75Z"
+							/>
+						</svg>
 						<div class="flex flex-wrap items-baseline justify-between gap-x-3">
 							<span>Start of 5.0 <span class="text-muted">(2024-08-28)</span></span>
-							<span class="text-xs text-muted tabular-nums"
-								>→ counter 1{carried ? ', guaranteed' : ''}</span
-							>
+							<span class="text-xs text-muted tabular-nums">
+								→ counter 1{carried ? ', guaranteed' : ''}
+							</span>
 						</div>
 						<button
 							type="button"
 							class="btn-icon size-6"
 							aria-label="Remove the start of 5.0"
 							title="Remove the start of 5.0"
-							onclick={() => setSinceV5(false)}>×</button
+							onclick={() => setSinceV5(false)}
 						>
+							×
+						</button>
 						{#if asks}
 							<div
 								class="col-span-2 col-start-2 my-1.5 rounded-md border px-3 py-2 {unanswered
@@ -254,30 +257,37 @@
 							stroke="currentColor"
 							stroke-width="1.75"
 							stroke-linecap="round"
-							aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg
+							aria-hidden="true"
 						>
+							<path d="M8 3v10M3 8h10" />
+						</svg>
 						<div class="flex flex-wrap items-center gap-1.5">
-							<span class="text-xs text-muted">{results.length ? 'Earlier 5★:' : 'Latest 5★:'}</span
-							>
+							<span class="text-xs text-muted">
+								{results.length ? 'Earlier 5★:' : 'Latest 5★:'}
+							</span>
 							{#each FIVE_STAR_RESULTS as k (k)}
 								<button
 									type="button"
 									class="rounded border border-line bg-surface px-2 py-0.5 text-xs font-medium enabled:hover:border-accent enabled:hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-50"
 									disabled={!fits[k] || full}
 									aria-describedby={fits[k] ? undefined : 'counter-helper-why'}
-									onclick={() => add(k)}>{LABEL[k]}</button
+									onclick={() => add(k)}
 								>
+									{LABEL[k]}
+								</button>
 							{/each}
-							<span class="text-xs text-muted"
-								>or <button
+							<span class="text-xs text-muted">
+								or <button
 									type="button"
 									class="link"
 									title="No {results.length
 										? 'earlier '
 										: ''}5★s since 5.0 (2024-08-28), where the counter started at 1"
-									onclick={() => setSinceV5(true)}>none since 5.0</button
-								></span
-							>
+									onclick={() => setSinceV5(true)}
+								>
+									none since 5.0
+								</button>
+							</span>
 						</div>
 						{#if !fits.lost}
 							<p id="counter-helper-why" class="col-start-2 mt-0.5 text-xs text-muted">
@@ -306,19 +316,18 @@
 									aria-hidden="true"
 								></span>
 								<div class="flex flex-wrap items-baseline justify-between gap-x-3">
-									<span class="whitespace-nowrap"
-										>{LABEL[s.result]}{#if s.kind}<span class="text-muted"
-												>&nbsp;· {s.kind === 'won' ? 'won 50/50' : 'guaranteed'}</span
-											>{/if}{#if age === 0}&nbsp;<span
+									<span class="whitespace-nowrap">
+										{LABEL[s.result]}{#if s.kind}<span class="text-muted">
+												&nbsp;· {s.kind === 'won' ? 'won 50/50' : 'guaranteed'}
+											</span>{/if}{#if age === 0}&nbsp;<span
 												class="ml-1 rounded bg-accent-soft px-1.5 py-0.5 text-xs font-medium text-accent-ink"
-												>Latest</span
-											>{/if}</span
-									>
-									<span class="text-xs text-muted tabular-nums"
-										>→ counter {formatCounters(s.counters)}{s.guaranteed
-											? ', guaranteed'
-											: ''}</span
-									>
+											>
+												Latest
+											</span>{/if}
+									</span>
+									<span class="text-xs text-muted tabular-nums">
+										→ counter {formatCounters(s.counters)}{s.guaranteed ? ', guaranteed' : ''}
+									</span>
 								</div>
 								{#if i === 0}
 									<button
@@ -326,8 +335,10 @@
 										class="btn-icon size-6"
 										aria-label="Remove this 5★"
 										title="Remove this 5★"
-										onclick={removeOldest}>×</button
+										onclick={removeOldest}
 									>
+										×
+									</button>
 								{/if}
 								{#if s.warning}<p class="col-start-2 text-xs text-warn">{s.warning}</p>{/if}
 							</li>
@@ -344,12 +355,13 @@
 					class="mt-0.5 size-5 shrink-0 text-ok"
 					fill="currentColor"
 					aria-hidden="true"
-					><path
+				>
+					<path
 						fill-rule="evenodd"
 						clip-rule="evenodd"
 						d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.86-10.1a.75.75 0 0 0-1.22-.88l-3.24 4.48-1.62-1.62a.75.75 0 1 0-1.06 1.06l2.25 2.25a.75.75 0 0 0 1.14-.09l3.75-5.2Z"
-					/></svg
-				>
+					/>
+				</svg>
 				<div>
 					<p class="font-semibold">
 						Settled: counter <span class="tabular-nums">{settled}</span>
@@ -421,14 +433,15 @@
 					class="btn border-accent bg-accent-soft"
 					disabled={!usable}
 					onclick={apply}
-					>{settled !== null
+				>
+					{settled !== null
 						? `Use counter ${settled}`
 						: results.length
 							? 'Use these odds'
 							: forgets
 								? 'Forget my 5★s'
-								: 'Use counter'}</button
-				>
+								: 'Use counter'}
+				</button>
 			</div>
 		</div>
 	</div>

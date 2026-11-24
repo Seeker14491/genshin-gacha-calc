@@ -33,8 +33,9 @@
 		<a
 			href="#results"
 			class="sr-only rounded-md bg-surface px-3 py-2 text-sm font-medium shadow-lg focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50"
-			>Skip to the results</a
 		>
+			Skip to the results
+		</a>
 	{/if}
 	<header class="mb-6 flex flex-wrap items-end justify-between gap-4">
 		<div>
@@ -44,8 +45,10 @@
 			<p class="mt-1 text-sm text-muted">
 				Calculate the odds of reaching each milestone on your wish plan. <a
 					class="link"
-					href={resolve('/methodology')}>How it works</a
+					href={resolve('/methodology')}
 				>
+					How it works
+				</a>
 			</p>
 		</div>
 		<div class="flex flex-wrap items-center justify-end gap-2">

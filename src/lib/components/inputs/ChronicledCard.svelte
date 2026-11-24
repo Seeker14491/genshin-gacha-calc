@@ -81,9 +81,9 @@
 	/>
 	<FieldIssues issues={store.issuesAt(`${path}.path`)} />
 	<div>
-		<label for="name-{uid}" class="block text-sm font-medium"
-			>{o.path === 'character' ? 'Character' : 'Weapon'}</label
-		>
+		<label for="name-{uid}" class="block text-sm font-medium">
+			{o.path === 'character' ? 'Character' : 'Weapon'}
+		</label>
 		<input
 			id="name-{uid}"
 			class="mt-1 w-full field"

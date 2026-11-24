@@ -96,9 +96,9 @@
 						<span class="text-muted">{error ? 'Not computed' : 'Computing…'}</span>
 					{:else if row.within !== null}
 						<strong class="tabular-nums">{formatCopies(row.within)}</strong> expected copies
-						<span class="text-muted"
-							>(<span class="tabular-nums">{formatCopies(row.total)}</span> by plan end)</span
-						>
+						<span class="text-muted">
+							(<span class="tabular-nums">{formatCopies(row.total)}</span> by plan end)
+						</span>
 					{:else}
 						<strong class="tabular-nums">{formatCopies(row.total)}</strong> expected copies
 						<span class="text-muted">by plan end</span>
@@ -151,9 +151,9 @@
 
 			{#if row.byObjective.length}
 				<details class="text-xs">
-					<summary class="cursor-pointer py-0.5 text-muted"
-						>Expected copies by objective, by plan end</summary
-					>
+					<summary class="cursor-pointer py-0.5 text-muted">
+						Expected copies by objective, by plan end
+					</summary>
 					<ul class="mt-1 space-y-0.5 pl-3">
 						{#each row.byObjective as b (b.objectiveId)}
 							<li class="flex justify-between gap-2">

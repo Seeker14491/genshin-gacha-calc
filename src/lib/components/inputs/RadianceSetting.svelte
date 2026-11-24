@@ -48,9 +48,9 @@
 </script>
 
 <div class="space-y-2">
-	<label for="w2-{uid}" class="block text-sm font-medium"
-		>50/50 win chance at Radiance counter 2</label
-	>
+	<label for="w2-{uid}" class="block text-sm font-medium">
+		50/50 win chance at Radiance counter 2
+	</label>
 	<div class="flex items-center gap-3">
 		<input
 			type="range"
@@ -91,9 +91,9 @@
 			→ long-run featured rate <strong class="tabular-nums">{pct(longRunFeaturedRate(w2))}</strong>
 		{/if}
 		{#if custom !== null}
-			· <button type="button" class="link" onclick={() => (store.plan.settings.counter2Win = null)}
-				>Reset to default ({pct(DEFAULT_COUNTER2_WIN)})</button
-			>
+			· <button type="button" class="link" onclick={() => (store.plan.settings.counter2Win = null)}>
+				Reset to default ({pct(DEFAULT_COUNTER2_WIN)})
+			</button>
 		{/if}
 	</p>
 	<div class="flex flex-wrap gap-2 text-xs">
@@ -101,11 +101,12 @@
 			type="button"
 			class="btn px-2 py-0.5 text-xs"
 			onclick={() => (store.plan.settings.counter2Win = null)}
-			>{pct(DEFAULT_COUNTER2_WIN)}: official 55% long run (default)</button
 		>
-		<button type="button" class="btn px-2 py-0.5 text-xs" onclick={() => store.setCounter2(0.5)}
-			>50%: no counter-2 boost</button
-		>
+			{pct(DEFAULT_COUNTER2_WIN)}: official 55% long run (default)
+		</button>
+		<button type="button" class="btn px-2 py-0.5 text-xs" onclick={() => store.setCounter2(0.5)}>
+			50%: no counter-2 boost
+		</button>
 	</div>
 	<p class="text-xs text-muted">
 		HoYoverse publishes the 0.018% base rate, the 55% long-run rate and the guarantee at counter 3,

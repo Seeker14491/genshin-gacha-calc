@@ -78,9 +78,9 @@
 			The defaults are version {EVENT_POOL.asOf}'s: {list(defaults)}. New characters and weapons
 			raise them. Count them in a Character Event Wish's Details.
 			{#if store.plan.pools}
-				<button type="button" class="link" onclick={() => (store.plan.pools = null)}
-					>Reset to the defaults</button
-				>
+				<button type="button" class="link" onclick={() => (store.plan.pools = null)}>
+					Reset to the defaults
+				</button>
 			{/if}
 		</p>
 	</div>

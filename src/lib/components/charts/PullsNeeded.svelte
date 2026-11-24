@@ -134,8 +134,10 @@
 						x={x(t)}
 						y={ih + 18}
 						text-anchor="middle"
-						class="fill-muted text-[11px] tabular-nums">{fmt(t)}</text
+						class="fill-muted text-[11px] tabular-nums"
 					>
+						{fmt(t)}
+					</text>
 				{/each}
 				<line x1={0} x2={iw} y1={ih} y2={ih} class="stroke-axis" stroke-width="1" />
 				{#if showBudget}
@@ -170,16 +172,20 @@
 							clip-path="url(#names-{uid})"
 							class="fill-ink stroke-surface text-[11px]"
 							stroke-width="3"
-							paint-order="stroke">{r.s.m.label}</text
+							paint-order="stroke"
 						>
+							{r.s.m.label}
+						</text>
 						<text
 							x={iw + M.right}
 							y={top + 11}
 							text-anchor="end"
 							class="fill-ink stroke-surface text-[11px] font-semibold tabular-nums"
 							stroke-width="3"
-							paint-order="stroke">{fmt(r.c)}</text
+							paint-order="stroke"
 						>
+							{fmt(r.c)}
+						</text>
 						<!-- possible → guaranteed -->
 						<line
 							x1={x(r.n.possibleFrom)}

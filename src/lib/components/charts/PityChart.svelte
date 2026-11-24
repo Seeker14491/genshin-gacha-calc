@@ -151,21 +151,24 @@
 						dy="0.32em"
 						text-anchor="end"
 						class="fill-muted text-[11px] tabular-nums"
-						>{mode === 'rate' ? `${t * 100}%` : `${+(t * 100).toPrecision(2)}%`}</text
 					>
+						{mode === 'rate' ? `${t * 100}%` : `${+(t * 100).toPrecision(2)}%`}
+					</text>
 				{/each}
 				{#each xTicks as t (t)}
 					<text
 						x={x(t)}
 						y={ih + 18}
 						text-anchor="middle"
-						class="fill-muted text-[11px] tabular-nums">{t}</text
+						class="fill-muted text-[11px] tabular-nums"
 					>
+						{t}
+					</text>
 				{/each}
 				<line x1={0} x2={iw} y1={ih} y2={ih} class="stroke-axis" stroke-width="1" />
-				<text x={iw} y={ih + 32} text-anchor="end" class="fill-muted text-[11px]"
-					>pulls since the last 5★</text
-				>
+				<text x={iw} y={ih + 32} text-anchor="end" class="fill-muted text-[11px]">
+					pulls since the last 5★
+				</text>
 
 				{#each series as s (s.id)}
 					<path
@@ -199,8 +202,10 @@
 								text-anchor={l.s.side > 0 ? 'start' : 'end'}
 								class="fill-ink stroke-surface text-[11px] font-medium"
 								stroke-width="3"
-								paint-order="stroke">{l.s.label}</text
+								paint-order="stroke"
 							>
+								{l.s.label}
+							</text>
 						</g>
 					{/each}
 				{:else}

@@ -22,6 +22,8 @@
 		class="ml-1 rounded px-1.5 py-0.5 text-[0.7rem] font-semibold tracking-wide uppercase {f.badge ===
 		'guaranteed'
 			? 'bg-accent-soft text-accent-ink'
-			: 'bg-sunken text-muted'}">{f.badge === 'guaranteed' ? 'Guaranteed' : 'Impossible'}</span
+			: 'bg-sunken text-muted'}"
 	>
+		{f.badge === 'guaranteed' ? 'Guaranteed' : 'Impossible'}
+	</span>
 {/if}
