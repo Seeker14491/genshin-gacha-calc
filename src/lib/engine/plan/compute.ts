@@ -5,7 +5,8 @@
 // In Starglitter mode the curves come from the cost-domain composer (cost.ts) and its support walk
 // (support-sg.ts), in fates.
 import { FFT_FLOOR } from '../dist/cost';
-import { cumulative, end, type Dist } from '../dist/pmf';
+import { cumulative, DistAccumulator, end, total, type Dist } from '../dist/pmf';
+import type { Between } from '../dist/prob';
 import { MODEL_VERSION } from '../model/params';
 import { explainMinE, minEDecision } from '../model/weapon';
 import { composeObjective, initialOffsets, type PlanCache } from './compose';
@@ -13,6 +14,7 @@ import { composeSgObjective, initialSgContext } from './cost';
 import { initialCarries, objectiveSpecKey, weaponStartState, type ModelSettings } from './kernels';
 import {
 	fiveStarStart,
+	milestoneCount,
 	normalizePlan,
 	weaponSlot,
 	type NormalizedPlan,
@@ -21,7 +23,13 @@ import {
 } from './normalize';
 import { initialSpans, supportStep } from './support';
 import { fatesFor, starglitterSupport } from './support-sg';
-import type { MilestoneResult, PlanInput, PlanResult, WeaponStrategyResult } from './types';
+import type {
+	MilestoneResult,
+	PlanInput,
+	PlanResult,
+	WeaponProgressResult,
+	WeaponStrategyResult
+} from './types';
 
 export function computePlan(input: PlanInput, cache?: PlanCache): PlanResult {
 	return runPlan(input, cache).result;
@@ -41,14 +49,15 @@ export function runPlan(
 			ok: false,
 			issues,
 			milestones: [],
-			strategies: []
+			strategies: [],
+			progress: []
 		};
 		return { result, plan };
 	}
 	const model: ModelSettings = { counter2Win: plan.counter2Win };
-	const milestones = plan.starglitter
-		? starglitterMilestones(plan, plan.starglitter, model, cache)
-		: pullMilestones(plan, model, cache);
+	const { milestones, progress } = plan.starglitter
+		? starglitterCurves(plan, plan.starglitter, model, cache)
+		: pullCurves(plan, model, cache);
 	return {
 		result: {
 			modelVersion: MODEL_VERSION,
@@ -56,19 +65,84 @@ export function runPlan(
 			ok: true,
 			issues,
 			milestones,
-			strategies: weaponStrategies(plan)
+			strategies: weaponStrategies(plan),
+			progress
 		},
 		plan
 	};
 }
 
+interface Curves {
+	milestones: MilestoneResult[];
+	progress: WeaponProgressResult[];
+}
+
+/** One of an objective's curves (`curveCount`) with its support. */
+interface Composed {
+	pmf: Dist;
+	possibleFrom: number;
+	guaranteedFrom: number;
+}
+
+/** Adds objective i's curves to the results: its milestones, then a two-weapon one's progress. */
+function addCurves(out: Curves, o: NormObjective, i: number, curves: Composed[], floor?: number) {
+	const count = milestoneCount(o);
+	const labels = milestoneLabels(o);
+	curves.slice(0, count).forEach((c, m) => {
+		out.milestones.push({
+			id: `${o.id}#${m + 1}`,
+			objectiveId: o.id,
+			objectiveIndex: i,
+			...labels[m],
+			...c,
+			...cumulative(c.pmf, c.guaranteedFrom),
+			...(floor && { floor })
+		});
+	});
+	if (curves.length === count) return;
+	// Each value below adds or subtracts two curves, whose floors add up.
+	const floors = floor && { floor: 2 * floor };
+	const [firstA, thenB, firstB, thenA] = curves.slice(count);
+	const any = new DistAccumulator();
+	any.add(firstA.pmf, 1);
+	any.add(firstB.pmf, 1);
+	const guaranteedFrom = Math.max(firstA.guaranteedFrom, firstB.guaranteedFrom);
+	out.progress.push({
+		objectiveId: o.id,
+		objectiveIndex: i,
+		either: {
+			possibleFrom: Math.min(firstA.possibleFrom, firstB.possibleFrom),
+			guaranteedFrom,
+			...cumulative(any.toDist(), guaranteedFrom),
+			...floors
+		},
+		only: {
+			primary: { ...between(firstA, thenB, total(firstB.pmf)), ...floors },
+			secondary: { ...between(firstB, thenA, total(firstA.pmf)), ...floors }
+		}
+	});
+}
+
+/**
+ * The chance that `first` is reached and `then`, which follows it, is not; `never` is the chance of
+ * the other order. Both tails are differenced on the smaller side and q is a sum of non-negative
+ * terms, so each keeps its precision when small.
+ */
+function between(first: Composed, then: Composed, never: number): Between {
+	const to = then.guaranteedFrom - 1;
+	const a = cumulative(first.pmf, to);
+	const b = cumulative(then.pmf, to);
+	const p = a.cdf.map((x, N) => Math.max(0, x <= b.sf[N] ? x - b.cdf[N] : b.sf[N] - a.sf[N]));
+	return { from: first.possibleFrom, to, p, q: a.sf.map((x, N) => never + x + b.cdf[N]) };
+}
+
 /** Curves in pulls: the composer and the support analysis, objective by objective. */
-function pullMilestones(
+function pullCurves(
 	plan: NormalizedPlan,
 	model: ModelSettings,
 	cache: PlanCache | undefined
-): MilestoneResult[] {
-	const out: MilestoneResult[] = [];
+): Curves {
+	const out: Curves = { milestones: [], progress: [] };
 	let offsets = initialOffsets(plan);
 	let spans = initialSpans(plan);
 	let prefix = JSON.stringify({ model, start: fiveStarStart(plan) });
@@ -80,23 +154,14 @@ function pullMilestones(
 			cache?.set(prefix, stage);
 		}
 		const support = supportStep(o, spans, model);
-		const labels = milestoneLabels(o);
-		stage.milestones.forEach((pmf, m) => {
+		const curves = stage.milestones.map((pmf, m) => {
 			const { possibleFrom, guaranteedFrom } = support.milestones[m];
 			if (pmf.start < possibleFrom || end(pmf) > guaranteedFrom) {
-				throw new Error(`Support mismatch for ${o.id} milestone ${m + 1}`);
+				throw new Error(`Support mismatch for ${o.id} curve ${m + 1}`);
 			}
-			out.push({
-				id: `${o.id}#${m + 1}`,
-				objectiveId: o.id,
-				objectiveIndex: i,
-				...labels[m],
-				possibleFrom,
-				guaranteedFrom,
-				pmf,
-				...cumulative(pmf, guaranteedFrom)
-			});
+			return { pmf, possibleFrom, guaranteedFrom };
 		});
+		addCurves(out, o, i, curves);
 		offsets = stage.next;
 		spans = support.next;
 	});
@@ -104,12 +169,12 @@ function pullMilestones(
 }
 
 /** Curves in fates (Starglitter): requirement distributions, then the exact support walk. */
-function starglitterMilestones(
+function starglitterCurves(
 	plan: NormalizedPlan,
 	sg: NonNullable<NormalizedPlan['starglitter']>,
 	model: ModelSettings,
 	cache: PlanCache | undefined
-): MilestoneResult[] {
+): Curves {
 	let offsets = initialOffsets(plan);
 	const { standard5, offBanner4, weapon4 } = plan.pools;
 	let context = initialSgContext(sg.t, plan.pools);
@@ -132,25 +197,15 @@ function starglitterMilestones(
 	});
 	const starts = initialCarries(plan).map((c) => c.carry);
 	const support = starglitterSupport(objectives, starts, plan.counter2Win, sg.t, plan.pools);
-	const out: MilestoneResult[] = [];
+	const out: Curves = { milestones: [], progress: [] };
 	objectives.forEach((o, i) => {
-		const labels = milestoneLabels(o);
-		requirements[i].forEach((R, m) => {
+		const curves = requirements[i].map((R, m) => {
 			const possibleFrom = fatesFor(support[i][m].rMin, sg.leftover);
 			const guaranteedFrom = Math.max(possibleFrom, fatesFor(support[i][m].rMax, sg.leftover));
 			const pmf = toFates(R, sg.leftover, possibleFrom, guaranteedFrom);
-			out.push({
-				id: `${o.id}#${m + 1}`,
-				objectiveId: o.id,
-				objectiveIndex: i,
-				...labels[m],
-				possibleFrom,
-				guaranteedFrom,
-				pmf,
-				...cumulative(pmf, guaranteedFrom),
-				floor: FFT_FLOOR
-			});
+			return { pmf, possibleFrom, guaranteedFrom };
 		});
+		addCurves(out, o, i, curves, FFT_FLOOR);
 	});
 	return out;
 }

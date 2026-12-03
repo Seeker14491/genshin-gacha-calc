@@ -1,8 +1,10 @@
 // Derived views of a PlanResult for the results panels and charts (PLAN.md §4.3). Pure functions
 // of the engine output and a budget, so the budget line can be dragged without recomputing.
 import {
+	betweenAt,
 	COPY_CAP,
 	fourStarName,
+	GUARANTEED,
 	mean,
 	probAt,
 	quantile,
@@ -11,7 +13,8 @@ import {
 	type FourStarType,
 	type MilestoneResult,
 	type PlanResult,
-	type Prob
+	type Prob,
+	type WeaponProgressResult
 } from '#lib/engine/index.js';
 import {
 	fourStarColor,
@@ -56,8 +59,9 @@ export function seriesOf(result: PlanResult): Series[] {
 
 /**
  * The plan's chain of milestones, each implying the one before: every character copy, every copy
- * of a single-weapon objective, and the completion step of a two-weapon objective (its A and B
- * copies can come in either order, so they are not on the chain).
+ * of a single-weapon objective, and the completion step of a two-weapon objective. Its A and B
+ * copies can come in either order, so they are not on the chain: `outcomesAt` puts "only A" and
+ * "only B" before the completion step.
  */
 export function chain(result: PlanResult): MilestoneResult[] {
 	const twoWeapon = new Set(
@@ -67,24 +71,48 @@ export function chain(result: PlanResult): MilestoneResult[] {
 }
 
 export interface OutcomeStep {
-	/** null = no milestone reached. */
+	/** null = no milestone reached. With only one weapon of two finished, that weapon's last copy. */
 	m: MilestoneResult | null;
+	label: string;
 	prob: Prob;
 }
 
 /**
- * P(the furthest milestone reached within N pulls is this one), for "nothing" and each chain step.
- * Neighbouring steps are differenced from whichever side is smaller (p − p′ below ½, q′ − q above),
- * and steps that are impossible by the exact support analysis are exactly 0.
+ * P(the furthest milestone reached within N pulls is this one), for "nothing" and each chain step,
+ * with one weapon finished as two steps of a two-weapon objective. Neighbouring steps are differenced
+ * from whichever side is smaller (p − p′ below ½, q′ − q above), and steps that are impossible by
+ * the exact support analysis are exactly 0.
  */
 export function outcomesAt(result: PlanResult, N: number): OutcomeStep[] {
 	const c = chain(result);
 	if (!c.length) return [];
-	const out: OutcomeStep[] = [{ m: null, prob: flip(probAt(c[0], N)) }];
-	c.forEach((m, i) => {
-		const here = probAt(m, N);
-		const next = i + 1 < c.length ? probAt(c[i + 1], N) : null;
-		out.push({ m, prob: next ? stopAt(here, next) : here });
+	const progress = new Map(result.progress.map((x) => [x.objectiveIndex, x]));
+	const copiesOf = (x: WeaponProgressResult) =>
+		result.milestones.filter((m) => m.objectiveIndex === x.objectiveIndex && m.kind === 'copy');
+	/** A weapon that isn't finished can have some of its copies, which the labels then allow for. */
+	const partial = (x: WeaponProgressResult) => copiesOf(x).length > 2;
+	const out: OutcomeStep[] = [];
+	[null, ...c].forEach((m, i) => {
+		const two = m && progress.get(m.objectiveIndex);
+		if (two) {
+			for (const slot of ['primary', 'secondary'] as const) {
+				const done = copiesOf(two).findLast((x) => x.weapon === slot)!;
+				const label = `Only ${done.label}${partial(two) ? ' finished' : ''}`;
+				out.push({ m: done, label, prob: betweenAt(two.only[slot], N) });
+			}
+		}
+		const here = m ? probAt(m, N) : GUARANTEED;
+		const next = c.at(i);
+		if (!next) return out.push({ m, label: m!.label, prob: here });
+		// A two-weapon objective's steps start with either weapon finished.
+		const weapons = progress.get(next.objectiveIndex);
+		const neither = weapons && partial(weapons);
+		const label = neither
+			? m
+				? `${m.label}, neither weapon finished`
+				: 'Neither weapon finished'
+			: (m?.label ?? 'No milestone yet');
+		out.push({ m, label, prob: stopAt(here, probAt(weapons?.either ?? next, N)) });
 	});
 	return out;
 }
@@ -94,18 +122,11 @@ export function outcomeSteps(result: PlanResult, series: Series[], N: number) {
 	const colorOf = new Map(series.map((s) => [s.m.id, s.color]));
 	return outcomesAt(result, N).map((o) => ({
 		id: o.m ? o.m.id : 'none',
-		label: o.m ? o.m.label : 'No milestone yet',
+		label: o.label,
 		color: o.m ? colorOf.get(o.m.id)! : NONE_COLOR,
 		prob: o.prob
 	}));
 }
-
-const flip = (x: Prob): Prob => ({
-	p: x.q,
-	q: x.p,
-	exact: x.exact === 'zero' ? 'one' : x.exact === 'one' ? 'zero' : null,
-	...(x.floor && { floor: x.floor })
-});
 
 /** P(reach this, not the next) from P(reach this) and P(reach next), next ⊂ this. */
 function stopAt(here: Prob, next: Prob): Prob {

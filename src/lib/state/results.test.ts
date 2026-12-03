@@ -107,7 +107,7 @@ describe('where you will end up', () => {
 		const end = last(chain(res)).guaranteedFrom;
 		for (let N = 0; N <= end + 5; N++) {
 			const out = outcomesAt(res, N);
-			expect(out).toHaveLength(5);
+			expect(out).toHaveLength(7);
 			const sum = out.reduce((a, o) => a + o.prob.p, 0);
 			expect(Math.abs(sum - 1), `N=${N}`).toBeLessThan(1e-12);
 			for (const o of out) {
@@ -130,12 +130,43 @@ describe('where you will end up', () => {
 
 	it('each step is P(reach it) − P(reach the next)', () => {
 		const res = mixedPlan();
-		const c = chain(res);
+		const p = (i: number) => probAt(res.milestones[i], 200).p;
 		const out = outcomesAt(res, 200);
-		c.forEach((m, i) => {
-			const next = c[i + 1] ? probAt(c[i + 1], 200).p : 0;
-			expect(out[i + 1].prob.p).toBeCloseTo(probAt(m, 200).p - next, 14);
-		});
+		expect(out.map((o) => o.label)).toEqual([
+			'No milestone yet',
+			...res.milestones.slice(0, 3).map((m) => m.label),
+			`Only ${res.milestones[3].label}`,
+			`Only ${res.milestones[4].label}`,
+			res.milestones[5].label
+		]);
+		// C0, C1, C2; then one weapon of the two, either, and both.
+		const either = p(3) + p(4) - p(5);
+		const want = [1 - p(0), p(0) - p(1), p(1) - p(2), p(2) - either];
+		want.push(p(3) - p(5), p(4) - p(5), p(5));
+		out.forEach((o, i) => expect(o.prob.p, o.label).toBeCloseTo(want[i], 13));
+		// The steps with one weapon finished point at that weapon's milestone.
+		expect(out.slice(4, 6).map((o) => o.m)).toEqual(res.milestones.slice(3, 5));
+	});
+
+	it('names the steps that can hold some copies of two weapons', () => {
+		const weapon = newWeapon();
+		weapon.primary.target = 2;
+		weapon.secondary = { name: '', current: 0, target: 1 };
+		const labels = (objectives: UiPlan['objectives']) =>
+			outcomesAt(
+				singlePlan((p) => (p.objectives = objectives)),
+				100
+			).map((o) => o.label);
+		expect(labels([weapon])).toEqual([
+			'Neither weapon finished',
+			expect.stringMatching(/^Only .* R2 finished$/),
+			expect.stringMatching(/^Only .* R1 finished$/),
+			expect.stringContaining(' + ')
+		]);
+		expect(labels([newCharacter(), weapon]).slice(0, 2)).toEqual([
+			'No milestone yet',
+			expect.stringMatching(/ C0, neither weapon finished$/)
+		]);
 	});
 
 	it('keeps the Starglitter-mode floor, so unresolved chances show as the floor', () => {

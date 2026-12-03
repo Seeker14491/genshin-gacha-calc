@@ -129,8 +129,18 @@ const withFour = (s: S, b: PityBanner, p4: number, g4: number): S => {
 export function bruteForcePlan(
 	plan: NormalizedPlan,
 	maxN: number
-): { p: Float64Array[]; q: Float64Array[] } {
+): { p: Float64Array[]; q: Float64Array[]; parts: Parts[] } {
 	return walk(plan, maxN, false);
+}
+
+/** A two-weapon objective before both weapons are finished, for N = 0 … maxN. */
+export interface Parts {
+	objectiveIndex: number;
+	/** P(neither weapon is finished). */
+	neither: Float64Array;
+	/** P(only A is finished) and P(only B is). */
+	onlyA: Float64Array;
+	onlyB: Float64Array;
 }
 
 /** E[copies within N pulls] of each tracked 4★, N = 0 … maxN. */
@@ -161,6 +171,7 @@ function walk(
 ): {
 	p: Float64Array[];
 	q: Float64Array[];
+	parts: Parts[];
 	copies: Float64Array[];
 	dist: Float64Array;
 	gain: Float64Array;
@@ -186,6 +197,19 @@ function walk(
 	const reached = new Float64Array(count);
 	const p = Array.from({ length: count }, () => new Float64Array(maxN + 1));
 	const q = Array.from({ length: count }, () => new Float64Array(maxN + 1));
+
+	const parts: Parts[] = objs.flatMap((o, i) =>
+		o.kind === 'weapon' && o.b > 0
+			? [
+					{
+						objectiveIndex: i,
+						neither: new Float64Array(maxN + 1),
+						onlyA: new Float64Array(maxN + 1),
+						onlyB: new Float64Array(maxN + 1)
+					}
+				]
+			: []
+	);
 
 	/** Enter objective i, or finish the plan (i past the last). */
 	const enter = (s: S, i: number): S => {
@@ -267,6 +291,17 @@ function walk(
 		for (let x = 0; x < count; x++) {
 			p[x][N] = reached[x];
 			q[x][N] = below[x];
+		}
+		for (const x of parts) {
+			const sums = new Sums(3);
+			for (const { s, m } of states.values()) {
+				if (s.i > x.objectiveIndex) continue;
+				const here = s.i === x.objectiveIndex;
+				sums.add(here && s.a === 0 ? 1 : here && s.b === 0 ? 2 : 0, m);
+			}
+			x.neither[N] = sums.get(0);
+			x.onlyA[N] = sums.get(1);
+			x.onlyB[N] = sums.get(2);
 		}
 		const at = new Sums(C);
 		for (const { s, m } of states.values()) at.add(s.x, m);
@@ -391,5 +426,5 @@ function walk(
 		record(N);
 		tracked.forEach((_, j) => (copies[j][N] = copies[j][N - 1] + gain[j]));
 	}
-	return { p, q, copies, dist, gain: copyGain };
+	return { p, q, parts, copies, dist, gain: copyGain };
 }

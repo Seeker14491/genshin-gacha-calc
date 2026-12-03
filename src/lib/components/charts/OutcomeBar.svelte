@@ -22,7 +22,7 @@
 	const uid = $props.id();
 	const steps = $derived(raw.map((s) => ({ ...s, text: formatProb(s.prob, precision).text })));
 	let width = $state(400);
-	/** Milestones off the chain (a two-weapon objective's copies) fade nothing. */
+	/** Milestones without a step (a two-weapon objective's copies before the last) fade nothing. */
 	const faded = (id: string) =>
 		highlight !== null && highlight !== id && steps.some((s) => s.id === highlight);
 

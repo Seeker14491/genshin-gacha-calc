@@ -659,7 +659,10 @@ thousands of pulls.
 - **Weapon objective** with primary A (targets R1–R5 from the current refinement) and optional
   secondary B. State (a, b, fp, chart, g) under the min-E policy (§2.4). Milestones are "A
   +k-th copy" and "B +k-th copy", plus "objective complete" when B is present. Within a two-weapon
-  objective, milestones can finish in any order.
+  objective, milestones can finish in any order. So the chain also records the order the two
+  weapons finish in, as four curves (A first, then B; B first, then A). They give P(either weapon
+  finished) and P(only A, or only B, finished) as sums and differences that stay precise in both
+  tails, with exact zeros from the support analysis (`PlanResult.progress`).
 - **Chronicled objective** (§1.7): one Designated Item, character (C-levels as above) or weapon
   (R-levels). State (k, fp). Its intervals come from the Chronicled pity, and its single end state
   has fp = 0.
@@ -1332,8 +1335,9 @@ joint process, in `plan/copycount.ts`:
    - big-number probability per milestone, with Guaranteed / Impossible badges, read down two
      columns when the panel is wide enough
    - **"Furthest milestone reached"**: a stacked bar of the distribution over the furthest
-     milestone reached. Two-weapon objectives show their completion step, and their A/B copy odds
-     appear in a small sub-table. Its list also reads down its columns.
+     milestone reached. A two-weapon objective has a step for only A finished, one for only B, and
+     one for both. When it needs more than one copy of a weapon, the step before them says "neither
+     weapon finished", as it can hold some of the copies. Its list also reads down its columns.
    - Phase 9: the tracked 4★s are on their own tab (below).
 3. **Pulls needed** chart: per milestone, a horizontal range from "possible" to "guaranteed", with a
    25–75% box, 5–95% whiskers, a median dot, a mean tick and a confidence picker (50/80/90/95/99%)
@@ -2462,12 +2466,12 @@ Prettier 3.10.1 with prettier-plugin-svelte 4.2.0; the commits describe them.
 - **A results tab for the 4★s**, so the 5★ views keep their layout; the header, the gold line and
   the x range are shared.
 
-**Open (2026-11-20):**
-- The outcome bar ("Furthest milestone reached", §4.3) has a two-weapon objective on its chain only
-  at the "A + B" step, so holding one of the two counts as the step before. First in the plan, that
-  reads "No milestone yet" while one weapon may be certain (pity 76 and guaranteed, one pull). It
-  needs new labels, or partial progress from the engine: the copies' marginals don't give
-  P(any copy) for targets above 1.
+**Resolved (2026-12-03):**
+- The outcome bar ("Furthest milestone reached", §4.3) had a two-weapon objective on its chain only
+  at the "A + B" step, so holding one of the two counted as the step before: first in the plan, it
+  read "No milestone yet" while one weapon could be certain (pity 76 and guaranteed, one pull). The
+  engine now gives the chances of only A and only B finished (§2.2), each a step of the bar. Copies
+  short of a finished weapon stay in the step before, which says so.
 
 **Waiting:**
 - Per-counter Radiance data (§1.2): an existing paimon-moe-api issue asks for it, still unanswered.

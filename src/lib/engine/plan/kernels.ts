@@ -59,7 +59,10 @@ export interface ObjectiveKernel {
 	intervalMax: number;
 	/** Number of 5★ steps to evaluate. */
 	nMax: number;
-	/** milestone[m][n − 1] = P(milestone m first reached at the n-th 5★). */
+	/**
+	 * milestone[m][n − 1] = P(milestone m first reached at the n-th 5★). A two-weapon objective's
+	 * order curves follow its milestones (`curveCount`).
+	 */
 	milestone: Float64Array[];
 	/** Fewest and most 5★s with which milestone m can be reached. */
 	milestoneN: NRange[];
@@ -172,8 +175,8 @@ function weaponKernel(o: NormWeaponObjective, carry: Carry): ObjectiveKernel {
 		firstMax: first.p.length,
 		intervalMax: intervalMax('weapon'),
 		nMax: chain.nMax,
-		milestone: chain.milestone,
-		milestoneN: chain.milestoneN,
+		milestone: [...chain.milestone, ...chain.order],
+		milestoneN: [...chain.milestoneN, ...chain.orderN],
 		ends: [{ carry: next, key: carryKey(next), byN: chain.end, n: chain.endN }]
 	};
 }

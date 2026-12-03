@@ -1,7 +1,7 @@
 // Engine input and output. The input is plain JSON (share links, worker messages); the output carries
 // typed arrays that the worker transfers rather than copies.
 import type { Dist } from '../dist/pmf';
-import type { Curve } from '../dist/prob';
+import type { Between, Curve } from '../dist/prob';
 import type { Counter } from '../model/character';
 import type { FiveStarResult } from '../model/history';
 
@@ -216,6 +216,19 @@ export interface WeaponStrategyResult {
 	rules: string[];
 }
 
+/**
+ * A two-weapon objective part of the way: its weapons can finish in either order, so one finished
+ * weapon is not a step of the plan's milestone order (PLAN.md §2.2).
+ */
+export interface WeaponProgressResult {
+	objectiveId: string;
+	objectiveIndex: number;
+	/** At least one of the weapons is finished. */
+	either: Curve;
+	/** This weapon is finished and the other is not. */
+	only: Record<WeaponSlot, Between>;
+}
+
 /** Expected copies of one tracked 4★ from the plan's pulls (PLAN.md §2.10). */
 export interface FourStarResult {
 	id: string;
@@ -258,4 +271,6 @@ export interface PlanResult {
 	milestones: MilestoneResult[];
 	/** One entry per two-weapon objective. */
 	strategies: WeaponStrategyResult[];
+	/** One entry per two-weapon objective. */
+	progress: WeaponProgressResult[];
 }

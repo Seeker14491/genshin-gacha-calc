@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { probAt } from '../dist/prob';
+import { betweenAt, probAt, type Prob } from '../dist/prob';
 import { meanInterval } from '../model/pity';
 import { explainMinE, type Slot } from '../model/weapon';
 import { bruteForcePlan } from '../testing/bruteforce';
@@ -106,6 +106,77 @@ describe('weapon objectives vs pull-by-pull brute force (PLAN.md §6.2)', () => 
 			});
 		});
 	}
+});
+
+describe('two weapons part of the way, vs pull-by-pull brute force (PLAN.md §2.2)', () => {
+	const cases: { name: string; input: PlanInput }[] = [
+		{ name: 'A×1 + B×1', input: plan([weapon('w', { a: [0, 1], b: [0, 1] })]) },
+		{
+			name: 'A×1 + B×1 from pity 76, guaranteed: one is certain on the first pull',
+			input: plan([weapon('w', { a: [0, 1], b: [0, 1] })], { wp: 76, wg: true })
+		},
+		{
+			name: 'A×3 + B×1, Fate Point toward A',
+			input: plan([weapon('w', { a: [0, 3], b: [0, 1], fp: 1 })])
+		},
+		{
+			name: 'mixed: C0, A×1 + B×2, C0',
+			input: plan(
+				[character('c1', -1, 0), weapon('w', { a: [0, 1], b: [0, 2] }), character('c2', -1, 0)],
+				{ cp: 60, wp: 20 }
+			)
+		}
+	];
+	for (const { name, input } of cases) {
+		it(`${name}: P and 1 − P to 1e-12 relative, and exact zeros`, () => {
+			const res = computePlan(input);
+			const maxN = Math.max(...res.milestones.map((m) => m.guaranteedFrom));
+			const bf = bruteForcePlan(normalizePlan(input).plan!, maxN);
+			expect(res.progress.map((x) => x.objectiveIndex)).toEqual(
+				bf.parts.map((x) => x.objectiveIndex)
+			);
+			res.progress.forEach((x, j) => {
+				const { neither, onlyA, onlyB } = bf.parts[j];
+				const complete = res.milestones.findIndex(
+					(m) => m.objectiveIndex === x.objectiveIndex && m.kind === 'complete'
+				);
+				for (let N = 0; N <= maxN; N++) {
+					const both = bf.p[complete][N];
+					const check = (pr: Prob, p: number, q: number, what: string) => {
+						expect(pr.exact === 'zero', `${what} N=${N} zero`).toBe(p === 0);
+						expect(pr.exact === 'one', `${what} N=${N} one`).toBe(q === 0);
+						if (pr.exact) return;
+						expectRelClose(pr.p, p, 1e-12, `${what} N=${N} p`);
+						expectRelClose(pr.q, q, 1e-12, `${what} N=${N} q`);
+					};
+					check(probAt(x.either, N), onlyA[N] + onlyB[N] + both, neither[N], 'either');
+					const { primary, secondary } = x.only;
+					check(betweenAt(primary, N), onlyA[N], neither[N] + onlyB[N] + both, 'only A');
+					check(betweenAt(secondary, N), onlyB[N], neither[N] + onlyA[N] + both, 'only B');
+				}
+			});
+		});
+	}
+
+	it('Starglitter mode: the parts add up and are never negative', () => {
+		for (const spec of [
+			{ a: [0, 1], b: [0, 1] },
+			{ a: [0, 3], b: [0, 1] }
+		] as WeaponSpec[]) {
+			const res = computePlan({
+				...plan([character('c', -1, 0), weapon('w', spec)]),
+				starglitter: { maxedShare: 0.25 }
+			});
+			const [{ either, only }] = res.progress;
+			const complete = res.milestones.at(-1)!;
+			for (let N = 0; N <= complete.guaranteedFrom; N++) {
+				const parts = [betweenAt(only.primary, N), betweenAt(only.secondary, N)];
+				for (const x of parts) expect(x.p).toBeGreaterThanOrEqual(0);
+				const sum = parts[0].p + parts[1].p + probAt(complete, N).p;
+				expect(Math.abs(sum - probAt(either, N).p), `N=${N}`).toBeLessThan(1e-11);
+			}
+		}
+	});
 });
 
 describe('weapon support (PLAN.md §2.7, §6.4)', () => {

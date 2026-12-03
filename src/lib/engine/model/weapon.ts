@@ -133,11 +133,28 @@ export function minEDecision(s: WeaponState): Decision {
 	return minEActions(s)[minExpectedPolicy().action[stateIndex(s)]];
 }
 
+/**
+ * The order two weapons finish in, as four curves: A finishes first, B then does too, B finishes
+ * first, A then does too. "Only A is finished" is the first without the second. The curves of one
+ * order sum to its chance, below 1.
+ */
+export const ORDER_CURVES = 4;
+
+/** Which of the order curves the 5★ from `s` to `t` reaches, or −1. Both weapons were targets. */
+export function orderReached(s: WeaponState, t: WeaponState): number {
+	if (s.a > 0 && s.b > 0) return t.a === 0 ? 0 : t.b === 0 ? 2 : -1;
+	if (t.a > 0 || t.b > 0) return -1;
+	return s.a === 0 ? 1 : 3;
+}
+
 export interface WeaponChainResult {
 	nMax: number;
 	/** Milestones in order: A copies 1…a, B copies 1…b, then "complete" when b > 0. */
 	milestone: Float64Array[];
 	milestoneN: { min: number; max: number }[];
+	/** The order curves when b > 0 (`orderReached`), else none. */
+	order: Float64Array[];
+	orderN: { min: number; max: number }[];
 	/** Completion (the single end state) by 5★ count. */
 	end: Float64Array;
 	endN: { min: number; max: number };
@@ -154,6 +171,9 @@ export function runWeaponChain(start: WeaponState): WeaponChainResult {
 	const bound = 2 * (a0 + b0) + 4;
 	const milestone = Array.from({ length: count }, () => new Float64Array(bound));
 	const hit = Array.from({ length: count }, () => new Uint8Array(bound));
+	const orders = b0 > 0 ? ORDER_CURVES : 0;
+	const order = Array.from({ length: orders }, () => new Float64Array(bound));
+	const orderHit = Array.from({ length: orders }, () => new Uint8Array(bound));
 	const end = new Float64Array(bound);
 	const endHit = new Uint8Array(bound);
 	let mass = new Float64Array(STATE_COUNT);
@@ -182,6 +202,11 @@ export function runWeaponChain(start: WeaponState): WeaponChainResult {
 					const m = a0 + b0 - s.b;
 					milestone[m][n - 1] += w;
 					hit[m][n - 1] = 1;
+				}
+				const r = b0 > 0 ? orderReached(s, t) : -1;
+				if (r >= 0) {
+					order[r][n - 1] += w;
+					orderHit[r][n - 1] = 1;
 				}
 				if (t.a === 0 && t.b === 0) {
 					if (b0 > 0) {
@@ -214,7 +239,15 @@ export function runWeaponChain(start: WeaponState): WeaponChainResult {
 		}
 		return { min, max };
 	};
-	return { nMax, milestone, milestoneN: hit.map(range), end, endN: range(endHit) };
+	return {
+		nMax,
+		milestone,
+		milestoneN: hit.map(range),
+		order,
+		orderN: orderHit.map(range),
+		end,
+		endN: range(endHit)
+	};
 }
 
 /**

@@ -34,9 +34,16 @@ import {
 } from '../model/params';
 import { firstIntervalMax } from '../model/pity';
 import { copyTier, maxedCount } from '../model/starglitter';
-import { minEDecision, weaponOutcomes, weaponStep, type WeaponState } from '../model/weapon';
+import {
+	minEDecision,
+	orderReached,
+	weaponOutcomes,
+	weaponStep,
+	type WeaponState
+} from '../model/weapon';
 import { weaponStartState, type Carry } from './kernels';
 import {
+	curveCount,
 	milestoneCount,
 	type NormChronicledObjective,
 	type NormObjective,
@@ -101,7 +108,7 @@ const innerKey = (x: Inner) =>
 const stateKey = (st: PathState) =>
 	`${st.i}|${innerKey(st.inner)}|${+st.char.guaranteed}${st.char.counter}|${st.charPity},${st.weaponPity},${+st.weaponGuaranteed},${st.chronPity}`;
 
-/** Milestone indices reached when a weapon objective's state goes from `before` to `after`. */
+/** Curves (`curveCount`) reached when a weapon objective's state goes from `before` to `after`. */
 function weaponMilestones(
 	o: NormWeaponObjective,
 	before: WeaponState,
@@ -110,7 +117,11 @@ function weaponMilestones(
 	const out: number[] = [];
 	if (after.a < before.a) out.push(o.a - after.a - 1);
 	if (after.b < before.b) out.push(o.a + (o.b - after.b) - 1);
-	if (o.b > 0 && after.a === 0 && after.b === 0) out.push(o.a + o.b);
+	if (o.b > 0) {
+		if (after.a === 0 && after.b === 0) out.push(o.a + o.b);
+		const order = orderReached(before, after);
+		if (order >= 0) out.push(milestoneCount(o) + order);
+	}
 	return out;
 }
 
@@ -123,7 +134,7 @@ export function starglitterSupport(
 ): SgSupport[][] {
 	const r2 = radianceRates(counter2Win);
 	const out: SgSupport[][] = objectives.map((o) =>
-		Array.from({ length: milestoneCount(o) }, () => ({ rMin: Infinity, rMax: -Infinity }))
+		Array.from({ length: curveCount(o) }, () => ({ rMin: Infinity, rMax: -Infinity }))
 	);
 	if (!objectives.length) return out;
 

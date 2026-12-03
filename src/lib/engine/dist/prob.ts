@@ -39,6 +39,25 @@ export interface Curve {
 	readonly capped?: boolean;
 }
 
+/**
+ * The chance of being between two milestones, by budget N = 0 … to: possible exactly from `from` to
+ * `to`, and never certain.
+ */
+export interface Between {
+	readonly from: number;
+	readonly to: number;
+	readonly p: Float64Array;
+	readonly q: Float64Array;
+	/** Values below this are not resolved (Starglitter mode). */
+	readonly floor?: number;
+}
+
+/** P(between the two milestones at budget N). */
+export function betweenAt(b: Between, N: number): Prob {
+	if (N < b.from || N > b.to) return IMPOSSIBLE;
+	return { p: b.p[N], q: b.q[N], exact: null, ...(b.floor && { floor: b.floor }) };
+}
+
 /** P(milestone reached within budget N). */
 export function probAt(c: Curve, N: number): Prob {
 	if (N < c.possibleFrom) return IMPOSSIBLE;

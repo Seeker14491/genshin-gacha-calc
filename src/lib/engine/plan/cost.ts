@@ -46,7 +46,7 @@ import {
 	type ModelSettings,
 	type ObjectiveKernel
 } from './kernels';
-import { milestoneCount, type NormObjective } from './normalize';
+import { curveCount, type NormObjective } from './normalize';
 import type { OffsetEntry as Offset, Offsets } from './compose';
 
 /**
@@ -71,7 +71,7 @@ export interface SgContext {
 }
 
 export interface SgStage {
-	/** Requirement R (Starglitter) of each milestone. */
+	/** Requirement R (Starglitter) of each of the objective's curves (`curveCount`). */
 	milestones: Dist[];
 	/** Deficit after the objective's refunds, per carried state. */
 	next: Offsets;
@@ -277,7 +277,7 @@ export function composeSgObjective(
 			? refundTable(banner, ctx.t, 0, o.pool.characters4)
 			: refundTable(banner, ctx.t, ctx.poolDrops, eventPool4(ctx.pools, o.kind), ctx.trioDrops);
 	const skip = fiveStarPullLoss(banner);
-	const count = milestoneCount(o);
+	const count = curveCount(o);
 	// Every 5★ pays the same (weapons), or target copies and losses pay by ownership (characters).
 	const flat = o.kind === 'weapon' || (chronicled && o.path === 'weapon');
 	let fft = fftBefore;

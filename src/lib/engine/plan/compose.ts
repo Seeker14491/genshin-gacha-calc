@@ -16,7 +16,7 @@ import {
 	type ModelSettings
 } from './kernels';
 import type { SgStage } from './cost';
-import { milestoneCount, type NormalizedPlan, type NormObjective } from './normalize';
+import { curveCount, type NormalizedPlan, type NormObjective } from './normalize';
 
 export interface OffsetEntry {
 	carry: Carry;
@@ -27,7 +27,7 @@ export interface OffsetEntry {
 export type Offsets = Map<string, OffsetEntry>;
 
 export interface Stage {
-	/** Absolute pull distribution of each of the objective's milestones. */
+	/** Absolute pull distribution of each of the objective's curves (`curveCount`). */
 	milestones: Dist[];
 	/** Offsets for the next objective. */
 	next: Offsets;
@@ -42,7 +42,7 @@ export function initialOffsets(plan: NormalizedPlan): Offsets {
 }
 
 export function composeObjective(o: NormObjective, offsets: Offsets, model: ModelSettings): Stage {
-	const milestoneAcc = Array.from({ length: milestoneCount(o) }, () => new DistAccumulator());
+	const milestoneAcc = Array.from({ length: curveCount(o) }, () => new DistAccumulator());
 	const nextAcc = new Map<string, { carry: Carry; acc: DistAccumulator }>();
 	for (const { carry, dist } of offsets.values()) {
 		const kernel = objectiveKernel(o, carry, model);

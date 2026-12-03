@@ -198,6 +198,21 @@ describe('min-expected-5★ policy (PLAN.md §2.4, §6.5)', () => {
 		}
 	});
 
+	it('either of two weapons can finish first, from any start, so neither order is certain', () => {
+		for (let i = 0; i < STATE_COUNT; i++) {
+			const s0 = stateAt(i);
+			if (s0.a === 0 || s0.b === 0) continue;
+			const c = runWeaponChain(s0);
+			const [firstA, thenB, firstB, thenA] = c.order.map((m) => m.reduce((x, y) => x + y, 0));
+			expect(firstA, JSON.stringify(s0)).toBeGreaterThan(0);
+			expect(firstB, JSON.stringify(s0)).toBeGreaterThan(0);
+			expect(thenB).toBeCloseTo(firstA, 14);
+			expect(thenA).toBeCloseTo(firstB, 14);
+			expect(firstA + firstB).toBeCloseTo(1, 14);
+		}
+		expect(runWeaponChain({ a: 2, b: 0, fp: 0, chart: 'A', g: false }).order).toEqual([]);
+	});
+
 	it('explains the policy in words', () => {
 		const names = { A: 'A', B: 'B' };
 		expect(explainMinE(3, 0, names)).toEqual(['Keep A charted.']);

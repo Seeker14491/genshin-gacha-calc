@@ -13,7 +13,7 @@ import {
 	type Carry,
 	type ModelSettings
 } from './kernels';
-import { milestoneCount, type NormalizedPlan, type NormObjective } from './normalize';
+import { curveCount, type NormalizedPlan, type NormObjective } from './normalize';
 
 export interface Support {
 	/** P(reached within N pulls) = 0 exactly for N < possibleFrom, and > 0 from it. */
@@ -37,13 +37,13 @@ export function initialSpans(plan: NormalizedPlan): Spans {
 	return out;
 }
 
-/** Support of one objective's milestones from the incoming spans, and the spans after it. */
+/** Support of one objective's curves (`curveCount`) from the incoming spans, and the spans after it. */
 export function supportStep(
 	o: NormObjective,
 	spans: Spans,
 	model: ModelSettings
 ): { milestones: Support[]; next: Spans } {
-	const ms: Support[] = Array.from({ length: milestoneCount(o) }, () => ({
+	const ms: Support[] = Array.from({ length: curveCount(o) }, () => ({
 		possibleFrom: Infinity,
 		guaranteedFrom: -Infinity
 	}));

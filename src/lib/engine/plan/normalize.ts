@@ -22,7 +22,7 @@ import {
 	type EventPools,
 	type PityBanner
 } from '../model/params';
-import { MAX_WEAPON_COPIES, type Decision, type Slot } from '../model/weapon';
+import { MAX_WEAPON_COPIES, ORDER_CURVES, type Decision, type Slot } from '../model/weapon';
 import {
 	NOT_OWNED,
 	type ChronicledPath,
@@ -86,6 +86,11 @@ export const weaponSlot = (s: Slot): WeaponSlot => (s === 'A' ? 'primary' : 'sec
 /** Milestone count: copies, plus "complete" for two-weapon objectives. */
 export function milestoneCount(o: NormObjective): number {
 	return o.kind === 'weapon' ? o.a + o.b + (o.b > 0 ? 1 : 0) : o.copies;
+}
+
+/** Curves composed for an objective: its milestones, then a two-weapon objective's order curves. */
+export function curveCount(o: NormObjective): number {
+	return milestoneCount(o) + (o.kind === 'weapon' && o.b > 0 ? ORDER_CURVES : 0);
 }
 
 /** A tracked 4★ (PLAN.md §1.8) with its role on each objective, by plan index. */

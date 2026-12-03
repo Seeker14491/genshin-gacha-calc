@@ -1421,6 +1421,28 @@ test('the furthest milestone reached adds up to 100%', async ({ page }) => {
 	expect(Math.abs(100 - Number(values[0].replace(/[^\d.]/g, '')) - pC0)).toBeLessThanOrEqual(0.01);
 });
 
+test('the furthest milestone reached tells the two weapons of an objective apart', async ({
+	page
+}) => {
+	await open(page);
+	await weaponPlan(page, 100);
+	const fig = results(page).getByRole('figure', { name: 'Furthest milestone reached' });
+	const items = fig.getByRole('listitem');
+	await expect(items).toContainText([
+		'No milestone yet',
+		'Only Splendor R1',
+		'Only Uraku R1',
+		'Splendor + Uraku'
+	]);
+	const values = await items.locator('strong').allTextContents();
+	const sum = values.reduce((a, v) => a + Number(v.replace(/[^\d.]/g, '')), 0);
+	expect(Math.abs(sum - 100)).toBeLessThanOrEqual(0.03);
+	// Pointing at one marks that weapon's milestone.
+	await items.nth(1).hover();
+	await expect(row(page, 'Splendor R1')).toHaveClass(/bg-sunken/);
+	await expect(row(page, 'Uraku R1')).not.toHaveClass(/bg-sunken/);
+});
+
 test('the phone budget bar slides the pull count shown', async ({ page }) => {
 	await open(page);
 	const bar = page.getByRole('region', { name: 'Quick budget' });
