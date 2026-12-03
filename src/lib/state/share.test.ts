@@ -150,6 +150,27 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(samePlan(got, p)).toBe(true);
 	});
 
+	it('leave out the starting state of banners without an objective, and keep the reader’s', () => {
+		const p = plan();
+		p.objectives = p.objectives.filter((o) => o.kind === 'weapon');
+		p.start.weapon.pity = 41;
+		p.start.character.counter = { recent: ['featured', 'lost', 'featured'] };
+		const json = atob(encodeShare(p).replace(/-/g, '+').replace(/_/g, '/'));
+		expect(Object.keys(JSON.parse(json).start)).toEqual(['weapon']);
+		const reader = defaultPlan();
+		reader.start.character = { ...reader.start.character, pity: 70, guaranteed: true, counter: 3 };
+		reader.start.weapon.pity = 5;
+		reader.start.chronicled.pity = 8;
+		const got = decodeShare(encodeShare(p), reader)!;
+		expect(got.start.weapon.pity).toBe(41);
+		expect(got.start.character).toEqual(reader.start.character);
+		expect(got.start.chronicled).toEqual(reader.start.chronicled);
+		expect(samePlan(got, p)).toBe(true);
+		// Tracking a 4★ brings no other banner in.
+		p.fourStars = [{ id: 'x', name: 'Favonius Sword', type: 'weapon', roles: {} }];
+		expect(decodeShare(encodeShare(p), reader)!.start.character).toEqual(reader.start.character);
+	});
+
 	it('include the counter-2 setting only when non-default', () => {
 		const p = plan();
 		const json = (q: UiPlan) => atob(encodeShare(q).replace(/-/g, '+').replace(/_/g, '/'));

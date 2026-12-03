@@ -1383,6 +1383,8 @@ at most four, and the results table for everything.
   helper opens with them; its own list, saved for a counter picked by hand, stays local.
 - Phase 9: saved plans and share links carry the tracked 4★s, their roles by objective and the 4★
   start states. The pools still carry no value while at the defaults (§4.2).
+- Share links carry a banner's starting state only with an objective on that banner. Opening one
+  keeps the reader's own state for the others.
 - Share links carry every budget card, switched on or off, with its name while there are two or
   more. A card's unused mode (the currency of a direct card, the count of a currency card) stays
   the reader's, card by card.

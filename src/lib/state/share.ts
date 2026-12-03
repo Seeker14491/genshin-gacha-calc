@@ -1,10 +1,11 @@
 // Share links (PLAN.md §4.4): the plan as compact JSON → base64url in the URL hash, so the app
 // never needs a server. Display settings and the counter helper's history stay local, and so do
-// the settings the shared plan doesn't use: a budget card's currency amounts in pulls mode and its
-// pull count in currency mode, the label of a lone card, the Starglitter slider with Starglitter
-// mode off, the 4★ starts without a tracked 4★, and the Event pools with neither. The counter-2 setting and the Event pools are included only when set, so a link made with
-// the defaults follows future recalibrations and new characters.
-import { sanitizePlan, type UiPlan } from './schema';
+// the settings the shared plan doesn't use: the starting state of a banner without an objective, a
+// budget card's currency amounts in pulls mode and its pull count in currency mode, the label of a
+// lone card, the Starglitter slider with Starglitter mode off, the 4★ starts without a tracked 4★,
+// and the Event pools with neither. The counter-2 setting and the Event pools are included only when
+// set, so a link made with the defaults follows future recalibrations and new characters.
+import { pullsOn, sanitizePlan, type UiPlan } from './schema';
 
 const BANNERS = ['character', 'weapon', 'chronicled'] as const;
 
@@ -13,15 +14,12 @@ export const SHARE_PARAM = 'p';
 /** Everything that defines the plan, without local preferences. */
 function shareable(plan: UiPlan): unknown {
 	const tracked = plan.fourStars.length > 0;
-	const start = tracked
-		? plan.start
-		: Object.fromEntries(
-				BANNERS.map((b) => {
-					const { fourStar, ...rest } = plan.start[b];
-					void fourStar;
-					return [b, rest];
-				})
-			);
+	const start = Object.fromEntries(
+		BANNERS.filter((b) => pullsOn(plan, b)).map((b) => {
+			const { fourStar, ...rest } = plan.start[b];
+			return [b, { ...rest, ...(tracked && { fourStar }) }];
+		})
+	);
 	return {
 		v: plan.v,
 		start,
@@ -92,16 +90,17 @@ export function decodeShare(payload: string, keep: UiPlan): UiPlan | null {
 		if (p.mode === 'pulls') p.currency = structuredClone(kept.currency);
 		else p.pulls = kept.pulls;
 	});
-	// What a link leaves out because it doesn't use it stays the reader's: the slider (off), the 4★
-	// starts and the pools.
+	// What a link leaves out because it doesn't use it stays the reader's: the starting state of the
+	// other banners, the 4★ starts, the slider (off) and the pools.
+	for (const b of BANNERS) {
+		const kept = structuredClone(keep.start[b]);
+		if (!pullsOn(plan, b)) Object.assign(plan.start[b], kept);
+		else if (!plan.fourStars.length) Object.assign(plan.start[b], { fourStar: kept.fourStar });
+	}
 	if (!plan.budget.starglitter.on)
 		plan.budget.starglitter = { ...structuredClone(keep.budget.starglitter), on: false };
-	if (!plan.fourStars.length) {
-		plan.start.character.fourStar = structuredClone(keep.start.character.fourStar);
-		plan.start.weapon.fourStar = structuredClone(keep.start.weapon.fourStar);
-		plan.start.chronicled.fourStar = structuredClone(keep.start.chronicled.fourStar);
-		if (!plan.budget.starglitter.on) plan.pools = structuredClone(keep.pools);
-	}
+	if (!plan.fourStars.length && !plan.budget.starglitter.on)
+		plan.pools = structuredClone(keep.pools);
 	return plan;
 }
 

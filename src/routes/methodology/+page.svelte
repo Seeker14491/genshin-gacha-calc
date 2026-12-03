@@ -149,7 +149,7 @@
 					<p class="font-semibold">One clear exception</p>
 					<p class="mt-1 text-xs text-muted">
 						<a class="link" href="#starglitter">Starglitter mode</a> uses a fast approximation. It
-						stayed within {worstGap.toFixed(2)} percentage points of a full pull-by-pull simulation on
+						stayed within {worstGap.toFixed(3)} percentage points of a full pull-by-pull simulation on
 						every tested plan whose objectives share no characters; when they do, it can be several points
 						off.
 					</p>
@@ -691,7 +691,7 @@
 					<strong>Accuracy:</strong> tested across {STARGLITTER_VALIDATION.rows.length} plans against
 					a full pull-by-pull Monte Carlo simulator ({STARGLITTER_VALIDATION.scale}–{2 *
 						STARGLITTER_VALIDATION.scale} million runs each), the curves stay within
-					<strong>{worstGap.toFixed(2)} percentage points</strong> of the simulation whenever objectives
+					<strong>{worstGap.toFixed(3)} percentage points</strong> of the simulation whenever objectives
 					don't share characters.
 				</li>
 				<li>
