@@ -69,14 +69,14 @@ export function stateAt(i: number): WeaponState {
 }
 
 /**
- * Decisions available before a 5★, in tie-break order: keep, chart the other weapon, or re-chart
- * the same one (giving up its Fate Point; the same as keeping without one).
+ * Decisions available before a 5★, in tie-break order: keep, re-chart the same weapon (giving up its
+ * Fate Point; the same as keeping without one), or chart the other one. So a tie never switches charts.
  */
 function minEActions(s: WeaponState): Decision[] {
 	return [
 		{ fp: s.fp, chart: s.chart },
-		{ fp: 0, chart: other(s.chart) },
-		{ fp: 0, chart: s.chart }
+		{ fp: 0, chart: s.chart },
+		{ fp: 0, chart: other(s.chart) }
 	];
 }
 
@@ -253,7 +253,7 @@ export function runWeaponChain(start: WeaponState): WeaponChainResult {
 /**
  * The min-E policy for a two-weapon objective, in words. Without a Fate Point it charts the
  * weapon with more copies left; with one, it keeps it unless the other weapon needs enough more
- * copies, then charts the other weapon or, with the guarantee, sometimes the same one again. The
+ * copies, then charts the weapon with more copies left again. A tie keeps the current chart. The
  * thresholds are read from the solved policy over the objective's reachable states.
  */
 export function explainMinE(aMax: number, bMax: number, names: { A: string; B: string }): string[] {
@@ -282,14 +282,11 @@ export function explainMinE(aMax: number, bMax: number, names: { A: string; B: s
 	);
 	out.push('Once one weapon is complete, chart the other.');
 	// With a Fate Point toward a weapon with x copies left and y left of the other weapon. Giving it
-	// up charts the other weapon, or the same one again when x > y: check that over the states.
+	// up charts the same one again when x ≥ y, else the other: check that over the states.
 	const xMax = Math.max(aMax, bMax);
 	const rules: string[] = [];
-	let sameAgain = false;
 	let chartRule = true;
-	let unnamed = false;
 	for (let x = 1; x <= xMax; x++) {
-		let otherOnly = true;
 		const ys = (g: boolean) => {
 			const set: number[] = [];
 			const all: number[] = [];
@@ -304,10 +301,7 @@ export function explainMinE(aMax: number, bMax: number, names: { A: string; B: s
 					const d = decide(s);
 					if (d.fp === 1) continue;
 					set.push(y);
-					const same = d.chart === chart;
-					if (same) sameAgain = true;
-					if (same) otherOnly = false;
-					if (same !== x > y) chartRule = false;
+					if ((d.chart === chart) !== x >= y) chartRule = false;
 				}
 			}
 			return { giveUp: [...new Set(set)].sort((p, q) => p - q), all: [...new Set(all)] };
@@ -325,12 +319,9 @@ export function explainMinE(aMax: number, bMax: number, names: { A: string; B: s
 		const t1 = threshold(g1);
 		const more = (n: number) => `${n} more ${n === 1 ? 'copy' : 'copies'}`;
 		const head = `With a Fate Point toward a weapon that needs ${more(x)}`;
-		if (t0 === 1 && t1 === 1 && otherOnly) {
-			rules.push(`${head}: give it up and chart the other weapon.`);
-			continue;
-		}
-		unnamed = true;
-		if (Number.isNaN(t0) || Number.isNaN(t1)) {
+		if (t0 === 1 && t1 === 1) {
+			rules.push(`${head}: give it up.`);
+		} else if (Number.isNaN(t0) || Number.isNaN(t1)) {
 			rules.push(`${head}, the choice depends on the exact copies left; follow the policy table.`);
 		} else if (t0 === t1) {
 			rules.push(`${head}: give it up if the other weapon needs at least ${more(t0)}.`);
@@ -347,14 +338,12 @@ export function explainMinE(aMax: number, bMax: number, names: { A: string; B: s
 	out.push(
 		...(rules.length ? rules : ['With a Fate Point toward a weapon you still need, keep it.'])
 	);
-	if (rules.length) out.push('Otherwise keep a Fate Point toward a weapon you still need.');
-	if (unnamed) {
+	if (rules.length) {
 		out.push(
-			!chartRule
-				? 'When you give up a Fate Point, chart the weapon the solved policy picks for your copies left.'
-				: sameAgain
-					? 'When you give up a Fate Point, chart the other weapon, or the same one again if it needs more copies than the other.'
-					: 'When you give up a Fate Point, chart the other weapon.'
+			'Otherwise keep a Fate Point toward a weapon you still need.',
+			chartRule
+				? 'When you give up a Fate Point, chart the weapon you need more copies of (when tied, the same one again).'
+				: 'When you give up a Fate Point, chart the weapon the solved policy picks for your copies left.'
 		);
 	}
 	return out;

@@ -172,7 +172,7 @@ describe('min-expected-5★ policy (PLAN.md §2.4, §6.5)', () => {
 		expect(cum(afterA, 2)).toBeCloseTo(1, 15);
 		// min-E gives it up: 51.6% within two, 7.8% need a fourth.
 		const s0: WeaponState = { a: 1, b: 1, fp: 1, chart: 'A', g: false };
-		expect(minEDecision(s0)).toEqual({ fp: 0, chart: 'B' });
+		expect(minEDecision(s0)).toEqual({ fp: 0, chart: 'A' });
 		expect((cum(s0, 2) * 100).toFixed(1)).toBe('51.6');
 		expect(((1 - cum(s0, 3)) * 100).toFixed(1)).toBe('7.8');
 	});
@@ -219,8 +219,9 @@ describe('min-expected-5★ policy (PLAN.md §2.4, §6.5)', () => {
 		expect(explainMinE(1, 1, names)).toEqual([
 			'Without a Fate Point, chart the weapon you need more copies of (when tied, keep the current chart).',
 			'Once one weapon is complete, chart the other.',
-			'With a Fate Point toward a weapon that needs 1 more copy: give it up and chart the other weapon.',
-			'Otherwise keep a Fate Point toward a weapon you still need.'
+			'With a Fate Point toward a weapon that needs 1 more copy: give it up.',
+			'Otherwise keep a Fate Point toward a weapon you still need.',
+			'When you give up a Fate Point, chart the weapon you need more copies of (when tied, the same one again).'
 		]);
 		const big = explainMinE(5, 5, names);
 		expect(big).toContain(
@@ -230,20 +231,27 @@ describe('min-expected-5★ policy (PLAN.md §2.4, §6.5)', () => {
 			'With a Fate Point toward a weapon that needs 5 more copies: give it up only when your next 5★ is guaranteed featured and the other weapon needs at least 3 more copies.'
 		);
 		expect(big.at(-1)).toBe(
-			'When you give up a Fate Point, chart the other weapon, or the same one again if it needs more copies than the other.'
-		);
-		expect(explainMinE(2, 2, names).at(-1)).toBe(
-			'When you give up a Fate Point, chart the other weapon.'
+			'When you give up a Fate Point, chart the weapon you need more copies of (when tied, the same one again).'
 		);
 		// Every sentence agrees with the solved policy: spot-check the thresholds it states.
 		const at = (a: number, b: number, g: boolean) => minEDecision({ a, b, fp: 1, chart: 'A', g });
 		expect(at(2, 3, false)).toEqual({ fp: 0, chart: 'B' });
 		expect(at(2, 2, false)).toEqual({ fp: 1, chart: 'A' });
-		expect(at(2, 2, true)).toEqual({ fp: 0, chart: 'B' });
+		expect(at(2, 2, true)).toEqual({ fp: 0, chart: 'A' });
 		expect(at(5, 2, true)).toEqual({ fp: 1, chart: 'A' });
 		expect(at(5, 3, true)).toEqual({ fp: 0, chart: 'A' });
 		expect(at(5, 4, true)).toEqual({ fp: 0, chart: 'A' });
-		expect(at(5, 5, true)).toEqual({ fp: 0, chart: 'B' });
+		expect(at(5, 5, true)).toEqual({ fp: 0, chart: 'A' });
+	});
+
+	it('keeps the chart on a tie, also when it gives up a Fate Point', () => {
+		for (let n = 1; n <= 5; n++)
+			for (const chart of ['A', 'B'] as Slot[])
+				for (const fp of [0, 1] as const)
+					for (const g of [false, true])
+						expect(minEDecision({ a: n, b: n, fp, chart, g }).chart).toBe(chart);
+		// Tied after losing to a standard weapon: give up the Fate Point and chart the same one again.
+		expect(minEDecision({ a: 1, b: 1, fp: 1, chart: 'A', g: true })).toEqual({ fp: 0, chart: 'A' });
 	});
 
 	it('re-charting the same weapon can beat keeping its Fate Point and charting the other', () => {

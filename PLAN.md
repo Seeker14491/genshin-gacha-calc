@@ -708,21 +708,23 @@ from the solved policy, here up to 5 copies each):
 
 - Without a Fate Point, chart the weapon you need more copies of (when tied, keep the current chart).
 - Once one weapon is complete, chart the other.
-- With a Fate Point toward a weapon that needs 1 more copy: give it up and chart the other weapon.
+- With a Fate Point toward a weapon that needs 1 more copy: give it up.
 - … needs 2 more copies: give it up if the other weapon needs at least 3 more (2 when the next 5★ is
   guaranteed featured).
 - … needs 3 more copies: give it up if the other needs at least 5 more (2 when guaranteed).
 - … needs 4 or 5 more copies: give it up only when the next 5★ is guaranteed featured and the other
   needs at least 3 more copies.
 - Otherwise keep a Fate Point toward a weapon you still need.
-- When you give up a Fate Point, chart the other weapon, or the same one again if it needs more
-  copies than the other (this only happens with the guarantee).
+- When you give up a Fate Point, chart the weapon you need more copies of (when tied, the same one
+  again). On a tie the two charts are mirror images, with the same odds for the objective as a whole,
+  so the tie-break only moves the odds of each weapon. It switched to the other weapon until
+  2026-12-03.
 
 **Giving up a Fate Point can be correct.** Example: A ×1 and B ×1, Fate Point toward A, no
 guarantee (the player already pulled B once on this banner and wants one more of each):
-- Keeping it makes the next 5★ a sure A, but nothing more. Giving it up and charting B adds upside:
-  the other featured weapon (37.5%) is also wanted, and pulling it creates a fresh Fate Point toward
-  the other one. P(done within two 5★s) rises from 37.5% to 51.6%.
+- Keeping it makes the next 5★ a sure A, but nothing more. Giving it up and charting A again adds
+  upside: B (37.5%) is also wanted, and pulling it creates a fresh Fate Point toward A. P(done within
+  two 5★s) rises from 37.5% to 51.6%.
 - On average giving up needs 2.5625 5★s, keeping 2.625: **136.454 vs 139.782 pulls** (× μ = 53.2504).
   min-E gives it up.
 - The cost is the tail: a 7.8% chance of needing a fourth 5★, where keeping finishes within three.
@@ -1268,8 +1270,8 @@ joint process, in `plan/copycount.ts`:
     Methodology page explains.
   - Each card lists its milestones as chips in the objective's color. A two-weapon card states the
     modeled strategy (§2.4): "Strategy: {first move}, then chart for the fewest 5★s on average.",
-    e.g. "Give up the Fate Point toward A and chart B", with a "How it charts" disclosure listing
-    the min-E rules for its copies.
+    e.g. "Give up the Fate Point toward A and chart A again", with a "How it charts" disclosure
+    listing the min-E rules for its copies.
   - Each weapon card is one banner run, so Fate Points reset between weapon cards. If two consecutive
     weapon cards share weapons, show a hint: "Both from the same banner? Add the second weapon to
     this card."

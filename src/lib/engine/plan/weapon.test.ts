@@ -213,7 +213,7 @@ describe('min-E for two-weapon objectives (PLAN.md §2.4, §6.5)', () => {
 				objectiveId: 'w',
 				objectiveIndex: 0,
 				start: { fatePoint: true, charted: 'primary' },
-				first: { fatePoint: false, charted: 'secondary' },
+				first: { fatePoint: false, charted: 'primary' },
 				rules: explainMinE(1, 1, { A: 'wA', B: 'wB' })
 			}
 		]);
@@ -227,7 +227,7 @@ describe('min-E for two-weapon objectives (PLAN.md §2.4, §6.5)', () => {
 			strategies(plan(objectives, { wg })).at(-1)!.first;
 		const afterChar = [character('c', -1, 0), weapon('w', spec)];
 		expect(first(false, afterChar)).toEqual({ fatePoint: true, charted: 'primary' });
-		expect(first(true, afterChar)).toEqual({ fatePoint: false, charted: 'secondary' });
+		expect(first(true, afterChar)).toEqual({ fatePoint: false, charted: 'primary' });
 		// Later banners start without a Fate Point: chart the weapon needing more copies.
 		const later = first(true, [
 			weapon('w1', { a: [0, 1] }),

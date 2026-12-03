@@ -27,7 +27,7 @@ const move = (p: UiPlan) => firstMove(computePlan(toPlanInput(p)).strategies[0],
 
 describe('the first move in words', () => {
 	it('gives up a Fate Point toward the weapon needing fewer copies, keeps one toward more', () => {
-		expect(move(plan(1, 1, 1))).toBe('Give up the Fate Point toward A and chart B');
+		expect(move(plan(1, 1, 1))).toBe('Give up the Fate Point toward A and chart A again');
 		expect(move(plan(1, 2, 1))).toBe('Give up the Fate Point toward A and chart B');
 		expect(move(plan(2, 1, 1))).toBe('Keep the Fate Point toward A');
 		expect(move(plan(1, 2, 1, 'secondary'))).toBe('Keep the Fate Point toward B');

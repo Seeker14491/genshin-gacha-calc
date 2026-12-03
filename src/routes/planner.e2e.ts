@@ -55,18 +55,20 @@ test('two-weapon objective: the card states the fewest-5★s strategy', async ({
 	await weaponPlan(page, 193);
 	const strategy = page.locator('p', { hasText: 'Strategy:' });
 	await expect(strategy).toHaveText(
-		'Strategy: Give up the Fate Point toward Splendor and chart Uraku, then chart for the fewest 5★s on average.'
+		'Strategy: Give up the Fate Point toward Splendor and chart Splendor again, then chart for the fewest 5★s on average.'
 	);
 	await expect(row(page, 'Splendor \\+ Uraku')).toContainText('83.53%');
 	await page.getByText('How it charts').click();
 	await expect(page.getByText('How it charts').locator('..')).toContainText(
-		'With a Fate Point toward a weapon that needs 1 more copy: give it up and chart the other weapon.'
+		'With a Fate Point toward a weapon that needs 1 more copy: give it up.'
 	);
 
 	// The budget doesn't change it: keeping would give 99.55% at 206 pulls.
 	await pulls(page).fill('206');
 	await expect(row(page, 'Splendor \\+ Uraku')).toContainText('95.03%');
-	await expect(strategy).toContainText('Give up the Fate Point toward Splendor and chart Uraku');
+	await expect(strategy).toContainText(
+		'Give up the Fate Point toward Splendor and chart Splendor again'
+	);
 
 	// Without a Fate Point the chart changes nothing, so it is hidden; tied copies chart the first.
 	const chart = page.getByRole('group', { name: 'Epitomized Path charted to' });
