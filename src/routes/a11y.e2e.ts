@@ -33,6 +33,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			expect(await axe(page)).toEqual([]);
 		});
 
+		test('planner: an outcome pointed at, which fades the others', async ({ page }) => {
+			await page.goto('/');
+			await settled(page);
+			const bar = page.getByRole('figure', { name: 'Furthest milestone reached' });
+			await bar.getByRole('listitem').first().hover();
+			await expect(bar.locator('.opacity-50')).not.toHaveCount(0);
+			expect(await axe(page)).toEqual([]);
+		});
+
 		test('planner: two-weapon plan, Starglitter, currency and settings open', async ({ page }) => {
 			await page.goto('/');
 			await page.getByRole('button', { name: '+ Weapon' }).click();

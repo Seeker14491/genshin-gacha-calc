@@ -143,7 +143,7 @@ function oracleSpec(c: Case): OracleSpec {
 }
 
 describe('Starglitter support against a pull-by-pull search', () => {
-	it('is exact below and never early above, within 2 fates', { timeout: 60_000 }, () => {
+	it('is exact below and never early above, within 2 fates', { timeout: 180_000 }, () => {
 		for (const c of CASES) {
 			const label = JSON.stringify(c);
 			const engine = computePlan(engineInput(c)).milestones;

@@ -509,7 +509,7 @@ describe('4★ copies vs a pull-by-pull walk (PLAN.md §6.10)', () => {
 					expectRelClose(r.gain![i], walk.gain[i], 1e-12, `${what} gain`);
 				}
 			});
-		}, 30_000);
+		});
 });
 
 describe('4★ copy counts (PLAN.md §2.11)', () => {

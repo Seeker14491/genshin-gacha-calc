@@ -149,46 +149,38 @@ describe('4★ refunds', () => {
 		expect(meanOf(q.next())).toBeCloseTo(3.64, 1);
 	});
 
-	it(
-		'matches a pull-by-pull walk over every trio copy (the trio is exact)',
-		{ timeout: 30_000 },
-		() => {
-			// Long enough for trio characters to reach C6 (a few percent for the one unmaxed one at t = 0.5).
-			for (const [banner, t, L, pool] of [
-				['character', 0, 45, OFF],
-				['character', 0.25, 60, OFF],
-				['character', 0.5, 110, OFF],
-				['weapon', 0, 100, pool4('weapon')],
-				['character', 0, 45, 37],
-				['weapon', 0.5, 100, 60]
-			] as const) {
-				const d = refundsAfter({ banner, t, pool }, L);
-				const what = `${banner}, t = ${t}, ${pool} off-banner`;
-				expectMatches(d, fourStarOracle(banner, t, L, pool), L, what);
-			}
+	it('matches a pull-by-pull walk over every trio copy (the trio is exact)', () => {
+		// Long enough for trio characters to reach C6 (a few percent for the one unmaxed one at t = 0.5).
+		for (const [banner, t, L, pool] of [
+			['character', 0, 45, OFF],
+			['character', 0.25, 60, OFF],
+			['character', 0.5, 110, OFF],
+			['weapon', 0, 100, pool4('weapon')],
+			['character', 0, 45, 37],
+			['weapon', 0.5, 100, 60]
+		] as const) {
+			const d = refundsAfter({ banner, t, pool }, L);
+			const what = `${banner}, t = ${t}, ${pool} off-banner`;
+			expectMatches(d, fourStarOracle(banner, t, L, pool), L, what);
 		}
-	);
+	});
 
-	it(
-		'matches a pull-by-pull walk over every list copy on the Chronicled Wish (exact)',
-		{ timeout: 30_000 },
-		() => {
-			// Long enough for list characters to pass C6 (the 5-Starglitter tier) on short lists.
-			for (const [size, t, L] of [
-				[1, 0, 220],
-				[2, 0, 160],
-				[3, 0, 90],
-				[4, 0, 60],
-				[4, 0.25, 90],
-				[5, 0.5, 70],
-				[4, 1, 120]
-			] as const) {
-				const d = refundsAfter({ banner: 'chronicled', t, pool: size }, L);
-				const exact = fourStarOracleChronicled(size, t, L);
-				expectMatches(d, exact, L, `Chronicled, ${size} characters, t = ${t}`);
-			}
+	it('matches a pull-by-pull walk over every list copy on the Chronicled Wish (exact)', () => {
+		// Long enough for list characters to pass C6 (the 5-Starglitter tier) on short lists.
+		for (const [size, t, L] of [
+			[1, 0, 220],
+			[2, 0, 160],
+			[3, 0, 90],
+			[4, 0, 60],
+			[4, 0.25, 90],
+			[5, 0.5, 70],
+			[4, 1, 120]
+		] as const) {
+			const d = refundsAfter({ banner: 'chronicled', t, pool: size }, L);
+			const exact = fourStarOracleChronicled(size, t, L);
+			expectMatches(d, exact, L, `Chronicled, ${size} characters, t = ${t}`);
 		}
-	);
+	});
 
 	it('pays a Chronicled list character 0 only once (t = 0)', () => {
 		// 1 4★ character on the wish: its first copy pays 0, every later 4★ pays 2 up to C6.
@@ -200,7 +192,7 @@ describe('4★ refunds', () => {
 		expect(meanOf(d)).toBeGreaterThan(2 * rates.all * 30 - 2);
 	});
 
-	it('stays within the tail cuts over long runs', { timeout: 60_000 }, () => {
+	it('stays within the tail cuts over long runs', () => {
 		// As long as the longest objective needs (~1,500 pulls for R5/R5), where the cuts add up most.
 		// At t = 1 every 4★ pays by its type, so a walk over pity and the guarantee is exact. Elsewhere
 		// the reference is the stream uncut (only zeros dropped), which the oracle above checks.

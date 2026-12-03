@@ -29,6 +29,8 @@ export default defineConfig({
 				test: {
 					name: 'server',
 					environment: 'node',
+					// The pull-by-pull walks take seconds, and 2-3 times as long on GitHub's runners.
+					testTimeout: 60_000,
 					include: ['src/**/*.{test,spec}.{js,ts}'],
 					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
 				}

@@ -36,20 +36,23 @@
 		{#each shown as s (s.i)}
 			{@const w = s.prob.p * width}
 			<div
-				class="series relative flex min-w-0 items-center justify-center text-[11px] font-semibold tabular-nums transition-opacity first:rounded-l last:rounded-r"
+				class="series relative flex min-w-0 items-center justify-center text-[11px] font-semibold tabular-nums first:rounded-l last:rounded-r"
 				style:flex-grow={s.prob.p}
 				style:flex-basis="0"
 				style:--sl={s.color.light}
 				style:--sd={s.color.dark}
-				style:background="var(--s)"
-				class:opacity-50={faded(s.id)}
 				onpointerenter={() => (highlight = s.id)}
 				onpointerleave={() => (highlight = null)}
 				role="presentation"
 			>
+				<!-- Only the fill fades: its value stays readable. -->
+				<span
+					class="absolute inset-0 rounded-[inherit] bg-(--s) transition-opacity"
+					class:opacity-50={faded(s.id)}
+				></span>
 				<!-- Values wear text colors on a surface chip, never the series color. -->
 				{#if w >= s.text.length * 7 + 18}
-					<span class="rounded-sm bg-surface/90 px-1 leading-4 text-ink">{s.text}</span>
+					<span class="relative rounded-sm bg-surface/90 px-1 leading-4 text-ink">{s.text}</span>
 				{/if}
 			</div>
 		{/each}
