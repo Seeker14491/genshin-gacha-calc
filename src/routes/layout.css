@@ -155,15 +155,28 @@
 	.doc > section > h3 {
 		@apply mt-5 mb-2 text-sm font-semibold;
 	}
-	.doc > section > :is(p, ul, .table-wrap) {
+	.doc > section > :is(p, ul, ol, .table-wrap, details, .callout) {
 		@apply my-3;
 	}
 	.doc > section > ul,
-	.doc > section > ul ul {
+	.doc > section > ul ul,
+	.doc details ul {
 		@apply list-disc space-y-1.5 pl-5;
 	}
 	.doc > section > ul ul {
 		@apply mt-1.5;
+	}
+	.doc .callout {
+		@apply rounded-lg border border-line bg-sunken px-4 py-3 text-sm;
+	}
+	.doc details.detail-box {
+		@apply rounded-lg border border-line bg-surface px-4 py-3;
+	}
+	.doc details.detail-box > summary {
+		@apply cursor-pointer text-sm font-medium text-ink select-none;
+	}
+	.doc details.detail-box > .detail-body {
+		@apply mt-3 space-y-3 border-t border-line pt-3 text-sm text-ink;
 	}
 	.doc .formula {
 		@apply rounded-md bg-sunken px-3 py-2 font-mono text-xs;
