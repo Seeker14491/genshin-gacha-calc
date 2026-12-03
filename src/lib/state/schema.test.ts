@@ -98,10 +98,31 @@ describe('plan state → engine input', () => {
 
 	it('empty number fields become engine range errors on the right path', () => {
 		const p = defaultPlan();
+		p.objectives.push(newWeapon());
 		p.start.character.pity = null;
 		p.start.weapon.pity = null;
 		const codes = validatePlan(toPlanInput(p)).map((i) => `${i.path}:${i.code}`);
 		expect(codes).toEqual(['start.character.pity:pity-range', 'start.weapon.pity:pity-range']);
+	});
+
+	it("sends a banner's starting state only with an objective on it, so a hidden field holds no error", () => {
+		const p = defaultPlan();
+		p.start.character = { ...p.start.character, pity: 95, guaranteed: true, counter: 0 };
+		p.start.weapon = { ...p.start.weapon, pity: null, guaranteed: true };
+		p.objectives = [newChronicled()];
+		expect(toPlanInput(p).start).toEqual({
+			character: { pity: 0, guaranteed: false, counter: 'unknown' },
+			weapon: { pity: 0, guaranteed: false },
+			chronicled: { pity: 0 }
+		});
+		expect(validatePlan(toPlanInput(p))).toEqual([]);
+		// Showing every input changes nothing the engine gets.
+		const input = toPlanInput(p);
+		p.settings.allStarts = true;
+		expect(toPlanInput(p)).toEqual(input);
+		// Back on the banner, what was entered is read again.
+		p.objectives = [newWeapon()];
+		expect(toPlanInput(p).start.weapon).toEqual({ pity: NaN, guaranteed: true });
 	});
 
 	it('an empty budget means no budget, not an error; a fractional one is a UI error', () => {
@@ -572,7 +593,7 @@ describe('sanitizing saved and shared JSON', () => {
 		];
 		p.pools = { standard5: 9, characters4: null, weapons4: 20 };
 		p.history = { results: ['featured', 'lost', 'featured'], sinceV5: true, lostBeforeV5: true };
-		p.settings = { counter2Win: 0.7, precision: 'full' };
+		p.settings = { counter2Win: 0.7, precision: 'full', allStarts: true };
 		expect(sanitizePlan(JSON.parse(JSON.stringify(p)))).toEqual(p);
 	});
 

@@ -9,6 +9,7 @@
 		type Counter
 	} from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
+	import { pullsOn } from '#lib/state/schema.js';
 	import CounterHelper from './CounterHelper.svelte';
 	import FieldIssues from './FieldIssues.svelte';
 	import FourStarStart from './FourStarStart.svelte';
@@ -19,9 +20,15 @@
 	const ch = $derived(store.plan.start.character);
 	const wp = $derived(store.plan.start.weapon);
 	const rp = $derived(store.plan.start.chronicled);
-	const hasChronicled = $derived(store.plan.objectives.some((o) => o.kind === 'chronicled'));
-	/** The 4★ starts show only with a 4★ tracked, which is all that reads them. */
-	const tracked = $derived(store.plan.fourStars.length > 0);
+	/** Every input, or only those the plan reads: its objectives' banners, and with a 4★ tracked
+	 * their 4★ states. */
+	const all = $derived(store.plan.settings.allStarts);
+	const shown = $derived({
+		character: all || pullsOn(store.plan, 'character'),
+		weapon: all || pullsOn(store.plan, 'weapon'),
+		chronicled: all || pullsOn(store.plan, 'chronicled'),
+		fourStar: all || store.plan.fourStars.length > 0
+	});
 	const w2 = $derived(store.counter2Win);
 	/** The odds of each counter given the helper's 5★s (null without them, or if invalid). */
 	const odds = $derived.by(() => {
@@ -80,87 +87,101 @@
 </script>
 
 <section class="space-y-5 card" aria-labelledby="start-title">
-	<h2 id="start-title" class="text-base font-semibold">Starting state</h2>
+	<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+		<h2 id="start-title" class="text-base font-semibold">Starting state</h2>
+		<Toggle label="Show all inputs" bind:checked={store.plan.settings.allStarts} />
+	</div>
 
-	<div class="space-y-3">
-		<h3 class="text-sm font-semibold text-muted">Character Event Wish</h3>
-		<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
-			<NumberField
-				label="Pity"
-				bind:value={ch.pity}
-				min={0}
-				max={MAX_PITY_INPUT.character}
-				hint="Pulls since your last 5★"
-				issues={store.issuesAt('start.character.pity')}
-			/>
-			<div class="sm:pt-7">
-				<Toggle
-					label="Next 5★ guaranteed featured"
-					bind:checked={() => ch.guaranteed, setGuaranteed}
+	<div class="space-y-5">
+		{#if shown.character}
+			<div class="space-y-3 border-line not-first:border-t not-first:pt-4">
+				<h3 class="text-sm font-semibold text-muted">Character Event Wish</h3>
+				<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
+					<NumberField
+						label="Pity"
+						bind:value={ch.pity}
+						min={0}
+						max={MAX_PITY_INPUT.character}
+						hint="Pulls since your last 5★"
+						issues={store.issuesAt('start.character.pity')}
+					/>
+					<div class="sm:pt-7">
+						<Toggle
+							label="Next 5★ guaranteed featured"
+							bind:checked={() => ch.guaranteed, setGuaranteed}
+						/>
+					</div>
+				</div>
+				<div>
+					<Segmented
+						legend="Capturing Radiance counter"
+						bind:value={() => choice, choose}
+						options={counterOptions}
+					/>
+					<FieldIssues issues={store.issuesAt('start.character.counter')} />
+					{#if adjusted}
+						<p class="mt-1 text-xs text-muted">{adjusted}</p>
+					{/if}
+					<p class="mt-1 text-xs text-muted">
+						{#if typeof ch.counter === 'object'}
+							{#if possible.length === 1}{ch.counter.sinceV5
+									? 'Replayed from counter 1 at 5.0.'
+									: 'Settled by your latest 5★s.'}
+							{:else if odds}Odds given your latest 5★s: {oddsText}.{/if}
+						{/if}
+						<button type="button" class="link" onclick={() => (helperOpen = true)}>
+							Calculate my counter
+						</button>
+					</p>
+				</div>
+				{#if shown.fourStar}<FourStarStart banner="character" />{/if}
+			</div>
+		{/if}
+
+		{#if shown.weapon}
+			<div class="space-y-3 border-line not-first:border-t not-first:pt-4">
+				<h3 class="text-sm font-semibold text-muted">Weapon Event Wish</h3>
+				<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
+					<NumberField
+						label="Pity"
+						bind:value={wp.pity}
+						min={0}
+						max={MAX_PITY_INPUT.weapon}
+						hint="Pulls since your last 5★"
+						issues={store.issuesAt('start.weapon.pity')}
+					/>
+					<div class="sm:pt-7">
+						<Toggle label="Next 5★ guaranteed featured" bind:checked={wp.guaranteed} />
+					</div>
+				</div>
+				<p class="text-xs text-muted">Fate Points are set on the first weapon objective.</p>
+				{#if shown.fourStar}<FourStarStart banner="weapon" />{/if}
+			</div>
+		{/if}
+
+		{#if shown.chronicled}
+			<div class="space-y-3 border-line not-first:border-t not-first:pt-4">
+				<h3 class="text-sm font-semibold text-muted">Chronicled Wish</h3>
+				<NumberField
+					label="Pity"
+					bind:value={rp.pity}
+					min={0}
+					max={MAX_PITY_INPUT.chronicled}
+					hint="Pulls since your last 5★ there or on a Lightrace Wish"
+					issues={store.issuesAt('start.chronicled.pity')}
 				/>
+				<p class="text-xs text-muted">
+					The Lightrace Wish shares this pity. Fate Points are set on the first Chronicled
+					objective.
+				</p>
+				{#if shown.fourStar}<FourStarStart banner="chronicled" />{/if}
 			</div>
-		</div>
-		<div>
-			<Segmented
-				legend="Capturing Radiance counter"
-				bind:value={() => choice, choose}
-				options={counterOptions}
-			/>
-			<FieldIssues issues={store.issuesAt('start.character.counter')} />
-			{#if adjusted}
-				<p class="mt-1 text-xs text-muted">{adjusted}</p>
-			{/if}
-			<p class="mt-1 text-xs text-muted">
-				{#if typeof ch.counter === 'object'}
-					{#if possible.length === 1}{ch.counter.sinceV5
-							? 'Replayed from counter 1 at 5.0.'
-							: 'Settled by your latest 5★s.'}
-					{:else if odds}Odds given your latest 5★s: {oddsText}.{/if}
-				{/if}
-				<button type="button" class="link" onclick={() => (helperOpen = true)}>
-					Calculate my counter
-				</button>
-			</p>
-		</div>
-		{#if tracked}<FourStarStart banner="character" />{/if}
-	</div>
+		{/if}
 
-	<div class="space-y-3 border-t border-line pt-4">
-		<h3 class="text-sm font-semibold text-muted">Weapon Event Wish</h3>
-		<div class="flex flex-wrap items-start gap-x-6 gap-y-3">
-			<NumberField
-				label="Pity"
-				bind:value={wp.pity}
-				min={0}
-				max={MAX_PITY_INPUT.weapon}
-				hint="Pulls since your last 5★"
-				issues={store.issuesAt('start.weapon.pity')}
-			/>
-			<div class="sm:pt-7">
-				<Toggle label="Next 5★ guaranteed featured" bind:checked={wp.guaranteed} />
-			</div>
-		</div>
-		<p class="text-xs text-muted">Fate Points are set on the first weapon objective.</p>
-		{#if tracked}<FourStarStart banner="weapon" />{/if}
+		{#if !shown.character && !shown.weapon && !shown.chronicled}
+			<p class="text-sm text-muted">Add an objective to enter its banner's pity.</p>
+		{/if}
 	</div>
-
-	{#if hasChronicled}
-		<div class="space-y-3 border-t border-line pt-4">
-			<h3 class="text-sm font-semibold text-muted">Chronicled Wish</h3>
-			<NumberField
-				label="Pity"
-				bind:value={rp.pity}
-				min={0}
-				max={MAX_PITY_INPUT.chronicled}
-				hint="Pulls since your last 5★ there or on a Lightrace Wish"
-				issues={store.issuesAt('start.chronicled.pity')}
-			/>
-			<p class="text-xs text-muted">
-				The Lightrace Wish shares this pity. Fate Points are set on the first Chronicled objective.
-			</p>
-			{#if tracked}<FourStarStart banner="chronicled" />{/if}
-		</div>
-	{/if}
 </section>
 
 <CounterHelper bind:open={helperOpen} />

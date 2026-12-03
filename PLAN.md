@@ -1228,12 +1228,12 @@ joint process, in `plan/copycount.ts`:
 ### 4.1 Layout
 
 - Desktop: two columns.
-  - Left (inputs): **Starting state**, **Objectives**, **Budget**.
+  - Left (inputs): **Objectives**, **Starting state**, **Budget**.
   - Right (results): budget summary, then charts.
 - Wide screens (≥ 100rem): the page widens past 80rem and the results split in two (a container
   query at 68rem): the budget panel and the table on the left, the curves above pulls needed on
   the right. The curves grow to fill that column when the left one is taller.
-- Ultrawide (≥ 128rem): the inputs split too, starting state and budget beside the objectives, so a
+- Ultrawide (≥ 128rem): the inputs split too, the objectives beside starting state and budget, so a
   3440 × 1440 screen shows the whole planner at once.
 - Phone width: stacked, with a sticky budget bar (pulls, slider, Starglitter on/off) so results stay
   one tap away. 16 px side gutters, no horizontal scroll (charts resize to their container).
@@ -1246,12 +1246,14 @@ joint process, in `plan/copycount.ts`:
 
 ### 4.2 Inputs
 
-- **Starting state.**
+- **Starting state.** It shows only the inputs the plan reads: those of its objectives' banners. "Show
+  all inputs" shows the rest too; the choice is kept in this browser. An input nothing reads holds
+  no error.
   - Character Event: pity (number + stepper), guaranteed (toggle), Radiance counter (0–3 / Unknown,
     or the odds from the "Calculate my counter" helper, shown as e.g. "1 or 2").
   - Weapon Event: pity, guaranteed.
-  - Chronicled Wish (shown only with a Chronicled card): pity, shared with the Lightrace Wish.
-  - Phase 9, shown only with a 4★ tracked: "4★ pity" and "4★ guaranteed" per banner (no guarantee
+  - Chronicled Wish: pity, shared with the Lightrace Wish.
+  - Phase 9, read only with a 4★ tracked: "4★ pity" and "4★ guaranteed" per banner (no guarantee
     on the Chronicled Wish), Unknown by default (§1.8).
 - **Objectives**: an ordered list of cards. Reorder by drag handle, with ↑/↓ buttons for keyboard and
   touch.

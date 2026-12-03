@@ -31,12 +31,14 @@ describe('share links (PLAN.md §4.4)', () => {
 		p.history = { results: ['lost'], sinceV5: false, lostBeforeV5: null };
 		const mine = defaultPlan();
 		mine.settings.precision = 0;
+		mine.settings.allStarts = true;
 		mine.history = { results: ['featured'], sinceV5: true, lostBeforeV5: true };
 		const got = decodeShare(encodeShare(p), mine)!;
 		expect(samePlan(got, p)).toBe(true);
 		expect(got.objectives).toEqual(p.objectives);
 		expect(got.start).toEqual(p.start);
 		expect(got.settings.precision).toBe(0);
+		expect(got.settings.allStarts).toBe(true);
 		expect(got.history).toEqual({ results: ['featured'], sinceV5: true, lostBeforeV5: true });
 	});
 

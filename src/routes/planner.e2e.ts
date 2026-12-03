@@ -83,7 +83,7 @@ test('two-weapon objective: the card states the fewest-5★s strategy', async ({
 	);
 
 	// An input error stops the computing, so no strategy shows for inputs the card no longer has.
-	const pity = page.getByRole('spinbutton', { name: 'Pity' }).nth(1);
+	const pity = page.getByRole('spinbutton', { name: 'Pity' });
 	await pity.fill('95');
 	await expect(pity).toHaveAttribute('aria-invalid', 'true');
 	await expect(strategy).toHaveCount(0);
@@ -116,15 +116,55 @@ test('invalid inputs are flagged and block the results', async ({ page }) => {
 	await expect(counter.getByRole('radio', { name: '0' })).toBeDisabled();
 });
 
+test("the starting state follows the objectives, showing their banners' inputs or all", async ({
+	page
+}) => {
+	await open(page);
+	const start = page.getByRole('region', { name: 'Starting state' });
+	const banners = start.getByRole('heading', { level: 3 });
+	const all = start.getByRole('switch', { name: 'Show all inputs' });
+	await expect(all).not.toBeChecked();
+	await expect(banners).toHaveText(['Character Event Wish']);
+	await page.getByRole('button', { name: '+ Weapon' }).click();
+	await expect(banners).toHaveText(['Character Event Wish', 'Weapon Event Wish']);
+
+	// A value out of range blocks the results only while an objective reads it.
+	await start.getByRole('spinbutton', { name: 'Pity' }).last().fill('95');
+	await expect(results(page).getByRole('alert')).toContainText('Fix the highlighted inputs');
+	await page.getByRole('button', { name: 'Remove Weapon 2' }).click();
+	await expect(banners).toHaveText(['Character Event Wish']);
+	await expect(results(page).getByRole('alert')).toHaveCount(0);
+
+	await all.check({ force: true });
+	await expect(banners).toHaveText([
+		'Character Event Wish',
+		'Weapon Event Wish',
+		'Chronicled Wish'
+	]);
+	await expect(start.getByRole('switch', { name: 'Enter my 4★ pity' })).toHaveCount(3);
+	await expect(start.getByRole('spinbutton', { name: 'Pity' }).nth(1)).toHaveValue('95');
+	await expect(results(page).getByRole('alert')).toHaveCount(0);
+
+	// The choice is kept, and with no objective the relevant inputs are none.
+	await page.waitForTimeout(400); // the autosave
+	await page.reload();
+	await expect(all).toBeChecked();
+	await page.getByRole('button', { name: /^Remove / }).click();
+	await expect(banners).toHaveCount(3);
+	await all.uncheck({ force: true });
+	await expect(banners).toHaveCount(0);
+	await expect(start).toContainText("Add an objective to enter its banner's pity.");
+});
+
 test('a Chronicled objective pulls on its own pity, with Fate Points on the live wish', async ({
 	page
 }) => {
 	await open(page);
 	await page.getByRole('button', { name: /^Remove / }).click();
 	const pity = page.getByRole('spinbutton', { name: 'Pity' });
-	await expect(pity).toHaveCount(2);
+	await expect(pity).toHaveCount(0);
 	await page.getByRole('button', { name: '+ Chronicled' }).click();
-	await expect(pity).toHaveCount(3);
+	await expect(pity).toHaveCount(1);
 	await page.getByRole('textbox', { name: 'Character', exact: true }).fill('Albedo');
 	await pulls(page).fill('180');
 	await expect(row(page, 'Albedo C0')).toContainText('Guaranteed');
@@ -135,7 +175,7 @@ test('a Chronicled objective pulls on its own pity, with Fate Points on the live
 	await page.getByRole('group', { name: 'Fate Points toward this item' }).getByText('1').click();
 	await pulls(page).fill('90');
 	await expect(row(page, 'Albedo C0')).toContainText('Guaranteed');
-	await pity.last().fill('80');
+	await pity.fill('80');
 	await pulls(page).fill('10');
 	await expect(row(page, 'Albedo C0')).toContainText('Guaranteed');
 

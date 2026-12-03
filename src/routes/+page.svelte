@@ -26,7 +26,7 @@
 </svelte:head>
 
 <!-- Wide screens: the page widens and the results split in two (Results.svelte); ultrawide: the
-     inputs split too (starting state and budget, then the objectives), so everything fits. -->
+     inputs split too (the objectives, then starting state and budget), so everything fits. -->
 <div class="mx-auto max-w-7xl px-4 pt-6 pb-20 sm:pt-10 lg:pb-10 3xl:max-w-[220rem] 3xl:px-6">
 	{#if store.ready}
 		<!-- The results column exists only once the plan has loaded. -->
@@ -67,11 +67,11 @@
 				<div
 					class="flex min-w-0 flex-col gap-6 4xl:grid 4xl:grid-cols-2 4xl:grid-rows-[auto_1fr] 4xl:items-start"
 				>
-					<StartState />
-					<div class="min-w-0 space-y-6 4xl:col-start-2 4xl:row-span-2 4xl:row-start-1">
+					<div class="min-w-0 space-y-6 4xl:col-start-1 4xl:row-span-2 4xl:row-start-1">
 						<ObjectiveList />
 						<FourStarList />
 					</div>
+					<StartState />
 					<BudgetPanel />
 				</div>
 				<div id="results" class="@container min-w-0 scroll-mt-4" tabindex="-1">

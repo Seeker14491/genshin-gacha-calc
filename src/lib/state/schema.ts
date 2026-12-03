@@ -163,6 +163,8 @@ export interface UiPlan {
 		/** 50/50 win chance at Radiance counter 2; null follows the model default. */
 		counter2Win: number | null;
 		precision: Precision;
+		/** The starting state shows every input, not only those the plan reads. */
+		allStarts: boolean;
 	};
 	/** The counter helper's entries, kept locally so it reopens where it was left. */
 	history: CounterHistory;
@@ -262,7 +264,7 @@ export function defaultPlan(): UiPlan {
 			parts: [newBudgetPart([], 100)],
 			starglitter: { on: false, maxedShare: DEFAULT_MAXED_SHARE }
 		},
-		settings: { counter2Win: null, precision: 2 },
+		settings: { counter2Win: null, precision: 2, allStarts: false },
 		history: { results: [], sinceV5: false, lostBeforeV5: null }
 	};
 }
@@ -315,6 +317,10 @@ export function fourStarRole(plan: UiPlan, f: UiFourStar, index: number): FourSt
 /** Whether a tracked 4★ of `type` is in the list of the Chronicled objective at `index`. */
 export const inWishList = (plan: UiPlan, index: number, type: FourStarType) =>
 	plan.fourStars.some((f) => f.type === type && fourStarRole(plan, f, index) === 'in-list');
+
+/** Whether an objective pulls on `banner`, which is all that reads the banner's starting state. */
+export const pullsOn = (plan: UiPlan, banner: UiObjective['kind']) =>
+	plan.objectives.some((o) => o.kind === banner);
 
 export const firstWeaponIndex = (plan: UiPlan) =>
 	plan.objectives.findIndex((o) => o.kind === 'weapon');
@@ -513,7 +519,7 @@ export function starglitterLeftover(plan: UiPlan): number {
 
 /**
  * The engine input. Empty number fields become NaN, which the engine reports as range errors. Fields
- * show only where something reads them, so only those are sent and can hold an error.
+ * can be hidden while nothing reads them, so only those read are sent and can hold an error.
  */
 export function toPlanInput(plan: UiPlan): PlanInput {
 	const n = (x: number | null) => x ?? NaN;
@@ -527,13 +533,17 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 	const { character: ch, weapon: wp, chronicled: rp } = plan.start;
 	const input: PlanInput = {
 		start: {
-			character: {
-				pity: n(ch.pity),
-				guaranteed: ch.guaranteed,
-				counter: ch.counter,
-				...fourStar(ch.fourStar)
-			},
-			weapon: { pity: n(wp.pity), guaranteed: wp.guaranteed, ...fourStar(wp.fourStar) }
+			character: pullsOn(plan, 'character')
+				? {
+						pity: n(ch.pity),
+						guaranteed: ch.guaranteed,
+						counter: ch.counter,
+						...fourStar(ch.fourStar)
+					}
+				: { pity: 0, guaranteed: false, counter: 'unknown' },
+			weapon: pullsOn(plan, 'weapon')
+				? { pity: n(wp.pity), guaranteed: wp.guaranteed, ...fourStar(wp.fourStar) }
+				: { pity: 0, guaranteed: false }
 		},
 		objectives: plan.objectives.map((o, i) => {
 			if (o.kind === 'character') {
@@ -568,7 +578,6 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 			};
 		})
 	};
-	// Its pity field shows only with a Chronicled card, so only then can it hold an error.
 	if (firstChronicled >= 0) {
 		input.start.chronicled = {
 			pity: n(rp.pity),
@@ -809,7 +818,8 @@ export function sanitizePlan(raw: unknown): UiPlan {
 		},
 		settings: {
 			counter2Win: counter2 === null ? null : counter2Setting(counter2),
-			precision: oneOf(settings.precision, [0, 1, 2, 'full'] as const, 2)
+			precision: oneOf(settings.precision, [0, 1, 2, 'full'] as const, 2),
+			allStarts: bool(settings.allStarts, false)
 		},
 		history: sanitizeHistory(raw.history)
 	};

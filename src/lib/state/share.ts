@@ -83,6 +83,7 @@ export function decodeShare(payload: string, keep: UiPlan): UiPlan | null {
 		return null;
 	const plan = sanitizePlan(raw);
 	plan.settings.precision = keep.settings.precision;
+	plan.settings.allStarts = keep.settings.allStarts;
 	plan.history = structuredClone(keep.history);
 	// A card's other mode stays the reader's, card by card.
 	plan.budget.parts.forEach((p, i) => {
