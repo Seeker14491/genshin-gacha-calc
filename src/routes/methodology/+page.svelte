@@ -7,7 +7,7 @@
 	import ScrollTable from '#lib/components/ScrollTable.svelte';
 	import SiteFooter from '#lib/components/SiteFooter.svelte';
 	import ThemeSwitch from '#lib/components/ThemeSwitch.svelte';
-	import { FFT_FLOOR, MODEL_VERSION, sci } from '#lib/engine/index.js';
+	import { FFT_FLOOR, formatProb, MODEL_VERSION, sci } from '#lib/engine/index.js';
 	import {
 		fourStarCopyFacts,
 		fourStarFacts,
@@ -67,6 +67,8 @@
 	});
 
 	const worstGap = Math.max(...STARGLITTER_VALIDATION.rows.map((r) => r.maxGap));
+	/** A chance that is never certain or impossible, so it can't read 0% or 100%. */
+	const chance = (p: number) => formatProb({ p, q: 1 - p, exact: null }, 1).text;
 	const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)}%`;
 	const share = (x: number, d: number) => (x === 0 || x === 1 ? `${x * 100}%` : pct(x, d));
 
@@ -146,8 +148,10 @@
 				<div class="rounded-lg border border-line bg-surface p-3.5">
 					<p class="font-semibold">One clear exception</p>
 					<p class="mt-1 text-xs text-muted">
-						<a class="link" href="#starglitter">Starglitter mode</a> uses a fast approximation that
-						stays within {worstGap.toFixed(2)} percentage points of a full pull-by-pull simulation.
+						<a class="link" href="#starglitter">Starglitter mode</a> uses a fast approximation. It
+						stayed within {worstGap.toFixed(2)} percentage points of a full pull-by-pull simulation on
+						every tested plan whose objectives share no characters; when they do, it can be several points
+						off.
 					</p>
 				</div>
 			</div>
@@ -469,8 +473,10 @@
 					losing to a standard weapon. If you keep the Fate Point, you're guaranteed A next, and
 					then you have to chase B from scratch (with a risk of getting duplicate copies of A). If
 					you
-					<em>cancel</em> the Fate Point and roll fresh, <em>either</em> featured weapon is a win, and
-					whichever one you miss gives you a fresh Fate Point toward the remaining one!
+					<em>cancel</em> the Fate Point and chart A again, your next 5★ is still guaranteed
+					featured, so
+					<em>either</em> weapon is a win. Pull B, and you get a fresh Fate Point toward A, which makes
+					A your next 5★. Pull A, and you chase B from scratch, exactly as if you had kept the Fate Point.
 				</p>
 			</div>
 			<p>
@@ -496,8 +502,9 @@
 						success rate by switching strategy mid-plan depending on how many pulls are left. Across every
 						tested combination (up to 2 copies of one weapon and 3 of the other), this simpler policy
 						stays within 1.81 percentage points of the theoretical per-pull optimum (4.52 points in the
-						single edge case of needing 1 more of each with an existing Fate Point and no guarantee),
-						and it is strictly optimal whenever you want at most two copies total.
+						single edge case of needing 1 more of each with an existing Fate Point and no guarantee).
+						In those tests it is the per-pull optimum whenever you want at most two featured weapons from
+						the banner, counting any you have already pulled there.
 					</p>
 				</div>
 			</details>
@@ -690,8 +697,9 @@
 				<li>
 					<strong>Watch out for shared banners:</strong> the calculator assumes each character card has
 					its own three featured 4★s and each Chronicled card is its own wish. If two objectives in your
-					plan share the same phase (same featured 4★s) or the same Chronicled Wish, refunds can shift
-					by a few percentage points (up to ~5–7 pp on back-to-back C6s).
+					plan share the same phase (same featured 4★s) or the same Chronicled Wish, the curves can be
+					off by several percentage points either way: 0.3 to 7.2 in our tests, and 11 on a Chronicled
+					Wish with only two characters.
 				</li>
 				<li>
 					<strong>Guaranteed still means guaranteed.</strong> The "Guaranteed" threshold uses the
@@ -849,26 +857,26 @@
 						<tr>
 							<th scope="row">C0 character</th>
 							<td>{copies.C0.copies.toFixed(2)}</td>
-							<td>{pct(copies.C0.atLeast[0], 1)}</td>
-							<td>{pct(copies.C0.atLeast[6], 1)}</td>
+							<td>{chance(copies.C0.atLeast[0])}</td>
+							<td>{chance(copies.C0.atLeast[6])}</td>
 						</tr>
 						<tr>
 							<th scope="row">C6 character</th>
 							<td>{copies.C6.copies.toFixed(2)}</td>
-							<td>{pct(copies.C6.atLeast[0], 1)}</td>
-							<td>{pct(copies.C6.atLeast[6], 1)}</td>
+							<td>{chance(copies.C6.atLeast[0])}</td>
+							<td>{chance(copies.C6.atLeast[6])}</td>
 						</tr>
 						<tr>
 							<th scope="row">R1 weapon</th>
 							<td>{copies.R1.copies.toFixed(2)}</td>
-							<td>{pct(copies.R1.atLeast[0], 1)}</td>
-							<td>{pct(copies.R1.atLeast[4], 1)}</td>
+							<td>{chance(copies.R1.atLeast[0])}</td>
+							<td>{chance(copies.R1.atLeast[4])}</td>
 						</tr>
 						<tr>
 							<th scope="row">R5 weapon</th>
 							<td>{copies.R5.copies.toFixed(2)}</td>
-							<td>{pct(copies.R5.atLeast[0], 1)}</td>
-							<td>{pct(copies.R5.atLeast[4], 1)}</td>
+							<td>{chance(copies.R5.atLeast[0])}</td>
+							<td>{chance(copies.R5.atLeast[4])}</td>
 						</tr>
 					</tbody>
 				</table>

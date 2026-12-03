@@ -20,6 +20,11 @@ test('the methodology page renders the model and is linked from the planner', as
 	await expect(radiance.getByRole('row', { name: /^2\b/ })).toContainText('54.49%');
 	await expect(radiance).toContainText('gives exactly the official 55%');
 
+	// Near-certain chances don't round to 100%.
+	const copies = page.getByRole('region', { name: 'Typical featured 4★ copies during a 5★ goal' });
+	await expect(copies.getByRole('row', { name: /^C6 character/ })).toContainText('> 99.9%');
+	await expect(copies.getByRole('row', { name: /^R5 weapon/ })).toContainText('> 99.9%');
+
 	// The chart reads out by keyboard.
 	const plot = page.getByRole('slider', { name: /Read the curves at a pull/ });
 	await plot.focus();
