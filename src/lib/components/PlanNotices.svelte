@@ -34,8 +34,7 @@
 			<div class="notice border-warn bg-warn-soft" role="status">
 				<p class="flex-1">
 					This browser isn't keeping your plan (storage is blocked or full, as in some private
-					windows). Copy a share link to keep it. The link leaves out the starting state of banners
-					you have no objective on, so note that down separately.
+					windows). Copy a share link to keep it. The link leaves out inputs your plan doesn't use.
 				</p>
 				<button type="button" class="link" onclick={() => (store.storageBlocked = false)}>
 					Dismiss
