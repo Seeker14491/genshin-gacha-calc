@@ -1,9 +1,11 @@
-import type { FourStarResult, PlanInput, PlanResult } from '../engine';
+import type { FourStarResult, MilestoneRef, PlanInput, PlanResult } from '../engine';
 
 export interface EngineRequest {
 	/** Generation number: only the response to the latest request is used. */
 	gen: number;
 	input: PlanInput;
+	/** Also the curves after this milestone (PLAN.md §2.12). */
+	after?: MilestoneRef;
 }
 
 /**
@@ -16,6 +18,8 @@ export type EngineResponse =
 			gen: number;
 			ok: true;
 			result: PlanResult;
+			/** With `after` requested: the curves after it, or null when it names no chain milestone. */
+			after?: PlanResult | null;
 			ms: number;
 			/** A 'fourStars' message follows for this generation. */
 			fourStarsFollow: boolean;

@@ -5,11 +5,14 @@
 	// guarantee and no mean, then their expected copies in a table of their own, copied with it. In
 	// Starglitter mode the budget is in fates, so it gives the plan-end values only. While newer
 	// results are on their way (`pending`) it dims, and copying waits for them.
+	// With a milestone assumed reached (PLAN.md §2.12) it lists the milestones after it: given it
+	// within the same count, with no pulls needed (they are no distribution), or in pulls after it.
 	import { formatProb, probAt, type Precision } from '#lib/engine/index.js';
 	import {
 		formatCopies,
 		tableRows,
 		unitWords,
+		type Assumption,
 		type FourStarRow,
 		type Series,
 		type TableRow,
@@ -20,6 +23,7 @@
 	let {
 		variant = 'objectives',
 		series,
+		assumption = null,
 		unit,
 		at,
 		confidence,
@@ -31,6 +35,7 @@
 	}: {
 		variant?: 'objectives' | 'copies';
 		series: Series[];
+		assumption?: Assumption | null;
 		unit: Unit;
 		/** The pull count the results read at. */
 		at: number | null;
@@ -60,7 +65,11 @@
 	);
 	const ALL: Record<Key, { label: () => string; numeric: boolean }> = {
 		milestone: { label: () => 'Milestone', numeric: false },
-		budget: { label: () => `At ${at ?? '—'} ${unitWords(unit).many}`, numeric: true },
+		budget: {
+			label: () =>
+				`At ${at ?? '—'} ${unitWords(unit).many}${assumption?.mode === 'after' ? ' after' : ''}`,
+			numeric: true
+		},
 		end: { label: () => 'By plan end', numeric: true },
 		possible: { label: () => 'Possible from', numeric: true },
 		median: { label: () => 'Median', numeric: true },
@@ -70,7 +79,9 @@
 	};
 	const keys = $derived<Key[]>(
 		variant === 'objectives'
-			? ['milestone', 'budget', 'possible', 'median', 'mean', 'conf', 'guaranteed']
+			? assumption?.mode === 'same'
+				? ['milestone', 'budget', 'possible', 'guaranteed']
+				: ['milestone', 'budget', 'possible', 'median', 'mean', 'conf', 'guaranteed']
 			: unit === 'pulls'
 				? ['milestone', 'budget', 'end', 'possible', 'median', 'conf']
 				: ['milestone', 'end']
@@ -131,7 +142,11 @@
 >
 	<div class="flex flex-wrap items-center justify-between gap-2">
 		<h2 id="table-title-{uid}" class="text-base font-semibold">
-			{variant === 'copies' ? 'All 4★ milestones' : 'All milestones'}
+			{variant === 'copies'
+				? 'All 4★ milestones'
+				: assumption
+					? `Milestones ${assumption.mode === 'same' ? 'given' : 'after'} ${assumption.k.label}`
+					: 'All milestones'}
 		</h2>
 		<div class="flex items-center gap-2">
 			{#if pending}<span class="text-xs text-muted">Updating…</span>{/if}

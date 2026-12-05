@@ -615,6 +615,38 @@
 				banner type. Starting Fate Points apply only to the first Weapon or Chronicled objective in
 				your plan.
 			</p>
+
+			<h3 id="assume">Assuming a milestone reached</h3>
+			<p>
+				In the results panel, <strong>Assume</strong> marks a milestone as reached, for as long as the
+				page is open: it is not saved, and share links leave it out. The milestones it implies read "Reached",
+				and the later ones read one of two ways:
+			</p>
+			<ul>
+				<li>
+					<strong>Within the same pulls</strong>: a later milestone's chance within your pulls,
+					counting only the ways of reaching the assumed one within them too. Reaching a later
+					milestone always means having reached the earlier one, so this is the later milestone's
+					chance divided by the assumed one's, exact, and 0% or 100% exactly where the later
+					milestone's own chance is. It is not a count of pulls needed: more pulls also count the
+					ways of reaching the assumed milestone late, with fewer pulls left, so its curve can dip
+					(where soft pity starts, typically), and there are no pulls-needed figures for it.
+				</li>
+				<li>
+					<strong>Pulls after it</strong>: the pulls counted from the one that reaches the assumed
+					milestone, however many that took. What happens next depends only on the banners' state,
+					and that state is known there: every banner the plan has pulled on is at pity 0 without a
+					guarantee or Fate Point, and the others are as you start them. The one unknown is the
+					Capturing Radiance counter, whose odds follow from the plan before it. Starglitter mode
+					has no such reading, as the Starglitter in hand at that point depends on the fates spent
+					before it.
+				</li>
+			</ul>
+			<p>
+				Both work for any character, Chronicled or single-weapon copy, and for having both of two
+				weapons. One of two weapons alone can't be assumed: the two can come in either order, so it
+				implies nothing about the other.
+			</p>
 		</section>
 
 		<section id="starglitter" aria-labelledby="starglitter-title">

@@ -95,6 +95,47 @@ test('two-weapon objective: the card states the fewest-5★s strategy', async ({
 	);
 });
 
+test('a milestone assumed reached reads the later ones given it, for this visit only', async ({
+	page
+}) => {
+	await open(page);
+	await page.getByRole('combobox', { name: 'Target' }).first().selectOption({ label: 'C1' });
+	await page.getByRole('button', { name: '+ Weapon' }).click();
+	await pulls(page).fill('160');
+	await expect(row(page, 'Weapon 2 R1')).toContainText('%');
+	const before = await row(page, 'Weapon 2 R1').innerText();
+	// The weapon, last in the plan, has nothing after it to read.
+	await expect(results(page).getByRole('button', { name: /^Assume / })).toHaveCount(2);
+	const assume = results(page).getByRole('button', { name: 'Assume Character 1 C0 reached' });
+	await assume.click();
+	await expect(assume).toHaveAttribute('aria-pressed', 'true');
+	await expect(row(page, 'Character 1 C0')).toContainText('Reached');
+	await expect(row(page, 'Weapon 2 R1')).not.toHaveText(before);
+	// Given C0 within the same pulls, pulls needed is no distribution.
+	await expect(page.getByText('a chance is no distribution of the pulls needed')).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Milestone table' })).not.toContainText('Median');
+
+	// In pulls after it: C1 after C0 is guaranteed from 180, as from pity 0.
+	await results(page).getByText('Pulls after it', { exact: true }).click();
+	await expect(
+		page.getByRole('heading', { name: 'At 160 pulls after Character 1 C0' })
+	).toBeVisible();
+	await pulls(page).fill('180');
+	await expect(row(page, 'Character 1 C1')).toContainText('Guaranteed');
+	await expect(page.getByRole('region', { name: 'Milestone table' })).toContainText('Median');
+
+	// Not saved: a reload starts without it.
+	await page.reload();
+	await expect(row(page, 'Character 1 C0')).toContainText('%');
+	await expect(results(page).getByRole('group', { name: 'Assumption' })).toHaveCount(0);
+
+	// Clear puts the plain chances back.
+	await results(page).getByRole('button', { name: 'Assume Character 1 C1 reached' }).click();
+	await expect(row(page, 'Character 1 C1')).toContainText('Reached');
+	await results(page).getByRole('button', { name: 'Clear' }).click();
+	await expect(row(page, 'Character 1 C1')).toContainText('%');
+});
+
 test('invalid inputs are flagged and block the results', async ({ page }) => {
 	await open(page);
 	const pity = page.getByRole('spinbutton', { name: 'Pity' }).first();

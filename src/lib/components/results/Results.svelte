@@ -6,9 +6,21 @@
 	// With tracked 4★s, tabs switch all three between the 5★ objectives and the 4★s' copy milestones
 	// (PLAN.md §4.3); the panel's header, the pull count read at and the x range stay. In Starglitter
 	// mode the 4★ tab has no charts: its copies are read at the plan's end.
+	// With a milestone assumed reached (PLAN.md §2.12), the 5★ tab's views show the later milestones
+	// given it: within the same count, or in pulls after it once those curves are in (until then,
+	// dimmed, within the same count).
 	import { store } from '#lib/state/plan.svelte.js';
 	import { FFT_FLOOR, sci } from '#lib/engine/index.js';
-	import { fourStarItems, fourStarRows, fourStarStatus, seriesOf } from '#lib/state/results.js';
+	import {
+		assumedIn,
+		assumedSeries,
+		fourStarItems,
+		fourStarRows,
+		fourStarStatus,
+		sameRef,
+		seriesOf,
+		type Assumption
+	} from '#lib/state/results.js';
 	import PullCharts from '../charts/PullCharts.svelte';
 	import AtBudget from './AtBudget.svelte';
 	import ResultsTable from './ResultsTable.svelte';
@@ -36,6 +48,26 @@
 	const tracked = $derived(store.plan.fourStars.length > 0);
 	const tab = $derived(tracked ? store.resultsTab : 'objectives');
 	const copiesTab = $derived(tab === 'copies');
+
+	const assumption = $derived.by((): Assumption | null => {
+		const k = result && store.assumed ? assumedIn(result, store.assumed) : null;
+		if (!k || !result) return null;
+		const e = store.engine;
+		const rest =
+			result.unit === 'pulls' &&
+			store.assumeMode === 'after' &&
+			e?.after &&
+			e.afterRef &&
+			sameRef(e.afterRef, store.assumed!)
+				? e.after
+				: null;
+		return { k, mode: rest ? 'after' : 'same', rest };
+	});
+	const shown = $derived(result && assumption ? assumedSeries(result, series, assumption) : series);
+	/** The milestones the charts and the table show: under an assumption, those after it. */
+	const later = $derived(shown.filter((s) => !s.assumed));
+	/** The result the charts' range and unit follow: in pulls after the milestone, its curves. */
+	const shownResult = $derived(assumption?.rest ?? result);
 	const charts = $derived(!copiesTab || (result?.unit === 'pulls' && copySeries.length > 0));
 
 	let tablist: HTMLDivElement | undefined = $state();
@@ -124,7 +156,8 @@
 	>
 		<AtBudget
 			{result}
-			{series}
+			series={copiesTab ? series : shown}
+			assumption={copiesTab ? null : assumption}
 			variant={tab}
 			{items}
 			{fourStars}
@@ -134,9 +167,10 @@
 		{#if charts}
 			<PullCharts
 				class="@min-[68rem]:col-start-2 @min-[68rem]:row-span-2 @min-[68rem]:row-start-1"
-				{result}
+				result={copiesTab ? result : shownResult!}
 				variant={tab}
-				series={copiesTab ? copySeries : series}
+				series={copiesTab ? copySeries : later}
+				assumption={copiesTab ? null : assumption}
 				at={store.at}
 				budget={store.budget.pulls}
 				precision={store.plan.settings.precision}
@@ -162,7 +196,8 @@
 		<div class="self-start card">
 			<ResultsTable
 				variant={tab}
-				series={copiesTab ? copySeries : series}
+				series={copiesTab ? copySeries : later}
+				assumption={copiesTab ? null : assumption}
 				unit={result.unit}
 				at={store.at}
 				confidence={store.confidence}

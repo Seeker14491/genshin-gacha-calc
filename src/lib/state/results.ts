@@ -4,13 +4,17 @@ import {
 	betweenAt,
 	COPY_CAP,
 	fourStarName,
+	given,
+	givenCurve,
 	GUARANTEED,
 	mean,
 	probAt,
 	quantile,
+	readAt,
 	type FourStarResult,
 	type FourStarRole,
 	type FourStarType,
+	type MilestoneRef,
 	type MilestoneResult,
 	type PlanResult,
 	type Prob,
@@ -40,6 +44,8 @@ export interface Series {
 	color: ModeColor;
 	/** Index among its objective's milestones. */
 	step: number;
+	/** Reached under the assumption (PLAN.md §2.12): the milestone assumed, or one it implies. */
+	assumed?: boolean;
 }
 
 export function seriesOf(result: PlanResult): Series[] {
@@ -70,6 +76,91 @@ export function chain(result: PlanResult): MilestoneResult[] {
 	return result.milestones.filter((m) => !twoWeapon.has(m.objectiveIndex) || m.kind === 'complete');
 }
 
+// -- A milestone assumed reached (PLAN.md §2.12) --------------------------------------------------
+
+/** Chances within the same count given the milestone, or in pulls counted from it. */
+export type AssumeMode = 'same' | 'after';
+
+/** How a chain milestone is named across results, whatever its id. */
+export const refOf = (m: MilestoneResult): MilestoneRef =>
+	m.kind === 'complete'
+		? { objectiveId: m.objectiveId }
+		: { objectiveId: m.objectiveId, level: m.level };
+
+export const sameRef = (a: MilestoneRef, b: MilestoneRef) =>
+	a.objectiveId === b.objectiveId && a.level === b.level;
+
+/**
+ * The milestones after k on the chain: those it does not imply. Each implies k, and so does each of
+ * their two-weapon objectives' copies.
+ */
+export function laterThan(result: PlanResult, k: MilestoneResult): MilestoneResult[] {
+	return result.milestones.filter(
+		(m) =>
+			m.objectiveIndex > k.objectiveIndex ||
+			(m.objectiveIndex === k.objectiveIndex && k.kind === 'copy' && m.copy > k.copy)
+	);
+}
+
+/** The chain milestone `ref` names, when a milestone follows it; null otherwise. */
+export function assumedIn(result: PlanResult, ref: MilestoneRef): MilestoneResult | null {
+	const k = chain(result).find((m) => sameRef(refOf(m), ref));
+	return k && laterThan(result, k).length ? k : null;
+}
+
+/** A milestone that can be assumed reached: on the chain, with a milestone after it. */
+export const canAssume = (result: PlanResult, m: MilestoneResult) =>
+	assumedIn(result, refOf(m))?.id === m.id;
+
+export interface Assumption {
+	/** The milestone assumed reached, as in the whole plan's result. */
+	k: MilestoneResult;
+	mode: AssumeMode;
+	/** In 'after' mode, the curves after k (`computeAfter`). */
+	rest: PlanResult | null;
+}
+
+/**
+ * The series under an assumption, colored as before: those it implies marked `assumed`, the later
+ * ones as chances given k within the same count (`givenCurve`), or in pulls after it (`rest`).
+ */
+export function assumedSeries(result: PlanResult, series: Series[], a: Assumption): Series[] {
+	const later = new Set(laterThan(result, a.k).map((m) => m.id));
+	const rest = new Map(a.rest?.milestones.map((m) => [m.id, m]));
+	return series.map((s) => {
+		if (!later.has(s.m.id)) return { ...s, assumed: true };
+		if (a.mode === 'same') return { ...s, m: { ...s.m, ...givenCurve(s.m, a.k) } };
+		const m = rest.get(s.m.id);
+		if (!m) throw new Error(`No curve after ${a.k.id} for ${s.m.id}`);
+		return { ...s, m };
+	});
+}
+
+/**
+ * The outcome bar's steps at N under an assumption: from k on, given k within N ('same'; null
+ * while k is impossible within N), or within N pulls after k ('after'), the first step being k
+ * itself. Ids and colors are the milestones', as in `outcomeSteps`.
+ */
+export function assumedOutcomeSteps(
+	result: PlanResult,
+	series: Series[],
+	a: Assumption,
+	N: number
+): ReturnType<typeof outcomeSteps> | null {
+	if (a.mode === 'after') return outcomeSteps(a.rest!, series, N, a.k);
+	const kAt = probAt(a.k, N);
+	if (kAt.exact === 'zero') return null;
+	const from = new Set([a.k.id, ...laterThan(result, a.k).map((m) => m.id)]);
+	const out = [];
+	for (const step of outcomeSteps(result, series, N)) {
+		if (!from.has(step.id)) continue;
+		const prob = given(step.prob, kAt);
+		if (!prob) return null;
+		out.push({ ...step, prob });
+	}
+	return out;
+}
+
 export interface OutcomeStep {
 	/** null = no milestone reached. With only one weapon of two finished, that weapon's last copy. */
 	m: MilestoneResult | null;
@@ -81,9 +172,14 @@ export interface OutcomeStep {
  * P(the furthest milestone reached within N pulls is this one), for "nothing" and each chain step,
  * with one weapon finished as two steps of a two-weapon objective. Neighbouring steps are differenced
  * from whichever side is smaller (p − p′ below ½, q′ − q above), and steps that are impossible by
- * the exact support analysis are exactly 0.
+ * the exact support analysis are exactly 0. For the curves after a milestone (PLAN.md §2.12),
+ * `base` is that milestone, which takes the place of "nothing".
  */
-export function outcomesAt(result: PlanResult, N: number): OutcomeStep[] {
+export function outcomesAt(
+	result: PlanResult,
+	N: number,
+	base: MilestoneResult | null = null
+): OutcomeStep[] {
 	const c = chain(result);
 	if (!c.length) return [];
 	const progress = new Map(result.progress.map((x) => [x.objectiveIndex, x]));
@@ -92,7 +188,7 @@ export function outcomesAt(result: PlanResult, N: number): OutcomeStep[] {
 	/** A weapon that isn't finished can have some of its copies, which the labels then allow for. */
 	const partial = (x: WeaponProgressResult) => copiesOf(x).length > 2;
 	const out: OutcomeStep[] = [];
-	[null, ...c].forEach((m, i) => {
+	[base, ...c].forEach((m, i) => {
 		const two = m && progress.get(m.objectiveIndex);
 		if (two) {
 			for (const slot of ['primary', 'secondary'] as const) {
@@ -101,7 +197,7 @@ export function outcomesAt(result: PlanResult, N: number): OutcomeStep[] {
 				out.push({ m: done, label, prob: betweenAt(two.only[slot], N) });
 			}
 		}
-		const here = m ? probAt(m, N) : GUARANTEED;
+		const here = i > 0 ? probAt(m!, N) : GUARANTEED;
 		const next = c.at(i);
 		if (!next) return out.push({ m, label: m!.label, prob: here });
 		// A two-weapon objective's steps start with either weapon finished.
@@ -118,9 +214,14 @@ export function outcomesAt(result: PlanResult, N: number): OutcomeStep[] {
 }
 
 /** The outcome bar's steps for the objectives at N: ids and colors as their milestones'. */
-export function outcomeSteps(result: PlanResult, series: Series[], N: number) {
+export function outcomeSteps(
+	result: PlanResult,
+	series: Series[],
+	N: number,
+	base: MilestoneResult | null = null
+) {
 	const colorOf = new Map(series.map((s) => [s.m.id, s.color]));
-	return outcomesAt(result, N).map((o) => ({
+	return outcomesAt(result, N, base).map((o) => ({
 		id: o.m ? o.m.id : 'none',
 		label: o.label,
 		color: o.m ? colorOf.get(o.m.id)! : NONE_COLOR,
@@ -258,7 +359,7 @@ export function tableRows(
 ): TableRow[] {
 	return milestones.map((m) => ({
 		m,
-		atBudget: budget === null ? null : probAt(m, budget),
+		atBudget: budget === null ? null : readAt(m, budget),
 		needed: pullsNeeded(m),
 		atConfidence: quantileOf(m, confidence)
 	}));

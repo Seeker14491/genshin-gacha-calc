@@ -1,10 +1,12 @@
 // The engine's messages per request (PLAN.md §2.9, §2.10), shared by the worker and the main-thread
 // fallback.
 import {
+	computeAfter,
 	computePlan,
 	fourStarTask,
 	type FourStarResult,
 	type FourStarTask,
+	type MilestoneRef,
 	type PlanCache,
 	type PlanInput
 } from '../engine';
@@ -12,7 +14,12 @@ import type { EngineResponse } from './protocol';
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-export function runPlanMessage(gen: number, input: PlanInput, cache: PlanCache): EngineResponse {
+export function runPlanMessage(
+	gen: number,
+	input: PlanInput,
+	cache: PlanCache,
+	after?: MilestoneRef
+): EngineResponse {
 	try {
 		const t0 = performance.now();
 		const result = computePlan(input, cache);
@@ -21,6 +28,7 @@ export function runPlanMessage(gen: number, input: PlanInput, cache: PlanCache):
 			gen,
 			ok: true,
 			result,
+			...(after && { after: result.ok ? computeAfter(input, after, cache) : null }),
 			ms: performance.now() - t0,
 			fourStarsFollow: result.ok && (input.fourStars?.length ?? 0) > 0
 		};

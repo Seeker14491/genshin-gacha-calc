@@ -7,6 +7,7 @@
 	// one, and clicking the dashed budget line goes back to the budget.
 	// A tracked 4★'s copy milestone (a capped curve) may never reach a quantile within the plan's
 	// pulls: that part runs, dashed, to the plan's end, and it has no mean.
+	// After a milestone assumed reached (PLAN.md §2.12, `after`), the pulls count from it.
 	import { scaleLinear } from 'd3-scale';
 	import {
 		pullsNeeded,
@@ -22,6 +23,7 @@
 	let {
 		series,
 		unit,
+		after = null,
 		at,
 		budget,
 		xmax,
@@ -33,6 +35,8 @@
 	}: {
 		series: Series[];
 		unit: Unit;
+		/** The milestone the pulls count from, assumed reached; null from the plan's start. */
+		after?: string | null;
 		/** The pull count the results read at (gold); the budget is dashed while it differs. */
 		at: number | null;
 		budget: number | null;
@@ -90,7 +94,11 @@
 
 <figure class="space-y-3" aria-labelledby="needed-title">
 	<div class="flex flex-wrap items-center justify-between gap-2">
-		<h2 id="needed-title" class="text-base font-semibold">{u.title} needed</h2>
+		<h2 id="needed-title" class="text-base font-semibold">
+			{u.title} needed{#if after}<span class="font-normal text-muted">
+					{` after ${after}`}
+				</span>{/if}
+		</h2>
 		<!-- At the right even when it wraps under the title: the caption says where it is. -->
 		<div class="ml-auto">
 			<Segmented

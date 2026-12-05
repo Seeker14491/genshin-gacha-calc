@@ -42,6 +42,19 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			expect(await axe(page)).toEqual([]);
 		});
 
+		test('planner: a milestone assumed reached, in pulls after it', async ({ page }) => {
+			await page.goto('/');
+			await page.getByRole('combobox', { name: 'Target' }).first().selectOption({ label: 'C1' });
+			await page.getByRole('button', { name: '+ Weapon' }).click();
+			await settled(page);
+			await results(page).getByRole('button', { name: 'Assume Character 1 C0 reached' }).click();
+			await settled(page);
+			expect(await axe(page)).toEqual([]);
+			await results(page).getByText('Pulls after it', { exact: true }).click();
+			await settled(page);
+			expect(await axe(page)).toEqual([]);
+		});
+
 		test('planner: two-weapon plan, Starglitter, currency and settings open', async ({ page }) => {
 			await page.goto('/');
 			await page.getByRole('button', { name: '+ Weapon' }).click();

@@ -37,6 +37,13 @@ export interface Curve {
 	 * `guaranteedFrom` is where it levels off, the plan's last guarantee, and guarantees nothing.
 	 */
 	readonly capped?: boolean;
+	/**
+	 * A chance given an earlier milestone (`givenCurve`, PLAN.md §2.12) is defined from here: below,
+	 * that milestone is impossible (or, in Starglitter mode, not resolved). Not a distribution.
+	 */
+	readonly from?: number;
+	/** Per-budget floors, in place of `floor` (a Starglitter-mode `givenCurve`). */
+	readonly floors?: Float64Array;
 }
 
 /**
@@ -66,6 +73,12 @@ export function probAt(c: Curve, N: number): Prob {
 		return { p: c.cdf[i], q: c.sf[i], exact: null };
 	}
 	if (N >= c.guaranteedFrom) return GUARANTEED;
-	if (c.floor) return { p: c.cdf[N], q: c.sf[N], exact: null, floor: c.floor };
+	const floor = c.floors ? c.floors[N] : c.floor;
+	if (floor) return { p: c.cdf[N], q: c.sf[N], exact: null, floor };
 	return { p: c.cdf[N], q: c.sf[N], exact: null };
+}
+
+/** `probAt`, or null where a `givenCurve` is not defined. */
+export function readAt(c: Curve, N: number): Prob | null {
+	return c.from !== undefined && N < c.from ? null : probAt(c, N);
 }

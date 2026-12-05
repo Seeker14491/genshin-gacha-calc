@@ -9,6 +9,7 @@ import {
 	type FourStarRole,
 	type FourStarType,
 	type Issue,
+	type MilestoneRef,
 	type WeaponStrategyResult
 } from '#lib/engine/index.js';
 import { EngineClient, type EngineUpdate } from '../worker/client';
@@ -33,6 +34,7 @@ import {
 	type UiObjective,
 	type UiPlan
 } from './schema';
+import { assumedIn, type AssumeMode } from './results';
 import { decodeShare, samePlan, shareFromHash, shareUrl } from './share';
 import { loadPlan, savePlan, storageWorks } from './storage';
 
@@ -99,6 +101,21 @@ export class PlanStore {
 	highlight = $state<string | null>(null);
 	/** The results tab: the 5★ objectives, or the tracked 4★s' copies (shown while any are tracked). */
 	resultsTab = $state<'objectives' | 'copies'>('objectives');
+	/**
+	 * A milestone assumed reached (PLAN.md §2.12), for this visit only: never saved or shared, and
+	 * dropped once a result no longer has it with a milestone after it.
+	 */
+	assumed = $state<MilestoneRef | null>(null);
+	/**
+	 * How the later milestones read under it: within the same count, or in pulls counted from it.
+	 * Starglitter mode has only the first.
+	 */
+	assumeMode = $state<AssumeMode>('same');
+	/** The milestone whose curves after it the engine is asked for. */
+	private afterRef = $derived(
+		this.assumed && this.assumeMode === 'after' && !this.input.starglitter ? this.assumed : null
+	);
+	private afterKey = $derived(JSON.stringify(this.afterRef));
 	/** The Advanced settings dialog: opened from the header, or from the custom-Radiance chip. */
 	settingsOpen = $state(false);
 
@@ -140,18 +157,24 @@ export class PlanStore {
 		const onHide = () => document.visibilityState === 'hidden' && flush();
 		addEventListener('visibilitychange', onHide);
 		let sent: string | null = null;
+		let sentAfter: string | null = null;
 		const stop = $effect.root(() => {
 			$effect(() => {
 				const key = this.inputKey;
+				const afterKey = this.afterKey;
 				if (this.hasErrors) {
 					this.computing = false;
 					return;
 				}
-				if (key !== sent) {
+				if (key !== sent || afterKey !== sentAfter) {
+					// A milestone picked, with the input as last sent, needs no debounce.
+					const immediate = first || key === sent;
 					sent = key;
+					sentAfter = afterKey;
 					this.client!.request(
 						untrack(() => $state.snapshot(this.input)),
-						first
+						immediate,
+						untrack(() => $state.snapshot(this.afterRef))
 					);
 					first = false;
 				}
@@ -167,6 +190,12 @@ export class PlanStore {
 			$effect(() => {
 				void this.budgetKey;
 				this.explore = null;
+			});
+			// The assumed milestone goes once a result for the current input lacks it.
+			$effect(() => {
+				const result = this.engine?.result;
+				if (!this.assumed || this.computing || this.hasErrors || !result?.ok) return;
+				if (!assumedIn(result, this.assumed)) this.assumed = null;
 			});
 		});
 		return () => {
@@ -196,6 +225,7 @@ export class PlanStore {
 			this.plan = current;
 		}
 		this.explore = null;
+		this.assumed = null;
 		this.ready = true;
 	}
 

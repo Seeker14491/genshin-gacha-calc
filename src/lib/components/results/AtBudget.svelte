@@ -4,11 +4,17 @@
 	// count picked on the charts, with a way back that takes the place of the "your budget" badge, so
 	// nothing moves. Milestones run down two columns when the panel is wide enough. On the 4★ tab the
 	// header stays and the tracked 4★s' copies take the body (FourStarPanel).
-	import { DEFAULT_COUNTER2_WIN, probAt, type PlanResult } from '#lib/engine/index.js';
+	// Each chain milestone with one after it can be assumed reached (§2.12): those it implies read
+	// "Reached", the later ones read given it, within the same count or in pulls after it.
+	import { DEFAULT_COUNTER2_WIN, readAt, type PlanResult } from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
 	import {
+		assumedOutcomeSteps,
+		canAssume,
 		outcomeSteps,
+		refOf,
 		unitWords,
+		type Assumption,
 		type FourStarItem,
 		type FourStarRow,
 		type Series
@@ -21,14 +27,18 @@
 	let {
 		result,
 		series,
+		assumption = null,
 		variant = 'objectives',
 		items = [],
 		fourStars = [],
 		fourStarsPending = false,
 		fourStarsError = null
 	}: {
+		/** The whole plan's, whatever is assumed. */
 		result: PlanResult;
+		/** As shown: under the assumption, if any (`assumedSeries`). */
 		series: Series[];
+		assumption?: Assumption | null;
 		variant?: 'objectives' | 'copies';
 		items?: FourStarItem[];
 		fourStars?: FourStarRow[];
@@ -51,6 +61,26 @@
 		return out;
 	});
 	const fmt = (n: number) => n.toLocaleString('en-US');
+
+	const k = $derived(assumption?.k ?? null);
+	/** What the count read at counts: in pulls after an assumed milestone, from it. */
+	const counted = $derived(
+		k && assumption?.mode === 'after' && variant === 'objectives'
+			? `${unit.many} after ${k.label}`
+			: unit.many
+	);
+	const steps = $derived(
+		pulls === null
+			? null
+			: assumption
+				? assumedOutcomeSteps(result, series, assumption, pulls)
+				: outcomeSteps(result, series, pulls)
+	);
+	const starglitter = $derived(result.unit === 'fates');
+	/** The mode shown: Starglitter mode has only the first. */
+	const mode = $derived(starglitter ? 'same' : store.assumeMode);
+	const setMode = (v: 'same' | 'after') => (store.assumeMode = v);
+	const assume = (s: Series) => (store.assumed = k?.id === s.m.id ? null : refOf(s.m));
 </script>
 
 <section class="@container space-y-4 card" aria-labelledby="results-title">
@@ -58,7 +88,7 @@
 		<div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
 			<h2 id="results-title" class="text-base font-semibold">
 				{#if pulls === null}At your budget{:else}At <span class="tabular-nums">{fmt(pulls)}</span>
-					{unit.many}{#if !store.exploring}<span class="sr-only">, your budget</span>{/if}{/if}
+					{counted}{#if !store.exploring}<span class="sr-only">, your budget</span>{/if}{/if}
 			</h2>
 			{#if pulls !== null}
 				<!-- Badge and button share one cell, as wide as the wider, both always laid out. -->
@@ -110,6 +140,49 @@
 		</button>
 	{/if}
 
+	{#if k && variant === 'objectives'}
+		<div class="space-y-1.5 rounded-md bg-sunken px-3 py-2" role="group" aria-label="Assumption">
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<p class="text-sm">Assuming <strong>{k.label}</strong> reached</p>
+				<div class="flex flex-wrap items-center gap-2">
+					<Segmented
+						legend="Count the {unit.many}"
+						legendHidden
+						size="sm"
+						bind:value={() => mode, setMode}
+						options={[
+							{ value: 'same', label: `Within the same ${unit.many}` },
+							{
+								value: 'after',
+								label: `${unit.title} after it`,
+								disabled: starglitter,
+								title: starglitter
+									? 'Not in Starglitter mode: the Starglitter in hand when you reach it depends on the fates spent before.'
+									: undefined
+							}
+						]}
+					/>
+					<button
+						type="button"
+						class="btn px-2 py-0.5 text-xs"
+						onclick={() => (store.assumed = null)}
+					>
+						Clear
+					</button>
+				</div>
+			</div>
+			<p class="text-xs text-muted">
+				{#if mode === 'same'}
+					Each later milestone's chance within the {unit.many} you read at, counting only the ways of
+					reaching {k.label} within them too.
+				{:else}
+					Each later milestone's chance within that many {unit.many} after the one that gives {k.label},
+					however many that took. The Radiance counter there follows from the plan before it.
+				{/if}
+			</p>
+		</div>
+	{/if}
+
 	<!-- Without a budget the copies, like the odds, wait for one; in Starglitter mode they are read
 	     at the plan's end anyway. -->
 	{#if variant === 'copies' && (pulls !== null || result.unit === 'fates')}
@@ -137,6 +210,7 @@
 						<span role="columnheader">Chance</span>
 					</div>
 					{#each g.items as s (s.m.id)}
+						{@const prob = s.assumed ? null : readAt(s.m, pulls)}
 						<!-- Hovering only marks the milestone in the other views; the row does nothing. -->
 						<!-- svelte-ignore a11y_interactive_supports_focus -->
 						<div
@@ -152,26 +226,53 @@
 							<span role="rowheader" class="text-sm font-medium">
 								<span class="mr-1.5 inline-block size-2.5 rounded-full bg-(--s)" aria-hidden="true"
 								></span>{s.m.label}
+								{#if canAssume(result, s.m)}
+									<button
+										type="button"
+										class="assume ml-1.5 rounded-full border border-line px-1.5 text-[11px] leading-4 font-medium text-muted hover:border-accent-ink hover:text-accent-ink aria-pressed:border-accent-ink aria-pressed:bg-accent-soft aria-pressed:text-accent-ink"
+										aria-pressed={k?.id === s.m.id}
+										aria-label="Assume {s.m.label} reached"
+										title={k?.id === s.m.id
+											? 'Stop assuming it'
+											: 'See the later milestones as if this one were reached'}
+										onclick={() => assume(s)}
+									>
+										Assume
+									</button>
+								{/if}
 							</span>
 							<span role="cell" class="text-right text-xl font-semibold">
-								<ProbText
-									prob={probAt(s.m, pulls)}
-									{precision}
-									support={{ ...s.m, unit: result.unit }}
-								/>
+								{#if s.assumed}
+									<span class="text-sm font-medium text-muted">Reached</span>
+								{:else if prob}
+									<ProbText {prob} {precision} support={{ ...s.m, unit: result.unit }} />
+								{:else}
+									<span
+										class="text-muted"
+										title={`${k?.label} isn’t possible within ${fmt(pulls)} ${unit.many}${starglitter ? ', or too unlikely for the Starglitter model to resolve' : ''}`}
+									>
+										—
+									</span>
+								{/if}
 							</span>
 						</div>
 					{/each}
 				</div>
 			{/each}
 		</div>
-		{#if series.length}
+		{#if series.length && steps}
 			<OutcomeBar
-				steps={outcomeSteps(result, series, pulls)}
-				title="Furthest milestone reached"
+				{steps}
+				title={k ? `Furthest milestone reached, from ${k.label}` : 'Furthest milestone reached'}
 				{precision}
 				bind:highlight={store.highlight}
 			/>
+		{:else if k}
+			<p class="text-sm text-muted">
+				{k.label} isn’t possible within {fmt(pulls)}
+				{unit.many}{starglitter ? ', or too unlikely for the Starglitter model to resolve' : ''}, so
+				there is nothing to read given it.
+			</p>
 		{/if}
 	{/if}
 </section>

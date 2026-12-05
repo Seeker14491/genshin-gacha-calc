@@ -11,8 +11,8 @@ const cache = new PlanCache();
 const fourStars = new FourStarRunner(cache, (m) => self.postMessage(m));
 
 self.onmessage = (e: MessageEvent<EngineRequest>) => {
-	const { gen, input } = e.data;
-	const msg = runPlanMessage(gen, input, cache);
+	const { gen, input, after } = e.data;
+	const msg = runPlanMessage(gen, input, cache, after);
 	self.postMessage(msg);
 	if (fourStarsFollow(msg)) fourStars.run(gen, input);
 	else fourStars.stop();

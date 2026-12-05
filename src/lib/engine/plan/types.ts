@@ -165,6 +165,16 @@ export interface PlanInput {
 	fourStars?: FourStarTrack[];
 }
 
+/**
+ * A milestone on the plan's chain, assumed reached (PLAN.md §2.12): the copy that brings a
+ * character, Chronicled or single-weapon objective to `level` (C0–C6 or R1–R5), or a two-weapon
+ * objective's completion (`level` left out).
+ */
+export interface MilestoneRef {
+	objectiveId: string;
+	level?: number;
+}
+
 export interface Issue {
 	severity: 'error' | 'warning';
 	/** Dotted path of the offending input, e.g. `objectives.1.target`. */

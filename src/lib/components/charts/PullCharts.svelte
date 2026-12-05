@@ -4,8 +4,10 @@
 	// holds while any gold line is dragged, since it can follow the line and would run away. The 4★
 	// tab's copy milestones (`copies`) end at the plan's last guarantee, which the range already
 	// reaches, so both tabs share it.
+	// With a milestone assumed reached within the same count (PLAN.md §2.12) the curves are chances
+	// given it, which are no distribution: pulls needed gives way to a note.
 	import type { PlanResult, Precision } from '#lib/engine/index.js';
-	import { xMax, type Series } from '#lib/state/results.js';
+	import { unitWords, xMax, type Assumption, type Series } from '#lib/state/results.js';
 	import type { DragHandlers } from './frame';
 	import MilestoneCurves from './MilestoneCurves.svelte';
 	import PullsNeeded from './PullsNeeded.svelte';
@@ -14,6 +16,7 @@
 		result,
 		variant = 'objectives',
 		series,
+		assumption = null,
 		at,
 		budget,
 		precision,
@@ -24,9 +27,11 @@
 		onback,
 		class: className = ''
 	}: {
+		/** The one shown: in pulls after an assumed milestone, its curves. */
 		result: PlanResult;
 		variant?: 'objectives' | 'copies';
 		series: Series[];
+		assumption?: Assumption | null;
 		at: number | null;
 		budget: number | null;
 		precision: Precision;
@@ -59,6 +64,7 @@
 			unit={result.unit}
 			{variant}
 			{series}
+			{assumption}
 			{at}
 			{budget}
 			{xmax}
@@ -70,17 +76,28 @@
 		/>
 	</div>
 	<div class="card">
-		<PullsNeeded
-			{series}
-			unit={result.unit}
-			{at}
-			{budget}
-			{xmax}
-			{drag}
-			{onback}
-			{stale}
-			bind:confidence
-			bind:highlight
-		/>
+		{#if assumption?.mode === 'same'}
+			<h2 class="mb-2 text-base font-semibold">{unitWords(result.unit).title} needed</h2>
+			<p class="text-sm text-muted">
+				Given {assumption.k.label} within the same {unitWords(result.unit).many}, a chance is no
+				distribution of the {unitWords(result.unit).many} needed{result.unit === 'pulls'
+					? `: choose “Pulls after it” to see those each later milestone needs after ${assumption.k.label}`
+					: ''}.
+			</p>
+		{:else}
+			<PullsNeeded
+				{series}
+				unit={result.unit}
+				after={assumption?.k.label ?? null}
+				{at}
+				{budget}
+				{xmax}
+				{drag}
+				{onback}
+				{stale}
+				bind:confidence
+				bind:highlight
+			/>
+		{/if}
 	</div>
 </div>

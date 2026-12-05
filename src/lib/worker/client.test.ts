@@ -49,6 +49,18 @@ class FakeWorker {
 			final
 		});
 	}
+	/** A plan message with the curves after the milestone asked for: the input again. */
+	answerAfter(req: EngineRequest) {
+		this.reply({
+			kind: 'plan',
+			gen: req.gen,
+			ok: true,
+			result: req.input as unknown as PlanResult,
+			after: req.input as unknown as PlanResult,
+			ms: 1,
+			fourStarsFollow: false
+		});
+	}
 	fail(req: EngineRequest, kind: 'plan' | 'fourStars') {
 		this.reply({ kind, gen: req.gen, ok: false, error: 'boom' });
 	}
@@ -84,6 +96,22 @@ describe('engine client (PLAN.md §2.9)', () => {
 		w.answer(w.sent[1]);
 		expect(updates.map((u) => u.result)).toEqual([input('B')]);
 		expect(client.busy).toBe(false);
+	});
+
+	it('asks for the curves after a milestone, and says which they are (PLAN.md §2.12)', () => {
+		const updates: EngineUpdate[] = [];
+		const client = new EngineClient((u) => updates.push(u));
+		const w = FakeWorker.last;
+		const ref = { objectiveId: 'o', level: 0 };
+		client.request(input('A'), true, ref);
+		expect(w.sent[0].after).toEqual(ref);
+		w.answerAfter(w.sent[0]);
+		expect(updates.at(-1)).toMatchObject({ after: input('A'), afterRef: ref });
+		// Without one, neither.
+		client.request(input('B'), true);
+		expect(w.sent[1].after).toBeUndefined();
+		w.answer(w.sent[1]);
+		expect(updates.at(-1)).toMatchObject({ after: null, afterRef: null });
 	});
 
 	it('debounces bursts of input to the last one', () => {

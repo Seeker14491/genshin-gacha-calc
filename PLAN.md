@@ -1,6 +1,6 @@
 # Genshin Gacha Calc — Implementation Plan
 
-_Status: phases 0–9 implemented (phase 9: 4★ copies and copy counts, §1.8) · 2026-11-10 · Stack: SvelteKit + Svelte 5 (runes) + Tailwind CSS v4 + TypeScript, static build_
+_Status: phases 0–10 implemented (phase 10: a milestone assumed reached, §2.12) · 2026-12-05 · Stack: SvelteKit + Svelte 5 (runes) + Tailwind CSS v4 + TypeScript, static build_
 
 A web app that, from a player's banner state and an **ordered list of wish objectives**, shows the
 probability of reaching **every milestone** (each character copy / weapon copy) as a function of the
@@ -1212,6 +1212,74 @@ joint process, in `plan/copycount.ts`:
 - **Summing the flat-pity region** (p₅ below soft pity) as one aggregate: about 2.5× faster, but
   keeping it needs a subtraction, which cancels.
 
+### 2.12 A milestone assumed reached (phase 10, 2026-12-05)
+
+The player can assume one milestone **k** reached and read the later ones given it. k is a milestone
+on the plan's **chain** (`chain` in `state/results.ts`): a copy of a character, Chronicled or
+single-weapon objective, or a two-weapon objective's completion (its copies can come in either
+order, so one of them implies nothing about the other). "Later" means every milestone k does not
+imply: the later copies of k's objective and every milestone of the objectives after it. Each of
+them implies k. It is named across results by `MilestoneRef` (objective id and level, or the
+objective alone for a completion), so renaming a card keeps it, and it goes once a result for the
+current input no longer has it with a later milestone.
+
+**Within the same count** (`dist/given.ts`, views only). For a later milestone j and budget N,
+`{T_j ≤ N} ⊆ {T_k ≤ N}`, so
+
+```
+P(j within N | k within N) = P_j(N) / P_k(N)
+1 − that                   = P(k within N, j not) / P_k(N)
+```
+
+with `P(k within N, j not)` differenced from the smaller side: `P_k − P_j` when `P_k ≤ 1 − P_j`,
+else `(1 − P_j) − (1 − P_k)`, as for the outcome steps (§2.8). The same `given` reads the outcome
+bar's steps from k on, each an event inside k. Exactness follows j's support: exactly 0 below its
+"Possible from", exactly 1 from its "Guaranteed from", and undefined ("—") below k's "Possible
+from". Strictly between, both sides should be positive, so nothing else reads 0% or 100%: from
+k's "Possible from" to its "Guaranteed from" k can come on any pull count (every interval length
+in range has positive probability, and the 5★ counts that reach k run without gaps), and j needs
+at least one pull more; past k's guarantee, j's slowest path has reached k. This is an argument,
+not a proof for every plan; the brute-force test confirms it on its plans, and a value it got
+wrong would read "> 99.99%" in place of 100%, never the other way. In Starglitter mode each side's floor is
+divided by P_k: `(floor_j + 2·floor_k) / P_k`, and the value is "—" (not resolved) past 10⁻³.
+
+It is **not a distribution** in N: a larger budget also admits the ways of reaching k late, with
+fewer pulls left. With C0 → C1 from pity 0, Unknown counter, P(C1 | C0) falls at 74 pulls by up to
+1.2 pp, where soft pity starts. So these curves are cumulative only, drawn from k's "Possible
+from", and pulls needed (quantiles, mean) is replaced by a note.
+
+**In pulls after it** (`plan/after.ts`, `computeAfter`). The pulls each later milestone needs,
+counted from the pull that reached k, however many that took: `T_j − T_k`. Pulling is a Markov
+chain in the carried state (§2.5), and in pull mode that state at k is known exactly but for the
+Radiance counter. Each objective ends on a featured 5★, so a banner already pulled on is at pity 0
+without a guarantee; one not yet pulled on is as the plan starts; the counter's odds at k follow
+from the outcome chains alone (`Σ_n byN` of each end state), with no timing. The rest of the plan
+is then a plan of its own (`restOfPlan`), from those odds, and composes as any plan. Its curves
+keep the whole plan's milestone ids and objective indices, so colors and highlights match.
+- A milestone inside an objective **splits** it: the copies up to k, then the rest as an objective
+  that starts where they leave off. The outcome chains are Markov in their own state, which a copy
+  of the target resets: no guarantee, no Fate Point (the Chronicled Wish's or the Epitomized
+  Path's), the course on the one weapon wanted. A test checks that a split plan has the same
+  curves as the whole, to 10⁻¹².
+- Every view works on it: curves, pulls needed, the table, and the outcome bar, whose first step
+  is k itself in place of "nothing".
+- **Not in Starglitter mode.** The Starglitter in hand at k depends on the fates spent before it,
+  so "fates after k" has no single answer without more modeling; only "within the same count" is
+  offered there.
+
+The engine computes the rest only in this mode, in the plan's worker message (`after` in the
+request), so a click sends a computation at once, without the debounce. Typical plans add a few ms.
+
+**Testing** (`plan/after.test.ts`): the pull-by-pull oracle (§6.2) walks until every path has
+reached k, keeping each path's full state at that pull, then walks afresh from those states; the
+curves after k agree to 10⁻¹² relative on P and 1 − P, with exact thresholds, and so do the
+two-weapon parts. The oracle also sums `P(k within N, j not)` state by state, against which the
+chances given k agree to 10⁻¹² on both sides, exact where it is. E[T_j − T_k] = E[T_j] − E[T_k].
+
+**Rejected:** a joint distribution of (T_k, T_j) for conditioning on k's exact pull count: the
+two modes answer the questions asked ("if I get k with these pulls" and "once I have k") without
+it.
+
 ---
 
 ## 3. Probability display rules (`format.ts`)
@@ -1369,6 +1437,19 @@ joint process, in `plan/copycount.ts`:
    - In Starglitter mode the budget is in fates, which the copies don't follow: the panel and the
      table read them at the plan's end, and there are no charts.
 
+6. Phase 10: **a milestone assumed reached** (§2.12). Each panel row of a chain milestone with a later
+   one has an "Assume" toggle (`aria-pressed`). With one pressed, a bar under the panel's header
+   names it, picks **Within the same pulls** | **Pulls after it** (the second disabled in
+   Starglitter mode, with the reason) and clears it; a line below says what the numbers mean.
+   - The milestones it implies read "Reached"; the later ones read given it. The 4★ tab is
+     unaffected.
+   - Within the same pulls: the curves are cumulative only and start at its "Possible from"; pulls
+     needed gives way to a note; the table drops median, mean and "X% by". Where it is impossible
+     within the count, the values read "—" and the outcome bar gives way to a note.
+   - Pulls after it: the header reads "At N pulls after k", the x axes "pulls after k", and every
+     view shows the curves after it. Until they arrive, the values within the same pulls show,
+     dimmed.
+
 Pointing at a milestone anywhere (panel rows, the outcome bar and its list, the legend, pulls-needed
 rows, table rows, the objective cards' chips) marks it in every view: lists highlight it, charts fade
 the others.
@@ -1393,6 +1474,8 @@ at most four, and the results table for everything.
 - Share links carry every budget card, switched on or off, with its name while there are two or
   more. A card's unused mode (the currency of a direct card, the count of a currency card) stays
   the reader's, card by card.
+- Phase 10: a milestone assumed reached (§2.12) is for the visit only: neither saved nor shared, and
+  opening a share link clears it.
 
 ---
 
@@ -1576,6 +1659,7 @@ Setup:
 | 9b. 4★ copies: engine ✅ | types, normalization and issues, pools as a top-level input, per-banner DP, active weights, V_k placement, the second worker message (§2.10) | test 10 passes; brute force agrees to 1e-12; typical plans < 50 ms |
 | 9c. 4★ copies: UI ✅ | 4★ cards, 4★ start state, the pools outside Starglitter mode, panel rows, table, methodology section, persistence and share links (§4) | e2e and axe pass |
 | 9d. 4★ copy counts ✅ | exact P(exactly c copies within N), C0–C6 and R1–R5 (§2.11); the 4★ task in worker slices; the "4★ copies" tab with panel, curves, pulls needed and table (§4.3) | brute force agrees to 1e-12; the simulator agrees; e2e and axe pass |
+| 10. Assumed milestones ✅ | assume a chain milestone reached: chances given it within the same count, and the curves in pulls after it (§2.12, §4.3) | brute force agrees to 1e-12 both ways; e2e and axe pass |
 | Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface); 4★ copies at a fates budget in Starglitter mode; tracked items' roles telling Starglitter mode which objectives share featured 4★s (§1.7's overlaps); two Chronicled targets per card (§1.7); primogem income planner; i18n | — |
 
 **Phase 1 notes (2026-10-21).**
@@ -2404,6 +2488,17 @@ Prettier 3.10.1 with prettier-plugin-svelte 4.2.0; the commits describe them.
   All three lists now share `focusAfterRemove` (`components/inputs/removal.ts`): the remove button
   in the removed card's place, or the one before it, or with none left the list's add button
   ("+ Character", "+ 4★", "+ Budget"). 83 Playwright tests.
+
+**Phase 10 notes (2026-12-05).** A milestone assumed reached (§2.12, §4.3).
+- Asked for as "mark one milestone as assumed completed and show the conditional probabilities of
+  the following ones". The two readings are both offered: the conditional within the same count
+  (a ratio of existing curves, view-side), and the pulls after it (a plan restarted from the
+  state it leaves, engine-side).
+- Example, C0 → C1 then a weapon's R1, pity 0, Unknown counter: within 120 pulls, C1 is 16.0%
+  and 21.8% given C0; R1 1.7%, 2.3% given C0 and 10.5% given C1. From 180 pulls C0 is certain, and
+  the chances given it are the plain ones.
+- The oracle gained a stop-at-milestone walk, a walk from given states, and pair sums
+  (`bruteForceAfter`, `bruteForceBetween`).
 
 ---
 

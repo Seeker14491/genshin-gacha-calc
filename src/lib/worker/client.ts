@@ -3,7 +3,13 @@
 // thread when module workers are unavailable. A request with tracked 4★s gets further messages, their
 // expected copies and then their copy counts (§2.10); until each arrives the update keeps the
 // previous ones and says they are pending. Once disposed, the client sends and delivers nothing.
-import { PlanCache, type FourStarResult, type PlanInput, type PlanResult } from '../engine';
+import {
+	PlanCache,
+	type FourStarResult,
+	type MilestoneRef,
+	type PlanInput,
+	type PlanResult
+} from '../engine';
 import type { EngineRequest, EngineResponse } from './protocol';
 import { FourStarRunner, fourStarsFollow, runPlanMessage } from './run';
 
@@ -11,6 +17,12 @@ export const DEBOUNCE_MS = 120;
 
 export interface EngineUpdate {
 	result: PlanResult | null;
+	/**
+	 * The curves after the milestone the request asked for (PLAN.md §2.12), and that milestone; both
+	 * null when it asked for none. `after` is also null when the milestone isn't on the chain.
+	 */
+	after: PlanResult | null;
+	afterRef: MilestoneRef | null;
 	error: string | null;
 	/** Compute time in ms. */
 	ms: number;
@@ -39,7 +51,12 @@ export class EngineClient {
 	private gen = 0;
 	private timer: ReturnType<typeof setTimeout> | null = null;
 	/** The request in flight; `planDone` once its plan message is in and only 4★ messages are left. */
-	private pending: { input: PlanInput; gen: number; planDone: boolean } | null = null;
+	private pending: {
+		input: PlanInput;
+		after: MilestoneRef | null;
+		gen: number;
+		planDone: boolean;
+	} | null = null;
 	private last: EngineUpdate | null = null;
 	private disposed = false;
 
@@ -56,16 +73,17 @@ export class EngineClient {
 	}
 
 	/**
-	 * Queue a computation; `immediate` skips the debounce (first load). Its generation starts now, so
-	 * a response to older input that arrives during the debounce is dropped.
+	 * Queue a computation, with the curves after milestone `after` if given; `immediate` skips the
+	 * debounce (first load, or a milestone picked). Its generation starts now, so a response to older
+	 * input that arrives during the debounce is dropped.
 	 */
-	request(input: PlanInput, immediate = false): void {
+	request(input: PlanInput, immediate = false, after: MilestoneRef | null = null): void {
 		if (this.disposed) return;
 		if (this.timer) clearTimeout(this.timer);
 		this.timer = null;
 		const gen = ++this.gen;
-		if (immediate) this.send(input, gen);
-		else this.timer = setTimeout(() => this.send(input, gen), DEBOUNCE_MS);
+		if (immediate) this.send(input, after, gen);
+		else this.timer = setTimeout(() => this.send(input, after, gen), DEBOUNCE_MS);
 	}
 
 	/** Whether a newer plan result is queued or running (the 4★ part aside). */
@@ -88,11 +106,11 @@ export class EngineClient {
 		this.fallback?.fourStars.stop();
 	}
 
-	private send(input: PlanInput, gen: number): void {
+	private send(input: PlanInput, after: MilestoneRef | null, gen: number): void {
 		this.timer = null;
-		this.pending = { input, gen, planDone: false };
+		this.pending = { input, after, gen, planDone: false };
 		if (this.worker) {
-			const req: EngineRequest = { gen, input };
+			const req: EngineRequest = { gen, input, ...(after && { after }) };
 			this.worker.postMessage(req);
 			return;
 		}
@@ -105,7 +123,7 @@ export class EngineClient {
 				const fourStars = new FourStarRunner(cache, (m) => this.receive(m));
 				this.fallback = { cache, fourStars };
 			}
-			const msg = runPlanMessage(gen, input, this.fallback.cache);
+			const msg = runPlanMessage(gen, input, this.fallback.cache, after ?? undefined);
 			this.receive(msg);
 			if (fourStarsFollow(msg)) this.fallback.fourStars.run(gen, input);
 			else this.fallback.fourStars.stop();
@@ -114,12 +132,15 @@ export class EngineClient {
 
 	private receive(msg: EngineResponse): void {
 		if (this.disposed || msg.gen !== this.gen) return;
+		const afterRef = this.pending?.after ?? null;
 		if (!msg.ok) {
 			this.pending = null;
 			console.error(msg.kind === 'plan' ? 'Engine error:' : 'Engine error (4★ copies):', msg.error);
 			if (msg.kind === 'plan')
 				this.update({
 					result: null,
+					after: null,
+					afterRef: null,
 					error: msg.error,
 					ms: 0,
 					fourStars: null,
@@ -147,6 +168,8 @@ export class EngineClient {
 			else this.pending = null;
 			this.update({
 				result: msg.result,
+				after: msg.after ?? null,
+				afterRef: msg.after === undefined ? null : afterRef,
 				error: null,
 				ms: msg.ms,
 				fourStars: follow ? (this.last?.fourStars ?? null) : null,
@@ -182,6 +205,6 @@ export class EngineClient {
 		this.worker?.terminate();
 		this.worker = null;
 		// Re-run whatever was in flight.
-		if (this.pending) this.send(this.pending.input, this.pending.gen);
+		if (this.pending) this.send(this.pending.input, this.pending.after, this.pending.gen);
 	}
 }

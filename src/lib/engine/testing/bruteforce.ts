@@ -5,6 +5,10 @@
 // shares only `params.ts`, the starting counter odds and the min-E policy table with the engine; the
 // policy table is checked separately against a brute-force minimization.
 //
+// After a milestone (PLAN.md §2.12) it walks twice: until every path has reached the milestone,
+// keeping each path's full state at the pull that reached it, then afresh from those states, so
+// pulls count from the milestone. It also sums P(reached k, not j) directly, state by state.
+//
 // With tracked 4★s (PLAN.md §6.10) it also carries each banner's 4★ pity and 4★ guarantee and sums,
 // pull by pull, the chance that the pull gives each item. An Unknown 4★ state starts from the
 // engine's prior, which its own test checks against the joint chain's long run. For one item's copy
@@ -143,6 +147,31 @@ export interface Parts {
 	onlyB: Float64Array;
 }
 
+/**
+ * The plan after milestone k (its index in plan order), pulls counted from the pull that reached
+ * it: P and 1 − P of every milestone for N = 0 … maxN (only those after k mean anything).
+ */
+export function bruteForceAfter(
+	plan: NormalizedPlan,
+	k: number,
+	maxN: number
+): { p: Float64Array[]; q: Float64Array[]; parts: Parts[] } {
+	const { captured } = walk(plan, Infinity, false, null, { stopAt: k });
+	return walk(plan, maxN, false, null, { init: captured });
+}
+
+/**
+ * P(milestone k reached within N, j not) for each pair [k, j], N = 0 … maxN, summed over the states
+ * where it holds.
+ */
+export function bruteForceBetween(
+	plan: NormalizedPlan,
+	pairs: [number, number][],
+	maxN: number
+): Float64Array[] {
+	return walk(plan, maxN, false, null, { pairs }).between;
+}
+
 /** E[copies within N pulls] of each tracked 4★, N = 0 … maxN. */
 export function bruteForceFourStars(plan: NormalizedPlan, maxN: number): Float64Array[] {
 	return walk(plan, maxN, true).copies;
@@ -163,11 +192,23 @@ export function bruteForceCopyCounts(
 	return { dist, gain };
 }
 
+type States = Map<string, { s: S; m: number }>;
+
+interface WalkOptions {
+	/** Keep each path's state at the pull that reaches this milestone, and walk it no further. */
+	stopAt?: number;
+	/** Start from these states, at pull 0 (a walk stopped at a milestone). */
+	init?: States;
+	/** Milestone pairs [k, j] to sum P(k reached, j not) for. */
+	pairs?: [number, number][];
+}
+
 function walk(
 	plan: NormalizedPlan,
 	maxN: number,
 	track: boolean,
-	counted: { j: number; cap: number } | null = null
+	counted: { j: number; cap: number } | null = null,
+	opts: WalkOptions = {}
 ): {
 	p: Float64Array[];
 	q: Float64Array[];
@@ -175,37 +216,43 @@ function walk(
 	copies: Float64Array[];
 	dist: Float64Array;
 	gain: Float64Array;
+	captured: States;
+	between: Float64Array[];
 } {
+	// A walk stopped at a milestone runs until every path has reached it, and records nothing.
+	const rows = Number.isFinite(maxN) ? maxN + 1 : 1;
 	const C = counted ? counted.cap + 1 : 1;
-	const dist = new Float64Array((maxN + 1) * C);
-	const copyGain = new Float64Array((maxN + 1) * C);
+	const dist = new Float64Array(rows * C);
+	const copyGain = new Float64Array(rows * C);
 	/** Copies held by plans already finished. */
 	const done = new Sums(C);
 	const objs = plan.objectives;
 	const tracked = track ? plan.fourStars : [];
-	const copies = tracked.map(() => new Float64Array(maxN + 1));
+	const copies = tracked.map(() => new Float64Array(rows));
 	const shares = tracked.map((_, j) => objs.map((_, i) => itemShares(plan, j, i)));
 	const r2 = 2 * plan.counter2Win - 1;
 	const rc = [RADIANCE.baseRate, RADIANCE.baseRate, r2, 1];
 
+	const countOf = (o: NormalizedPlan['objectives'][number]) =>
+		o.kind === 'weapon' ? o.a + o.b + (o.b > 0 ? 1 : 0) : o.copies;
 	const flat: number[] = [];
 	let count = 0;
 	for (const o of objs) {
 		flat.push(count);
-		count += o.kind === 'weapon' ? o.a + o.b + (o.b > 0 ? 1 : 0) : o.copies;
+		count += countOf(o);
 	}
 	const reached = new Float64Array(count);
-	const p = Array.from({ length: count }, () => new Float64Array(maxN + 1));
-	const q = Array.from({ length: count }, () => new Float64Array(maxN + 1));
+	const p = Array.from({ length: count }, () => new Float64Array(rows));
+	const q = Array.from({ length: count }, () => new Float64Array(rows));
 
 	const parts: Parts[] = objs.flatMap((o, i) =>
 		o.kind === 'weapon' && o.b > 0
 			? [
 					{
 						objectiveIndex: i,
-						neither: new Float64Array(maxN + 1),
-						onlyA: new Float64Array(maxN + 1),
-						onlyB: new Float64Array(maxN + 1)
+						neither: new Float64Array(rows),
+						onlyA: new Float64Array(rows),
+						onlyB: new Float64Array(rows)
 					}
 				]
 			: []
@@ -227,7 +274,9 @@ function walk(
 		return t;
 	};
 
-	let states = new Map<string, { s: S; m: number }>();
+	const between = (opts.pairs ?? []).map(() => new Float64Array(rows));
+	const captured: States = new Map();
+	let states: States = new Map();
 	const { pity, guaranteed, counter } = plan.start.character;
 	const prior = typeof counter === 'number' ? [0, 1, 2, 3].map((c) => +(c === counter)) : counter;
 	/** A banner's starting 4★ states: as entered, the prior, or none without its objectives. */
@@ -242,37 +291,39 @@ function walk(
 		});
 		return out;
 	};
-	prior.forEach((w, c) => {
-		if (w <= 0) return;
-		for (const [c4, c4g, wc] of start4('character'))
-			for (const [w4, w4g, ww] of start4('weapon'))
-				for (const [r4, , wr] of start4('chronicled')) {
-					const s = enter(
-						{
-							i: 0,
-							cp: pity,
-							cg: +guaranteed,
-							c,
-							wp: plan.start.weapon.pity,
-							wg: +plan.start.weapon.guaranteed,
-							rp: plan.start.chronicled.pity,
-							c4,
-							c4g,
-							w4,
-							w4g,
-							r4,
-							k: 0,
-							a: 0,
-							b: 0,
-							fp: 0,
-							chart: 'A',
-							x: 0
-						},
-						0
-					);
-					if (s) states.set(keyOf(s), { s, m: w * wc * ww * wr });
-				}
-	});
+	if (opts.init) states = new Map(opts.init);
+	else
+		prior.forEach((w, c) => {
+			if (w <= 0) return;
+			for (const [c4, c4g, wc] of start4('character'))
+				for (const [w4, w4g, ww] of start4('weapon'))
+					for (const [r4, , wr] of start4('chronicled')) {
+						const s = enter(
+							{
+								i: 0,
+								cp: pity,
+								cg: +guaranteed,
+								c,
+								wp: plan.start.weapon.pity,
+								wg: +plan.start.weapon.guaranteed,
+								rp: plan.start.chronicled.pity,
+								c4,
+								c4g,
+								w4,
+								w4g,
+								r4,
+								k: 0,
+								a: 0,
+								b: 0,
+								fp: 0,
+								chart: 'A',
+								x: 0
+							},
+							0
+						);
+						if (s) states.set(keyOf(s), { s, m: w * wc * ww * wr });
+					}
+		});
 
 	/** Milestones of objective s.i already reached in state s. */
 	const reachedIn = (s: S, m: number): boolean => {
@@ -283,7 +334,16 @@ function walk(
 		if (local < o.a + o.b) return local - o.a < o.b - s.b;
 		return false;
 	};
+	/** Milestone m (in plan order) reached in state s. */
+	const passed = (s: S, m: number): boolean =>
+		s.i === objs.length || m < flat[s.i] || (m < flat[s.i] + countOf(objs[s.i]) && reachedIn(s, m));
 	const record = (N: number) => {
+		if (!Number.isFinite(maxN)) return;
+		(opts.pairs ?? []).forEach(([k, j], x) => {
+			const sums = new Sums(1);
+			for (const { s, m } of states.values()) if (passed(s, k) && !passed(s, j)) sums.add(0, m);
+			between[x][N] = sums.get(0);
+		});
 		const below = new Float64Array(count);
 		for (const { s, m } of states.values()) {
 			for (let x = flat[s.i]; x < count; x++) if (!reachedIn(s, x)) below[x] += m;
@@ -314,6 +374,13 @@ function walk(
 		const next = new Map<string, { s: S; m: number }>();
 		const add = (s: S, m: number) => {
 			if (m === 0) return;
+			if (opts.stopAt !== undefined && passed(s, opts.stopAt)) {
+				const k = keyOf(s);
+				const e = captured.get(k);
+				if (e) e.m += m;
+				else captured.set(k, { s, m });
+				return;
+			}
 			if (s.i === objs.length) {
 				done.add(s.x, m);
 				return;
@@ -423,8 +490,9 @@ function walk(
 			}
 		}
 		states = next;
+		if (!Number.isFinite(maxN) && !states.size) break;
 		record(N);
 		tracked.forEach((_, j) => (copies[j][N] = copies[j][N - 1] + gain[j]));
 	}
-	return { p, q, parts, copies, dist, gain: copyGain };
+	return { p, q, parts, copies, dist, gain: copyGain, captured, between };
 }

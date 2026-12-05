@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+	computeAfter,
 	computeFourStars,
 	computePlan,
 	formatProb,
+	given,
 	probAt,
+	readAt,
 	type MilestoneResult,
 	type PlanResult
 } from '#lib/engine/index.js';
@@ -14,6 +17,10 @@ import {
 	objectiveColor
 } from '../components/charts/palette';
 import {
+	assumedIn,
+	assumedOutcomeSteps,
+	assumedSeries,
+	canAssume,
 	chain,
 	copiesAt,
 	copyNote,
@@ -23,11 +30,13 @@ import {
 	fourStarItems,
 	fourStarRows,
 	fourStarStatus,
+	laterThan,
 	outcomesAt,
 	pmfAt,
 	pmfProbAt,
 	pullsNeeded,
 	quantileOf,
+	refOf,
 	seriesOf,
 	tableRows,
 	xMax
@@ -184,6 +193,79 @@ describe('where you will end up', () => {
 	it('is empty without milestones', () => {
 		const res = computePlan({ ...toPlanInput(defaultPlan()), objectives: [] });
 		expect(outcomesAt(res, 100)).toEqual([]);
+	});
+});
+
+describe('a milestone assumed reached (PLAN.md §2.12)', () => {
+	/** C0–C2, then A1 + B1, then another C0: something follows the two-weapon objective. */
+	function plan3() {
+		const p: UiPlan = defaultPlan();
+		const weapon = newWeapon();
+		weapon.secondary = { name: '', current: 0, target: 1 };
+		const ids = [p.objectives[0].id, weapon.id];
+		p.objectives = [{ ...newCharacter(), target: 2 }, weapon, newCharacter(ids)];
+		const input = toPlanInput(p);
+		return { input, res: computePlan(input) };
+	}
+
+	it('can be any chain milestone with one after it', () => {
+		const { res } = plan3();
+		const labels = (ms: MilestoneResult[]) => ms.map((m) => m.label);
+		const [c0, c1, c2, , , complete, d0] = res.milestones;
+		expect(labels(res.milestones.filter((m) => canAssume(res, m)))).toEqual(
+			labels([c0, c1, c2, complete])
+		);
+		expect(canAssume(res, d0)).toBe(false);
+		expect(labels(laterThan(res, c1))).toEqual(labels(res.milestones.slice(2)));
+		expect(labels(laterThan(res, complete))).toEqual(labels([d0]));
+		expect(assumedIn(res, refOf(c1))).toBe(c1);
+		expect(assumedIn(res, { objectiveId: c1.objectiveId, level: 5 })).toBeNull();
+		expect(assumedIn(res, refOf(res.milestones[3]))).toBeNull();
+	});
+
+	it('within the same count, marks what it implies and reads the rest given it', () => {
+		const { res } = plan3();
+		const series = seriesOf(res);
+		const k = res.milestones[1];
+		const shown = assumedSeries(res, series, { k, mode: 'same', rest: null });
+		expect(shown.map((s) => !!s.assumed)).toEqual([true, true, false, false, false, false, false]);
+		expect(shown.map((s) => s.color)).toEqual(series.map((s) => s.color));
+		for (const s of shown.filter((s) => !s.assumed)) {
+			const j = res.milestones.find((m) => m.id === s.m.id)!;
+			expect(s.m.from).toBe(k.possibleFrom);
+			for (const N of [0, k.possibleFrom, 150, 300, 500])
+				expect(readAt(s.m, N), `${s.m.label} N=${N}`).toEqual(given(probAt(j, N), probAt(k, N)));
+		}
+	});
+
+	it('within the same count, where you end up from it sums to 1, and waits for it to be possible', () => {
+		const { res } = plan3();
+		const series = seriesOf(res);
+		const k = res.milestones[1];
+		const a = { k, mode: 'same' as const, rest: null };
+		expect(assumedOutcomeSteps(res, series, a, k.possibleFrom - 1)).toBeNull();
+		for (let N = k.possibleFrom; N <= 700; N += 7) {
+			const steps = assumedOutcomeSteps(res, series, a, N)!;
+			expect(steps[0].id).toBe(k.id);
+			const sum = steps.reduce((t, x) => t + x.prob.p, 0);
+			expect(Math.abs(sum - 1), `N=${N}`).toBeLessThan(1e-12);
+			for (const x of steps) expect(Math.abs(x.prob.p + x.prob.q - 1)).toBeLessThan(1e-12);
+		}
+	});
+
+	it('in pulls after it, starts the outcomes at it and keeps the colors', () => {
+		const { input, res } = plan3();
+		const series = seriesOf(res);
+		const k = res.milestones[1];
+		const rest = computeAfter(input, refOf(k))!;
+		const a = { k, mode: 'after' as const, rest };
+		const shown = assumedSeries(res, series, a);
+		expect(shown.filter((s) => !s.assumed).map((s) => s.m)).toEqual(rest.milestones);
+		const steps = assumedOutcomeSteps(res, series, a, 200)!;
+		expect(steps[0]).toMatchObject({ id: k.id, label: k.label, color: series[1].color });
+		expect(Math.abs(steps.reduce((t, x) => t + x.prob.p, 0) - 1)).toBeLessThan(1e-12);
+		// At 0 pulls after it, it is exactly where you are.
+		expect(assumedOutcomeSteps(res, series, a, 0)![0].prob.exact).toBe('one');
 	});
 });
 

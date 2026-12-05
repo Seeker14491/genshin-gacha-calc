@@ -6,15 +6,19 @@
 	// the §3 display rules. The gold line is the pull count the results read at: it starts at the
 	// budget and can be dragged anywhere; the budget stays, dashed, while it is elsewhere, and
 	// clicking it goes back. The x frame is shared with pulls needed (frame.ts).
+	// With a milestone assumed reached (PLAN.md §2.12) the curves are those after it: chances given
+	// it within the same count, cumulative only and drawn from where it becomes possible; or in pulls
+	// counted from it.
 	import { scaleLinear } from 'd3-scale';
 	import { line } from 'd3-shape';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { formatProb, probAt, type Precision, type Prob } from '#lib/engine/index.js';
+	import { formatProb, readAt, type Precision, type Prob } from '#lib/engine/index.js';
 	import {
 		crossing,
 		pmfAt,
 		pmfProbAt,
 		unitWords,
+		type Assumption,
 		type Series,
 		type Unit
 	} from '#lib/state/results.js';
@@ -25,6 +29,7 @@
 		unit,
 		variant = 'objectives',
 		series,
+		assumption = null,
 		at,
 		budget,
 		xmax,
@@ -37,6 +42,8 @@
 		unit: Unit;
 		variant?: 'objectives' | 'copies';
 		series: Series[];
+		/** A milestone assumed reached: the series are those after it. */
+		assumption?: Assumption | null;
 		/** The pull count the results read at (the gold line). */
 		at: number | null;
 		/** The plan's budget, drawn dashed while `at` is elsewhere. */
@@ -53,7 +60,11 @@
 
 	const u = $derived(unitWords(unit));
 	const uid = $props.id();
-	let mode = $state<'cdf' | 'pmf'>('cdf');
+	let picked = $state<'cdf' | 'pmf'>('cdf');
+	/** Chances given a milestone within the same count are no distribution: no per-pull view. */
+	const givenMode = $derived(assumption?.mode === 'same');
+	const mode = $derived(givenMode ? 'cdf' : picked);
+	const after = $derived(assumption?.mode === 'after' ? assumption.k.label : null);
 	const hidden = new SvelteSet<string>();
 	/**
 	 * The hidden milestones still in the plan, and never all of them: removing the one shown could
@@ -124,7 +135,7 @@
 		const pts: [number, number][] = [];
 		if (mode === 'cdf') {
 			const last = Math.min(xmax, m.guaranteedFrom);
-			for (let N = 0; N <= last; N++) pts.push([N, drawn(s, N)]);
+			for (let N = m.from ?? 0; N <= last; N++) pts.push([N, drawn(s, N)]);
 			if (last < xmax) pts.push([xmax, topOf(s)]);
 		} else {
 			const lo = Math.max(0, m.pmf.start - 1);
@@ -136,9 +147,15 @@
 		return line()(pts.map(([n, v]) => [x(n), y(v)])) ?? '';
 	}
 
-	const valueAt = (s: Series, N: number): Prob =>
-		mode === 'cdf' ? probAt(s.m, N) : pmfProbAt(s.m, N);
-	const plotValue = (s: Series, N: number) => (mode === 'cdf' ? valueAt(s, N).p : pmfAt(s.m, N));
+	/** Null where a chance given a milestone is not defined. */
+	const valueAt = (s: Series, N: number): Prob | null =>
+		mode === 'cdf' ? readAt(s.m, N) : pmfProbAt(s.m, N);
+	const plotValue = (s: Series, N: number) =>
+		mode === 'cdf' ? (readAt(s.m, N)?.p ?? null) : pmfAt(s.m, N);
+	const valueText = (s: Series, N: number) => {
+		const v = valueAt(s, N);
+		return v ? formatProb(v, precision).text : '—';
+	};
 
 	// Direct labels: at most four series, at their 50% crossing (else 75% / 25%), skipping any that
 	// would collide. The legend and tooltip carry the rest.
@@ -226,9 +243,7 @@
 		hoverN === null
 			? ''
 			: `${hoverN} ${u.many}: ` +
-					visible
-						.map((s) => `${s.m.label} ${formatProb(valueAt(s, hoverN!), precision).text}`)
-						.join(', ')
+					visible.map((s) => `${s.m.label} ${valueText(s, hoverN!)}`).join(', ')
 	);
 	const summary = $derived(
 		`Chance of reaching each ${variant === 'copies' ? '4★ ' : ''}milestone by number of ${u.many}, ${series.length} milestones, 0 to ${xmax} ${u.many}.`
@@ -237,7 +252,9 @@
 		mode === 'cdf'
 			? variant === 'copies'
 				? 'Chance of reaching each 4★ milestone'
-				: 'Chance of reaching each milestone'
+				: assumption
+					? 'Chance of reaching each later milestone'
+					: 'Chance of reaching each milestone'
 			: unit === 'fates'
 				? 'Chance it takes exactly this many fates'
 				: 'Chance of reaching it on exactly this pull'
@@ -246,17 +263,23 @@
 
 <figure class="flex grow flex-col gap-3" aria-labelledby="curves-title-{uid}">
 	<div class="flex flex-wrap items-center justify-between gap-2">
-		<h2 id="curves-title-{uid}" class="text-base font-semibold">{title}</h2>
-		<Segmented
-			legend="Curve"
-			legendHidden
-			size="sm"
-			bind:value={mode}
-			options={[
-				{ value: 'cdf', label: 'Cumulative' },
-				{ value: 'pmf', label: `Per ${u.one}` }
-			]}
-		/>
+		<h2 id="curves-title-{uid}" class="text-base font-semibold">
+			{title}{#if assumption}<span class="font-normal text-muted">
+					{` ${givenMode ? 'given' : 'after'} ${assumption.k.label}`}
+				</span>{/if}
+		</h2>
+		{#if !givenMode}
+			<Segmented
+				legend="Curve"
+				legendHidden
+				size="sm"
+				bind:value={picked}
+				options={[
+					{ value: 'cdf', label: 'Cumulative' },
+					{ value: 'pmf', label: `Per ${u.one}` }
+				]}
+			/>
+		{/if}
 	</div>
 
 	{#if series.length > 1}
@@ -331,7 +354,9 @@
 					</text>
 				{/each}
 				<line x1={0} x2={iw} y1={ih} y2={ih} class="stroke-axis" stroke-width="1" />
-				<text x={iw} y={ih + 32} text-anchor="end" class="fill-muted text-[11px]">{u.many}</text>
+				<text x={iw} y={ih + 32} text-anchor="end" class="fill-muted text-[11px]">
+					{u.many}{after ? ` after ${after}` : ''}
+				</text>
 
 				{#each visible as s (s.m.id)}
 					<g
@@ -418,16 +443,19 @@
 						stroke-width="1"
 					/>
 					{#each visible as s (s.m.id)}
-						<circle
-							class="series stroke-surface"
-							style:--sl={s.color.light}
-							style:--sd={s.color.dark}
-							style:fill="var(--s)"
-							cx={x(hoverN)}
-							cy={y(plotValue(s, hoverN))}
-							r="4"
-							stroke-width="2"
-						/>
+						{@const v = plotValue(s, hoverN)}
+						{#if v !== null}
+							<circle
+								class="series stroke-surface"
+								style:--sl={s.color.light}
+								style:--sd={s.color.dark}
+								style:fill="var(--s)"
+								cx={x(hoverN)}
+								cy={y(v)}
+								r="4"
+								stroke-width="2"
+							/>
+						{/if}
 					{/each}
 				{/if}
 			</g>
@@ -521,7 +549,7 @@
 							style:--sd={s.color.dark}
 						>
 							<span class="h-0.5 w-3 shrink-0 rounded-full bg-(--s)"></span>
-							<strong class="tabular-nums">{formatProb(valueAt(s, hoverN), precision).text}</strong>
+							<strong class="tabular-nums">{valueText(s, hoverN)}</strong>
 							<span class="text-muted">{s.m.label}</span>
 						</li>
 					{/each}
@@ -530,7 +558,11 @@
 		{/if}
 	</div>
 	<p class="text-xs text-muted">
-		{#if mode === 'cdf'}
+		{#if givenMode}
+			Each curve starts where {assumption!.k.label} becomes possible, and need not rise all the way: more
+			{u.many} also count the ways of reaching {assumption!.k.label} late, with fewer left. Dots at the
+			top (100% line): guaranteed from there.
+		{:else if mode === 'cdf'}
 			{variant === 'copies'
 				? 'Each curve levels off at its dot, where the plan’s pulls end.'
 				: 'Dots at the top (100% line): guaranteed from there.'}

@@ -1,5 +1,5 @@
 // Public engine API. Pure TypeScript: runs in the worker, in Node tests and on the main thread.
-export { computePlan } from './plan/compute';
+export { computeAfter, computePlan } from './plan/compute';
 export {
 	defaultFourStarRole,
 	FEATURED_COUNT,
@@ -14,11 +14,13 @@ export {
 	betweenAt,
 	GUARANTEED,
 	probAt,
+	readAt,
 	type Between,
 	type Prob,
 	type Exact,
 	type Curve
 } from './dist/prob';
+export { GIVEN_FLOOR_MAX, given, givenCurve } from './dist/given';
 export { mean, quantile, type Dist } from './dist/pmf';
 export { formatProb, sci, type Precision, type FormattedProb, type SupportInfo } from './format';
 export { longRunFeaturedRate, counterPrior, type Counter } from './model/character';

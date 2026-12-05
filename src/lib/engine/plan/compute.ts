@@ -4,11 +4,15 @@
 //
 // In Starglitter mode the curves come from the cost-domain composer (cost.ts) and its support walk
 // (support-sg.ts), in fates.
+//
+// computeAfter(input, ref) gives the curves after a chain milestone, in pulls counted from it
+// (after.ts, PLAN.md §2.12).
 import { FFT_FLOOR } from '../dist/cost';
 import { cumulative, DistAccumulator, end, total, type Dist } from '../dist/pmf';
 import type { Between } from '../dist/prob';
 import { MODEL_VERSION } from '../model/params';
 import { explainMinE, minEDecision } from '../model/weapon';
+import { restOfPlan } from './after';
 import { composeObjective, initialOffsets, type PlanCache } from './compose';
 import { composeSgObjective, initialSgContext } from './cost';
 import { initialCarries, objectiveSpecKey, weaponStartState, type ModelSettings } from './kernels';
@@ -24,6 +28,7 @@ import {
 import { initialSpans, supportStep } from './support';
 import { fatesFor, starglitterSupport } from './support-sg';
 import type {
+	MilestoneRef,
 	MilestoneResult,
 	PlanInput,
 	PlanResult,
@@ -72,10 +77,52 @@ export function runPlan(
 	};
 }
 
+/**
+ * The curves after `ref`, a milestone on the plan's chain, in pulls counted from the pull that
+ * reached it (PLAN.md §2.12): each later milestone's, with the ids and objective indices it has in
+ * the whole plan. Null with input errors, in Starglitter mode, or when `ref` names no chain
+ * milestone.
+ */
+export function computeAfter(
+	input: PlanInput,
+	ref: MilestoneRef,
+	cache?: PlanCache
+): PlanResult | null {
+	const { plan } = normalizePlan(input);
+	if (!plan) return null;
+	const model: ModelSettings = { counter2Win: plan.counter2Win };
+	const rest = restOfPlan(plan, ref, model);
+	if (!rest) return null;
+	const { milestones, progress } = pullCurves(rest.plan, model, cache, rest);
+	return {
+		modelVersion: MODEL_VERSION,
+		unit: 'pulls',
+		ok: true,
+		issues: [],
+		milestones,
+		strategies: weaponStrategies(rest.plan).map((x) => ({
+			...x,
+			objectiveIndex: x.objectiveIndex + rest.first
+		})),
+		progress
+	};
+}
+
 interface Curves {
 	milestones: MilestoneResult[];
 	progress: WeaponProgressResult[];
 }
+
+/**
+ * Where a plan's objectives sit in a larger one: the rest of a plan after a milestone (after.ts)
+ * starts at objective `first`, `offset` milestones into it.
+ */
+interface Placement {
+	first: number;
+	offset: number;
+}
+
+const WHOLE: Placement = { first: 0, offset: 0 };
 
 /** One of an objective's curves (`curveCount`) with its support. */
 interface Composed {
@@ -84,13 +131,23 @@ interface Composed {
 	guaranteedFrom: number;
 }
 
-/** Adds objective i's curves to the results: its milestones, then a two-weapon one's progress. */
-function addCurves(out: Curves, o: NormObjective, i: number, curves: Composed[], floor?: number) {
+/**
+ * Adds objective i's curves to the results: its milestones, then a two-weapon one's progress.
+ * `offset` continues the milestone ids of an objective that starts part of the way (after.ts).
+ */
+function addCurves(
+	out: Curves,
+	o: NormObjective,
+	i: number,
+	curves: Composed[],
+	floor?: number,
+	offset = 0
+) {
 	const count = milestoneCount(o);
 	const labels = milestoneLabels(o);
 	curves.slice(0, count).forEach((c, m) => {
 		out.milestones.push({
-			id: `${o.id}#${m + 1}`,
+			id: `${o.id}#${m + 1 + offset}`,
 			objectiveId: o.id,
 			objectiveIndex: i,
 			...labels[m],
@@ -140,7 +197,8 @@ function between(first: Composed, then: Composed, never: number): Between {
 function pullCurves(
 	plan: NormalizedPlan,
 	model: ModelSettings,
-	cache: PlanCache | undefined
+	cache: PlanCache | undefined,
+	place: Placement = WHOLE
 ): Curves {
 	const out: Curves = { milestones: [], progress: [] };
 	let offsets = initialOffsets(plan);
@@ -161,7 +219,7 @@ function pullCurves(
 			}
 			return { pmf, possibleFrom, guaranteedFrom };
 		});
-		addCurves(out, o, i, curves);
+		addCurves(out, o, place.first + i, curves, undefined, i === 0 ? place.offset : 0);
 		offsets = stage.next;
 		spans = support.next;
 	});
