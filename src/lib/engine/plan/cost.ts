@@ -1,23 +1,30 @@
 // Composition in Starglitter mode (PLAN.md §2.6), in whole Starglitter.
 //
-// A milestone reached at the plan's 5★ pull J needs the budget to cover R = 5J − (4★ refunds before
-// J) − (5★ refunds before J): Starglitter is spent only after it arrives, and between 5★s the need
-// only grows (a pull costs 5 and refunds at most 5). Earlier checkpoints can need more than the
-// last one only when a 5★ comes within a few pulls of a large refund. A short last interval is
-// handled exactly against the previous 5★'s refund (the requirement is then the previous
-// checkpoint's plus whatever that refund does not cover); headroom from older refunds and across
-// objectives is ignored, and the simulator measures the error.
+// The 5★ pull J needs the budget to cover D = 5J − (4★ refunds before J) − (5★ refunds before J),
+// and a milestone reached there needs R = the largest D up to J: Starglitter is spent only after it
+// arrives, and between 5★s the need only grows (a pull costs 5 and refunds at most 5). An earlier
+// checkpoint can need more than the last one only when a 5★ comes within a few pulls of a large
+// refund. Within an objective the model looks one 5★ back: a short last interval is handled exactly
+// against the previous 5★'s refund (the requirement is then the previous checkpoint's plus whatever
+// that refund does not cover); headroom from older refunds is ignored, and the simulator measures
+// the error.
 //
-// Offsets carried between objectives are the deficit after the objective's refunds, per carried
-// state κ. Within an objective, for each κ and kernel branch, the local pull distribution B_n of
-// the n-th 5★ is stepped as in pull mode, then mapped to its local deficit through Q_L, the
-// distribution of the objective's 4★ refunds over its first L pulls. 5★ refunds before the n-th
-// 5★ follow from n: target copies are known per milestone, and a character objective's losses
-// number n − (copies so far). Their refund depends on the plan's losses before the objective,
-// carried as a marginal distribution. A Chronicled objective on a character path counts its misses
-// the same way, from a fresh pool of the wish's other 5★ characters; on a weapon path, and for
-// weapon objectives, every 5★ pays the same.
-import { convolveEach, negate, shift } from '../dist/cost';
+// Carried between objectives, per carried state κ, is the deficit O = 5·pulls − refunds received,
+// split by its headroom H: the requirement so far is O + H (`Headroom`). A later milestone with
+// local requirement L, counted from the deficit, needs O + max(H, L), so never less than the 5★ that
+// ended the objective before. The objective's end leaves headroom e + max(0, H − L), where e is what
+// its last 5★ leaves: its own refund, plus h − Δ after a short last interval that cost Δ less than
+// the refund h before it (`EndSlot`).
+//
+// Within an objective, for each κ and kernel branch, the local pull distribution B_n of the n-th 5★
+// is stepped as in pull mode, then mapped to its local deficit through Q_L, the distribution of the
+// objective's 4★ refunds over its first L pulls. 5★ refunds before the n-th 5★ follow from n: target
+// copies are known per milestone, and a character objective's losses number n − (copies so far).
+// Their refund depends on the plan's losses before the objective, carried as a marginal
+// distribution. A Chronicled objective on a character path counts its misses the same way, from a
+// fresh pool of the wish's other 5★ characters; on a weapon path, and for weapon objectives, every
+// 5★ pays the same.
+import { clampDist, convolveEach, negate, shift } from '../dist/cost';
 import {
 	convolve,
 	DistAccumulator,
@@ -46,7 +53,7 @@ import {
 	type ModelSettings,
 	type ObjectiveKernel
 } from './kernels';
-import { curveCount, type NormObjective } from './normalize';
+import { curveCount, milestoneCount, type NormObjective } from './normalize';
 import type { OffsetEntry as Offset, Offsets } from './compose';
 
 /**
@@ -73,7 +80,7 @@ export interface SgContext {
 export interface SgStage {
 	/** Requirement R (Starglitter) of each of the objective's curves (`curveCount`). */
 	milestones: Dist[];
-	/** Deficit after the objective's refunds, per carried state. */
+	/** Deficit after the objective's refunds, per carried state, by headroom (`headroomClass`). */
 	next: Offsets;
 	context: SgContext;
 	/** An FFT was used, here or earlier: values below `FFT_FLOOR` are not resolved. */
@@ -192,26 +199,39 @@ function deficitOf(B: Dist, Q: RefundTable, n: number, loss: number): Dist {
  */
 const SHORT = 15;
 
+/** The least local requirement: the objective's first pull. */
+const FIRST_PULL = STARGLITTER.perFate;
+
 /**
+ * The net cost Δ = 5x − (4★ refunds over the x pulls) of a short interval between two 5★s, over
+ * x ≤ SHORT weighted by f(x) (its mass is P(short)). A pull refunds at most 5, so Δ ≥ 0.
+ *
  * The requirement at the n-th 5★ is max(D_{n−1}, D_n), and D_n = D_{n−1} − h + Δ with h the
- * (n−1)-th 5★'s refund and Δ = 5x − (4★ refunds over the x pulls between). So after a short
- * interval it is D_{n−1} + max(0, Δ − h). K_h is the distribution of max(0, Δ − h) over x ≤ SHORT,
- * weighted by f(x) (its mass is P(short)). Headroom left from two refunds back, and across
- * objectives, is ignored.
+ * (n−1)-th 5★'s refund. So after a short interval it is D_{n−1} + max(0, Δ − h) (`excess`), which
+ * leaves max(0, h − Δ) above the deficit. Within an objective, headroom from two refunds back is
+ * ignored; the objective's first 5★ looks back at the requirement carried in instead (`Headroom`).
  */
-function headroomKernel(h: number, short: Dist, Q: RefundTable, loss: number): Dist {
+function shortCost(short: Dist, Q: RefundTable, loss: number): Dist {
 	const p = new Float64Array(STARGLITTER.perFate * (short.start + short.p.length) + 1);
 	for (let i = 0; i < short.p.length; i++) {
 		const x = short.start + i;
 		// The (n−1)-th 5★ pull and the x − 1 after it, less that 5★ pull's share (see deficitOf).
 		for (const { q, w } of rowsAt(Q, x - loss)) {
 			for (let k = 0; k < q.p.length; k++) {
-				const c = Math.max(0, STARGLITTER.perFate * x - (q.start + k) - h);
-				p[c] += short.p[i] * w * q.p[k];
+				p[STARGLITTER.perFate * x - (q.start + k)] += short.p[i] * w * q.p[k];
 			}
 		}
 	}
 	return trim({ start: 0, p });
+}
+
+/** K_h, the distribution of max(0, Δ − h). */
+const excess = (cost: Dist, h: number) => clampDist(shift(cost, -h), 0, Infinity);
+
+/** Δ − h where Δ ≥ h: the part of K_h after which nothing of h is left over. */
+function spent(cost: Dist, h: number): Dist {
+	const from = Math.max(0, h - cost.start);
+	return trim({ start: cost.start + from - h, p: cost.p.slice(from) });
 }
 
 /** Mixture Σ_h P(h)·K_h. */
@@ -222,20 +242,107 @@ function mixKernel(h: Dist, kernelOf: (h: number) => Dist): Dist {
 }
 
 /**
- * lossBefore[m][n − 1] = P(the n-th 5★ brings copy m + 1 and the one before it was a loss): after
- * n − 1 5★s, m copies and a guarantee (a guarantee means the last 5★ was lost).
+ * Carried states in Starglitter mode hold the deficit O, split by the headroom H above it: the
+ * requirement so far is O + H (`OffsetEntry.headroom`). A later milestone with local requirement L,
+ * counted from the deficit, needs O + max(H, L). L is never below the first pull, so H up to that
+ * never counts and is kept as 0.
  */
-function lossBefore(copies: number, start: CharState, model: ModelSettings): Float64Array[] {
+const headroomClass = (H: number) => (H <= FIRST_PULL ? 0 : H);
+
+/**
+ * Terms of the headroom bookkeeping below this are dropped. Starglitter mode resolves nothing below
+ * `FFT_FLOOR` (10⁻¹²), and an objective has far fewer than 10⁶ such terms.
+ */
+const NEGLIGIBLE = 1e-22;
+
+/**
+ * Deficits by headroom, ascending. A local requirement l needs O + max(H, l): O + l for the classes
+ * it covers (H ≤ l, summed by `covered`), and O + H, whatever l is, for the rest.
+ */
+class Headroom {
+	readonly top: number;
+	readonly classes: { H: number; O: Dist; mass: number }[];
+	private readonly sums: Dist[] = [];
+
+	constructor(byH: Iterable<[number, Dist]>) {
+		this.classes = [...byH].map(([H, O]) => ({ H, O, mass: total(O) })).sort((a, b) => a.H - b.H);
+		this.top = this.classes.at(-1)?.H ?? 0;
+	}
+
+	static of(members: Offset[]): Headroom {
+		const acc = new Map<number, DistAccumulator>();
+		for (const m of members)
+			for (const [H, O] of m.headroom ?? [[0, m.dist]]) {
+				let a = acc.get(H);
+				if (!a) acc.set(H, (a = new DistAccumulator()));
+				a.add(O, 1);
+			}
+		return new Headroom([...acc].map(([H, a]) => [H, a.toDist()]));
+	}
+
+	/** The deficits of the classes with H ≤ l, summed; null if none. */
+	covered(l: number): Dist | null {
+		let i = -1;
+		while (i + 1 < this.classes.length && this.classes[i + 1].H <= l) i++;
+		if (i < 0) return null;
+		for (let j = this.sums.length; j <= i; j++) {
+			if (!j) this.sums.push(this.classes[0].O);
+			else {
+				const acc = new DistAccumulator();
+				acc.add(this.sums[j - 1], 1);
+				acc.add(this.classes[j].O, 1);
+				this.sums.push(acc.toDist());
+			}
+		}
+		return this.sums[i];
+	}
+
+	/** Σ_l p_l · (covered(l) + l) over the values l of a local requirement below `top`. */
+	coveredAt(lows: { l: number; p: number }[]): Dist {
+		const acc = new DistAccumulator();
+		for (const { l, p } of lows) {
+			const c = this.covered(l);
+			if (c) acc.add(shift(c, l), p);
+		}
+		return acc.toDist();
+	}
+}
+
+/** L's values from T on. */
+function from(L: Dist, T: number): Dist {
+	const i = Math.max(0, T - L.start);
+	return i === 0 ? L : trim({ start: L.start + i, p: L.p.slice(i) });
+}
+
+/**
+ * L's values below T, which can fall under a headroom H < T. What they weigh is at most their
+ * chance, so those below `NEGLIGIBLE` are left out.
+ */
+function below(L: Dist, T: number): { l: number; p: number }[] {
+	const out: { l: number; p: number }[] = [];
+	for (let i = 0; i < L.p.length && L.start + i < T; i++)
+		if (L.p[i] >= NEGLIGIBLE) out.push({ l: L.start + i, p: L.p[i] });
+	return out;
+}
+
+/**
+ * lossBefore[m][c][n − 1] = P(the n-th 5★ brings copy m + 1, the one before it was a loss, and the
+ * counter is c): after n − 1 5★s, m copies, a guarantee (a guarantee means the last 5★ was lost)
+ * and counter c. The guaranteed copy keeps the counter, so for the last copy c is the end state's.
+ */
+function lossBefore(copies: number, start: CharState, model: ModelSettings): Float64Array[][] {
 	const r = radianceRates(model.counter2Win);
 	const bound = 2 * copies;
-	const out = Array.from({ length: copies }, () => new Float64Array(bound));
+	const out = Array.from({ length: copies }, () =>
+		Array.from({ length: 4 }, () => new Float64Array(bound))
+	);
 	let states = new Map<string, { k: number; s: CharState; p: number }>([
 		[`0|${+start.guaranteed}${start.counter}`, { k: 0, s: start, p: 1 }]
 	]);
 	for (let n = 1; n <= bound && states.size; n++) {
 		const next = new Map<string, { k: number; s: CharState; p: number }>();
 		for (const { k, s, p } of states.values()) {
-			if (s.guaranteed) out[k][n - 1] += p;
+			if (s.guaranteed) out[k][s.counter][n - 1] += p;
 			for (const o of characterOutcomes(s, r)) {
 				const k2 = o.featured ? k + 1 : k;
 				if (k2 === copies) continue;
@@ -263,6 +370,38 @@ interface Step {
 	short: Dist | null;
 }
 
+/**
+ * A local requirement at the n-th 5★ by its last interval: long, or short after a loss (characters)
+ * or after a 5★ whose refund is known (a target copy, a weapon). Each has its interval's mass.
+ */
+interface Parts {
+	long: Dist;
+	afterLoss?: Dist;
+	afterKnown?: Dist;
+}
+
+/**
+ * The completing 5★'s local requirement, as `Parts`, for the end states. A short last interval
+ * after a refund h is split: where Δ ≥ h (`spent`), the objective's last refund is all the headroom
+ * it leaves; where Δ < h, h − Δ more is left, and `pre` (D_{n−1}, with the refunds before it) is the
+ * requirement. `refund` is h's distribution, or h.
+ */
+interface EndParts {
+	long: Dist;
+	afterLoss?: { spent: Dist; pre: Dist; refund: Dist };
+	afterKnown?: { spent: Dist; pre: Dist; refund: number };
+}
+
+/**
+ * An end state's local requirement: `bulk`, after which the headroom is the objective's last refund
+ * e, and by h, `pre` after a short interval that cost Δ < h, leaving e + h − Δ.
+ */
+interface EndSlot {
+	carry: Carry;
+	bulk: DistAccumulator;
+	pre: Map<number, DistAccumulator>;
+}
+
 export function composeSgObjective(
 	o: NormObjective,
 	offsets: Offsets,
@@ -278,6 +417,8 @@ export function composeSgObjective(
 			: refundTable(banner, ctx.t, ctx.poolDrops, eventPool4(ctx.pools, o.kind), ctx.trioDrops);
 	const skip = fiveStarPullLoss(banner);
 	const count = curveCount(o);
+	// The milestone that completes the objective, whose requirement is carried on.
+	const last = milestoneCount(o) - 1;
 	// Every 5★ pays the same (weapons), or target copies and losses pay by ownership (characters).
 	const flat = o.kind === 'weapon' || (chronicled && o.path === 'weapon');
 	let fft = fftBefore;
@@ -286,8 +427,8 @@ export function composeSgObjective(
 	let refunds: RefundsAt;
 	let maxN = 0;
 	// Carried states the kernel can't tell apart (each kernel reads only its own banner's part of the
-	// carry) share their local deficits. Their offsets are summed for the milestones; only their end
-	// states stay apart.
+	// carry) share their local requirements. Their offsets are summed for the milestones; only their
+	// end states stay apart.
 	const groups = new Map<string, { carry: Carry; kernel: ObjectiveKernel; members: Offset[] }>();
 	for (const member of offsets.values()) {
 		const { char, weapon, chron } = member.carry;
@@ -305,14 +446,16 @@ export function composeSgObjective(
 		}
 		g.members.push(member);
 	}
-	const kernelsByH = new Map<number, Dist>();
-	let shortInterval: Dist | null = null;
-	const K = (h: number) => {
-		let k = kernelsByH.get(h);
-		if (!k) kernelsByH.set(h, (k = headroomKernel(h, shortInterval!, Q, skip)));
+	let cost: Dist | null = null;
+	const kernels = new Map<string, Dist>();
+	const memo = (key: string, make: () => Dist) => {
+		let k = kernels.get(key);
+		if (!k) kernels.set(key, (k = make()));
 		return k;
 	};
-	const lossKernels: Dist[] = [];
+	/** K_h, and its `spent` part. */
+	const K = (h: number) => memo(`K${h}`, () => excess(cost!, h));
+	const S = (h: number) => memo(`S${h}`, () => spent(cost!, h));
 	let T: number[] = [];
 	// Losses (or Chronicled misses) draw on the standard 5★s, owned by the plan's losses before, or
 	// on the wish's other 5★ characters, fresh.
@@ -328,11 +471,15 @@ export function composeSgObjective(
 	} else {
 		refunds = (n) => pointMass(-STARGLITTER.weapon5 * n);
 	}
-	/** Headroom kernel when the previous 5★ was the objective's ℓ-th loss. */
-	const lossKernel = (l: number) =>
-		(lossKernels[l] ??= mixKernel(pool.nextRefund(lossesBefore, l - 1), K));
+	/** The refund of the objective's ℓ-th loss. */
+	const lossRefund = (l: number) => pool.nextRefund(lossesBefore, l - 1);
+	/** K_h, and its `spent` part, when the previous 5★ was the objective's ℓ-th loss. */
+	const lossK = (l: number) => memo(`LK${l}`, () => mixKernel(lossRefund(l), K));
+	const lossS = (l: number) => memo(`LS${l}`, () => mixKernel(lossRefund(l), S));
+	// The objective's last 5★ is the last target copy, or a weapon.
+	const lastRefund = flat ? STARGLITTER.weapon5 : T[o.copies] - T[o.copies - 1];
 
-	/** D_{n−1} ∗ K_h, shared by the milestones and carried states that need it. */
+	/** D_{n−1} ∗ k, shared by the milestones and carried states that need it. */
 	const shortCache = new Map<Step, Map<Dist, Dist>>();
 	const afterShort = (prev: Step, k: Dist) => {
 		let byK = shortCache.get(prev);
@@ -342,7 +489,7 @@ export function composeSgObjective(
 		return D;
 	};
 	const milestoneAcc = Array.from({ length: count }, () => new DistAccumulator());
-	const nextAcc = new Map<string, { carry: Carry; acc: DistAccumulator }>();
+	const nextAcc = new Map<string, { carry: Carry; byH: Map<number, DistAccumulator> }>();
 	const lossesAcc = new Float64Array(maxN + 1);
 	let pulls = 0;
 	// Steps by first interval and n: the same for every κ with that first interval.
@@ -351,18 +498,102 @@ export function composeSgObjective(
 	for (const { carry, kernel, members } of groups.values()) {
 		const mass = members.reduce((a, m) => a + total(m.dist), 0);
 		const local = Array.from({ length: count }, () => new DistAccumulator());
-		const ends = new Map<string, { carry: Carry; acc: DistAccumulator }>();
-		const fromLoss =
-			o.kind === 'character'
-				? lossBefore(o.copies, carry.char, model)
-				: o.kind === 'chronicled' && !flat
-					? chronicledChain(o).afterMiss
-					: null;
+		const ends = new Map<string, EndSlot>();
+		const byCounter = o.kind === 'character' ? lossBefore(o.copies, carry.char, model) : null;
+		const fromLoss = byCounter
+			? byCounter.map((cs) => cs.reduce((a, c) => a.map((x, i) => x + c[i])))
+			: o.kind === 'chronicled' && !flat
+				? chronicledChain(o).afterMiss
+				: null;
+		/**
+		 * Of weight w at the n-th 5★, copy m + 1 of a character, the part whose 5★ before was a loss;
+		 * for the objective's end, the part that ends in `end`.
+		 */
+		const afterLoss = (n: number, m: number, w: number, end?: Carry) => {
+			if (!fromLoss || n === 1) return 0;
+			if (m === 0) return w;
+			const x = byCounter && end ? byCounter[m][end.char.counter] : fromLoss[m];
+			return Math.min(w, x[n - 1] ?? 0);
+		};
 		const short = { start: 1, p: kernel.interval.p.slice(0, SHORT) };
 		const long = { start: SHORT + 1, p: kernel.interval.p.slice(SHORT) };
-		shortInterval ??= short;
+		cost ??= shortCost(short, Q, skip);
 		let cache = steps.get(kernel.first);
 		if (!cache) steps.set(kernel.first, (cache = []));
+		const partsCache = new Map<number, Parts>();
+		/** The local requirement at the n-th 5★, copy m + 1 of a character, by its last interval. */
+		const partsAt = (n: number, m: number): Parts => {
+			const key = n * 64 + (flat ? 0 : m);
+			let parts = partsCache.get(key);
+			if (parts) return parts;
+			const step = cache[n];
+			// Refunds before this 5★: the copies before milestone m (characters), n − 1 weapons.
+			const before = flat ? refunds(n - 1, 0) : refunds(n - 1, m);
+			if (!step.short) parts = { long: convolve(before, step.all) };
+			else {
+				// Long last interval: D_n. Short: D_{n−1} (before its refund h) + max(0, Δ − h), the
+				// previous 5★ being the objective's ℓ-th loss, or copy m with a known refund.
+				const prev = cache[n - 1];
+				const after = (refunded: Dist, k: Dist) => convolve(refunded, afterShort(prev, k));
+				parts = { long: convolve(before, step.long) };
+				if (flat) parts.afterKnown = after(refunds(n - 2, 0), K(STARGLITTER.weapon5));
+				else {
+					// With n − 1 copies before, there was no loss.
+					if (n - 2 >= m) parts.afterLoss = after(refunds(n - 2, m), lossK(n - 1 - m));
+					if (m > 0) parts.afterKnown = after(refunds(n - 2, m - 1), K(T[m] - T[m - 1]));
+				}
+			}
+			partsCache.set(key, parts);
+			return parts;
+		};
+		/** Adds the local requirement at the n-th 5★ with weight w, wl of it after a loss. */
+		const add = (acc: DistAccumulator, parts: Parts, w: number, wl: number) => {
+			acc.add(parts.long, w);
+			if (parts.afterLoss && wl > 0) acc.add(parts.afterLoss, wl);
+			if (parts.afterKnown && w - wl > 0) acc.add(parts.afterKnown, w - wl);
+		};
+		const endCache: EndParts[] = [];
+		/** `partsAt(n, last)`, split for the end states. */
+		const endPartsAt = (n: number): EndParts => {
+			if (endCache[n]) return endCache[n];
+			const parts: EndParts = { long: partsAt(n, last).long };
+			if (cache[n].short) {
+				const prev = cache[n - 1];
+				const split = (refunded: Dist, s: Dist) => ({
+					spent: convolve(refunded, afterShort(prev, s)),
+					pre: convolve(refunded, prev.all)
+				});
+				const h = flat ? STARGLITTER.weapon5 : T[last] - T[last - 1];
+				if (!flat && n - 2 >= last) {
+					const l = n - 1 - last;
+					parts.afterLoss = { ...split(refunds(n - 2, last), lossS(l)), refund: lossRefund(l) };
+				}
+				if (flat || last > 0)
+					parts.afterKnown = { ...split(refunds(n - 2, flat ? 0 : last - 1), S(h)), refund: h };
+			}
+			return (endCache[n] = parts);
+		};
+		/** Adds the completing 5★'s local requirement to an end state, weight w, wl of it after a loss. */
+		const addEnd = (slot: EndSlot, parts: EndParts, w: number, wl: number) => {
+			slot.bulk.add(parts.long, w);
+			const pre = (h: number, d: Dist, weight: number) => {
+				// Only a refund above the least Δ can be left over.
+				if (h <= cost!.start || !weight) return;
+				let acc = slot.pre.get(h);
+				if (!acc) slot.pre.set(h, (acc = new DistAccumulator()));
+				acc.add(d, weight);
+			};
+			if (parts.afterLoss && wl > 0) {
+				const { spent, pre: d, refund } = parts.afterLoss;
+				slot.bulk.add(spent, wl);
+				for (let i = 0; i < refund.p.length; i++) pre(refund.start + i, d, wl * refund.p[i]);
+			}
+			if (parts.afterKnown && w - wl > 0) {
+				const { spent, pre: d, refund } = parts.afterKnown;
+				slot.bulk.add(spent, w - wl);
+				pre(refund, d, w - wl);
+			}
+		};
 		for (let n = 1; n <= kernel.nMax; n++) {
 			if (!cache[n]) {
 				if (n === 1) {
@@ -383,66 +614,76 @@ export function composeSgObjective(
 					cache[n] = { B: acc.toDist(), all: all.toDist(), long: l, short: s };
 				}
 			}
-			const step = cache[n];
 			for (let m = 0; m < count; m++) {
 				const w = kernel.milestone[m][n - 1];
-				if (!w) continue;
-				// Refunds before this 5★: the copies before milestone m (characters), n − 1 weapons.
-				const before = flat ? refunds(n - 1, 0) : refunds(n - 1, m);
-				if (!step.short) {
-					local[m].add(convolve(before, step.all), w);
-					continue;
-				}
-				// Long last interval: D_n. Short: D_{n−1} (before its refund h) + max(0, Δ − h).
-				const prev = cache[n - 1];
-				local[m].add(convolve(before, step.long), w);
-				if (!flat) {
-					// The previous 5★ was the objective's ℓ-th loss, or copy m with a known refund.
-					const wl = m === 0 ? w : Math.min(w, fromLoss![m][n - 1] ?? 0);
-					if (wl > 0) {
-						const D = afterShort(prev, lossKernel(n - 1 - m));
-						local[m].add(convolve(refunds(n - 2, m), D), wl);
-					}
-					if (w - wl > 0) {
-						const D = afterShort(prev, K(T[m] - T[m - 1]));
-						local[m].add(convolve(refunds(n - 2, m - 1), D), w - wl);
-					}
-				} else {
-					const D = afterShort(prev, K(STARGLITTER.weapon5));
-					local[m].add(convolve(refunds(n - 2, 0), D), w);
-				}
+				if (w) add(local[m], partsAt(n, m), w, afterLoss(n, m, w));
 			}
+			// The end states carry the requirement of the milestone that completes the objective.
 			for (const e of kernel.ends) {
 				const w = e.byN[n - 1];
 				if (!w) continue;
 				let slot = ends.get(e.key);
-				if (!slot) ends.set(e.key, (slot = { carry: e.carry, acc: new DistAccumulator() }));
-				const after = flat ? refunds(n, 0) : refunds(n, o.copies);
-				slot.acc.add(convolve(after, step.all), w);
+				if (!slot)
+					ends.set(e.key, (slot = { carry: e.carry, bulk: new DistAccumulator(), pre: new Map() }));
+				addEnd(slot, endPartsAt(n), w, afterLoss(n, last, w, e.carry));
 				if (o.kind === 'character') lossesAcc[n - o.copies] += mass * w;
 				pulls += mass * w * pullSum(kernel, n);
 			}
 		}
-		const endList = [...ends.values()];
-		const endDists = endList.map((e) => e.acc.toDist());
+
+		// Milestone m needs O + max(H, L_m). Where L_m is at least every headroom carried in (`top`),
+		// that is O + L_m, one convolution for all; below, each headroom's deficits move by max(H, l).
 		const alone = members.length === 1;
+		const carried = Headroom.of(members);
+		const { top } = carried;
 		let Y = members[0].dist;
 		if (!alone) {
 			const sum = new DistAccumulator();
 			for (const m of members) sum.add(m.dist, 1);
 			Y = sum.toDist();
 		}
-		const r = convolveEach(Y, [...local.map((acc) => acc.toDist()), ...(alone ? endDists : [])]);
+		// Each end state's terms: a local requirement L and the headroom e it leaves, with weights. A
+		// short last interval that cost Δ < h leaves e = lastRefund + h − Δ, with probability P(Δ).
+		const floor = (acc: DistAccumulator) => clampDist(acc.toDist(), FIRST_PULL, Infinity);
+		const endList = [...ends.values()].map(({ carry: end, bulk, pre }) => ({
+			end,
+			terms: [
+				{ L: floor(bulk), leaves: [{ e: lastRefund, w: 1 }] },
+				...[...pre].map(([h, acc]) => ({
+					L: floor(acc),
+					leaves: [...Array(h - cost!.start).keys()]
+						.map((i) => ({ e: lastRefund + h - cost!.start - i, w: cost!.p[i] ?? 0 }))
+						.filter((x) => x.w > 0)
+				}))
+			]
+		}));
+		const endBig = endList.flatMap(({ terms }) => terms.map(({ L }) => from(L, top)));
+		const Ls = local.map(floor);
+		const r = convolveEach(Y, [...Ls.map((L) => from(L, top)), ...(alone ? endBig : [])]);
 		fft ||= r.fft;
-		local.forEach((_, m) => milestoneAcc[m].add(r.dists[m], 1));
-		for (const member of members) {
-			let e = r.dists.slice(count);
-			if (!alone) {
-				const re = convolveEach(member.dist, endDists);
-				fft ||= re.fft;
-				e = re.dists;
+		Ls.forEach((L, m) => {
+			const acc = milestoneAcc[m];
+			acc.add(r.dists[m], 1);
+			const lows = below(L, top);
+			acc.add(carried.coveredAt(lows), 1);
+			// O + H, with the chance that L < H.
+			for (const { H, O, mass } of carried.classes) {
+				const p = lows.reduce((a, x) => (x.l < H ? a + x.p : a), 0);
+				if (p * mass >= NEGLIGIBLE) acc.add(shift(O, H), p);
 			}
-			endList.forEach(({ carry: end }, i) => {
+		});
+		// An end state with local requirement L that leaves e: O + L − e, and headroom e, plus what is
+		// left of H where L < H.
+		for (const member of members) {
+			let big = r.dists.slice(count);
+			if (!alone) {
+				const re = convolveEach(member.dist, endBig);
+				fft ||= re.fft;
+				big = re.dists;
+			}
+			const own = alone ? carried : Headroom.of([member]);
+			let i = 0;
+			for (const { end, terms } of endList) {
 				// The end state, with this member's part of the carry that the kernel passed through.
 				const next: Carry =
 					o.kind === 'character'
@@ -452,14 +693,42 @@ export function composeSgObjective(
 							: { ...member.carry, chron: end.chron };
 				const key = carryKey(next);
 				let slot = nextAcc.get(key);
-				if (!slot) nextAcc.set(key, (slot = { carry: next, acc: new DistAccumulator() }));
-				slot.acc.add(e[i], 1);
-			});
+				if (!slot) nextAcc.set(key, (slot = { carry: next, byH: new Map() }));
+				const { byH } = slot;
+				const put = (H: number, d: Dist, w: number) => {
+					let acc = byH.get(headroomClass(H));
+					if (!acc) byH.set(headroomClass(H), (acc = new DistAccumulator()));
+					acc.add(d, w);
+				};
+				for (const { L, leaves } of terms) {
+					// Where L covers H: O + L − e, headroom e.
+					const lows = below(L, top);
+					const V = new DistAccumulator();
+					V.add(big[i++], 1);
+					V.add(own.coveredAt(lows), 1);
+					const covered = V.toDist();
+					for (const { e, w } of leaves) put(e, shift(covered, -e), w);
+					// Where L = l < H: O + H − c with headroom c = e + H − l, whatever the rest of l.
+					for (const { H, O, mass } of own.classes) {
+						const byC = new Map<number, number>();
+						for (const { l, p } of lows)
+							if (l < H)
+								for (const { e, w } of leaves)
+									byC.set(e + H - l, (byC.get(e + H - l) ?? 0) + p * w);
+						for (const [c, w] of byC) if (w * mass >= NEGLIGIBLE) put(c, shift(O, H - c), w);
+					}
+				}
+			}
 		}
 	}
 
 	const next: Offsets = new Map();
-	for (const [key, { carry, acc }] of nextAcc) next.set(key, { carry, dist: acc.toDist() });
+	for (const [key, { carry, byH }] of nextAcc) {
+		const headroom = new Map([...byH].map(([H, acc]) => [H, acc.toDist()]));
+		const sum = new DistAccumulator();
+		for (const d of headroom.values()) sum.add(d, 1);
+		next.set(key, { carry, dist: sum.toDist(), headroom });
+	}
 	let losses = ctx.losses;
 	if (o.kind === 'character') {
 		const lossMass = lossesAcc.reduce((a, b) => a + b, 0);

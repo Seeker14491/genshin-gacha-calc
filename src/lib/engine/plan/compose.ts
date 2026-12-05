@@ -21,6 +21,11 @@ import { curveCount, type NormalizedPlan, type NormObjective } from './normalize
 export interface OffsetEntry {
 	carry: Carry;
 	dist: Dist;
+	/**
+	 * Starglitter mode (cost.ts): `dist` split by headroom, the requirement so far less the deficit.
+	 * Left out, all of it is at 0.
+	 */
+	headroom?: Map<number, Dist>;
 }
 
 /** Offset distribution per carried state, keyed by `carryKey`. */

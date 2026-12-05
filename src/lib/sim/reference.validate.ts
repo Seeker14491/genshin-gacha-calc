@@ -54,10 +54,17 @@ interface Scenario {
 }
 
 const start = (
-	o: { pity?: number; g?: boolean; c?: 0 | 1 | 2 | 3 | 'unknown'; wp?: number; rp?: number } = {}
+	o: {
+		pity?: number;
+		g?: boolean;
+		c?: 0 | 1 | 2 | 3 | 'unknown';
+		wp?: number;
+		wg?: boolean;
+		rp?: number;
+	} = {}
 ) => ({
 	character: { pity: o.pity ?? 0, guaranteed: o.g ?? false, counter: o.c ?? 1 },
-	weapon: { pity: o.wp ?? 0, guaranteed: false },
+	weapon: { pity: o.wp ?? 0, guaranteed: o.wg ?? false },
 	chronicled: { pity: o.rp ?? 0 }
 });
 
@@ -258,6 +265,35 @@ describe(`Starglitter on: error under ${BUDGET_PP} pp beyond noise`, () => {
 				start: start({ pity: 20, wp: 30, rp: 40 })
 			}),
 			runs: 1.5e6
+		},
+		// An objective that ends on a 5★ whose refund the next one's first pulls spend (§2.6).
+		{
+			name: 'C0 → C1, Unknown counter, then R1 + R1 from weapon pity 67 guaranteed, t = 0.5',
+			input: sgPlan([char('c', 0, 1), weapon('w', 1, 1)], 0.5, {
+				start: start({ c: 'unknown', wp: 67, wg: true })
+			}),
+			runs: 1e6
+		},
+		{
+			name: 'R1, then C0 from pity 89 guaranteed, t = 0.5',
+			input: sgPlan([weapon('w', 1), char('c', -1, 0)], 0.5, {
+				start: start({ pity: 89, g: true })
+			}),
+			runs: 1e6
+		},
+		{
+			name: 'R1 from weapon pity 79 guaranteed, then C0 → C1 from pity 85 guaranteed, t = 0.5',
+			input: sgPlan([weapon('w', 1), char('c', 0, 1)], 0.5, {
+				start: start({ pity: 85, g: true, wp: 79, wg: true })
+			}),
+			runs: 1e6
+		},
+		{
+			name: 'C0 → C2 from pity 75 guaranteed, Chronicled C0 from pity 85, R1, t = 0.5',
+			input: sgPlan([char('c', 0, 2), chron('r', 'character', -1, 0), weapon('w', 1)], 0.5, {
+				start: start({ pity: 75, g: true, rp: 85 })
+			}),
+			runs: 1e6
 		}
 	];
 	for (const s of scenarios) {

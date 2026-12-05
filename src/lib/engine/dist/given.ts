@@ -27,9 +27,10 @@ function gap(x: Prob, k: Prob) {
 
 /**
  * Whether X, an event inside k, comes out more likely than k beyond the floors and rounding.
- * Starglitter mode's approximations can do that: they ignore headroom across objectives (§2.6), so
- * the objective after a 5★ that refunds can need fewer fates than that 5★ did. Nothing given k is
- * resolved where they do.
+ * Starglitter mode's approximations could do that within an objective, where its milestones are
+ * computed apart and the funding requirement looks one 5★ back (§2.6). Across objectives they
+ * can't: a later objective's requirement starts from the earlier one's. Nothing given k is resolved
+ * where it happens.
  */
 export function exceeds(x: Prob, k: Prob): boolean {
 	if (x.exact || k.exact) return false;

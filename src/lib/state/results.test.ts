@@ -267,35 +267,33 @@ describe('a milestone assumed reached (PLAN.md §2.12)', () => {
 		]);
 	});
 
-	it('in Starglitter mode, resolves nothing where the model puts a step above the one before', () => {
-		// C0 → C1, then both featured weapons from weapon pity 67 with a guarantee: ignoring headroom
-		// across objectives (PLAN.md §2.6), the model has P(either weapon) above P(C1).
-		const input = (starglitter: boolean): PlanInput => ({
-			start: {
-				character: { pity: 0, guaranteed: false, counter: 'unknown' },
-				weapon: { pity: 67, guaranteed: true }
-			},
-			objectives: [
-				{ kind: 'character', id: 'c', name: 'c', current: 0, target: 1 },
-				{
-					kind: 'weapon',
-					id: 'w',
-					primary: { name: 'A', current: 0, target: 1 },
-					secondary: { name: 'B', current: 0, target: 1 }
-				}
-			],
-			...(starglitter && { starglitter: { maxedShare: 0.5 } })
-		});
-		const res = computePlan(input(true));
+	/** C0 → C1, then both featured weapons from weapon pity 67 with a guarantee (maxed share ½). */
+	const refundPlan = (): PlanInput => ({
+		start: {
+			character: { pity: 0, guaranteed: false, counter: 'unknown' },
+			weapon: { pity: 67, guaranteed: true }
+		},
+		objectives: [
+			{ kind: 'character', id: 'c', name: 'c', current: 0, target: 1 },
+			{
+				kind: 'weapon',
+				id: 'w',
+				primary: { name: 'A', current: 0, target: 1 },
+				secondary: { name: 'B', current: 0, target: 1 }
+			}
+		],
+		starglitter: { maxedShare: 0.5 }
+	});
+
+	it('in Starglitter mode, reads the steps after a refund given it', () => {
+		// C1's 10 Starglitter funds the next two pulls, which often bring a weapon from pity 67. The
+		// weapons' requirement starts from C1's (PLAN.md §2.6), so "either weapon" stays under C1.
+		const res = computePlan(refundPlan());
 		const series = seriesOf(res);
 		const c1 = res.milestones[0];
-		expect(probAt(res.progress[0].either, 68).p).toBeGreaterThan(probAt(c1, 68).p);
 		const a = { k: c1, mode: 'same' as const, rest: null };
-		expect(assumedOutcomeSteps(res, series, a, 68)).toBeNull();
 		const later = assumedSeries(res, series, a).filter((s) => !s.assumed);
 		expect(later.map((s) => s.m.label)).toEqual(['A R1', 'B R1', 'A + B']);
-		for (const s of later) expect(readAt(s.m, 68), s.m.label).toBeNull();
-		// The bar reads only where every row does, and then adds up.
 		let read = 0;
 		for (let N = 0; N <= 400; N++) {
 			const steps = assumedOutcomeSteps(res, series, a, N);
@@ -308,11 +306,33 @@ describe('a milestone assumed reached (PLAN.md §2.12)', () => {
 			).toBe(true);
 			expect(Math.abs(steps.reduce((t, x) => t + x.prob.p, 0) - 1), `N=${N}`).toBeLessThan(1e-9);
 		}
-		expect(read).toBeGreaterThan(200);
-		// In pull mode the same plan has no such gap.
-		const pulls = computePlan(input(false));
-		const b = { k: pulls.milestones[0], mode: 'same' as const, rest: null };
-		expect(assumedOutcomeSteps(pulls, seriesOf(pulls), b, 68)).not.toBeNull();
+		// Every budget from C1's "Possible from" on, but where P(C1) is too small for the floors.
+		const tooSmall = [...Array(401).keys()].filter(
+			(N) => N >= c1.possibleFrom && !given(probAt(c1, N), probAt(c1, N))
+		).length;
+		expect(read).toBe(401 - c1.possibleFrom - tooSmall);
+	});
+
+	it('in Starglitter mode, resolves nothing where a step comes out above the one before', () => {
+		// Within an objective the model looks one 5★ back (PLAN.md §2.6), so a step above the one
+		// before can't be ruled out. Raise "either weapon" above C1 at 68 fates to stand for one.
+		const res = computePlan(refundPlan());
+		const c1 = res.milestones[0];
+		const [progress] = res.progress;
+		const cdf = progress.either.cdf.slice();
+		const sf = progress.either.sf.slice();
+		cdf[68] = c1.cdf[68] + 1e-3;
+		sf[68] = 1 - cdf[68];
+		const bent = { ...res, progress: [{ ...progress, either: { ...progress.either, cdf, sf } }] };
+		const series = seriesOf(bent);
+		const a = { k: c1, mode: 'same' as const, rest: null };
+		const later = assumedSeries(bent, series, a).filter((s) => !s.assumed);
+		for (const N of [67, 69]) {
+			expect(assumedOutcomeSteps(bent, series, a, N), `N=${N}`).not.toBeNull();
+			for (const s of later) expect(readAt(s.m, N), `${s.m.label} N=${N}`).not.toBeNull();
+		}
+		expect(assumedOutcomeSteps(bent, series, a, 68)).toBeNull();
+		for (const s of later) expect(readAt(s.m, 68), s.m.label).toBeNull();
 	});
 
 	it('within the same count, reads a copy that does not finish its weapon', () => {

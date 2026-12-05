@@ -182,7 +182,7 @@ export const STARGLITTER_VALIDATION: {
 		{ plan: 'R1', t: 1, maxGap: 0.027, sigma: 0.013 },
 		{ plan: 'R5', t: 0, maxGap: 0.029, sigma: 0.014 },
 		{ plan: 'Both featured weapons at R1', t: 0.5, maxGap: 0.05, sigma: 0.016 },
-		{ plan: 'C1, then R1, then another C0', t: 0.25, maxGap: 0.034, sigma: 0.012 },
+		{ plan: 'C1, then R1, then another C0', t: 0.25, maxGap: 0.032, sigma: 0.008 },
 		{ plan: 'C6', t: 0, maxGap: 0.05, sigma: 0.016 },
 		{ plan: 'C6', t: 0.5, maxGap: 0.035, sigma: 0.015 },
 		{ plan: 'C6', t: 1, maxGap: 0.036, sigma: 0.012 },
@@ -204,8 +204,27 @@ export const STARGLITTER_VALIDATION: {
 		{ plan: 'Chronicled R1', t: 0, maxGap: 0.039, sigma: 0.016 },
 		{ plan: 'Chronicled R1', t: 1, maxGap: 0.016, sigma: 0.01 },
 		{ plan: 'Chronicled R5', t: 0, maxGap: 0.069, sigma: 0.016 },
-		{ plan: 'Chronicled C0, then a Chronicled R1', t: 0, maxGap: 0.07, sigma: 0.015 },
-		{ plan: 'C1, then Chronicled C0, then R1', t: 0.25, maxGap: 0.052, sigma: 0.013 }
+		{ plan: 'Chronicled C0, then a Chronicled R1', t: 0, maxGap: 0.074, sigma: 0.015 },
+		{ plan: 'C1, then Chronicled C0, then R1', t: 0.25, maxGap: 0.052, sigma: 0.013 },
+		{
+			plan: 'C0 → C1 (Unknown counter), then both featured weapons at R1 from weapon pity 67, guaranteed',
+			t: 0.5,
+			maxGap: 0.029,
+			sigma: 0.016
+		},
+		{ plan: 'R1, then C0 from pity 89, guaranteed', t: 0.5, maxGap: 0.028, sigma: 0.016 },
+		{
+			plan: 'R1 from weapon pity 79, guaranteed, then C0 → C1 from pity 85, guaranteed',
+			t: 0.5,
+			maxGap: 0.022,
+			sigma: 0.013
+		},
+		{
+			plan: 'C0 → C2 from pity 75, guaranteed, then Chronicled C0 from pity 85, then R1',
+			t: 0.5,
+			maxGap: 0.023,
+			sigma: 0.016
+		}
 	]
 };
 

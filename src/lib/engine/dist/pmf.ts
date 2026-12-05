@@ -79,8 +79,11 @@ export class DistAccumulator {
 		}
 		const curHi = this.start + this.buf.length - 1;
 		if (lo >= this.start && hi <= curHi) return;
-		const newLo = Math.min(lo, this.start);
-		const newHi = Math.max(hi, curHi);
+		// Each side that grows takes half the length again, so a range widened step by step is copied
+		// a few times, not once a step. `toDist` trims what stays 0.
+		const slack = this.buf.length >> 1;
+		const newLo = lo < this.start ? Math.min(lo, this.start - slack) : this.start;
+		const newHi = hi > curHi ? Math.max(hi, curHi + slack) : curHi;
 		const next = new Float64Array(newHi - newLo + 1);
 		next.set(this.buf, this.start - newLo);
 		this.start = newLo;

@@ -804,8 +804,9 @@ no 10-pull overshoot. Keep an **offset distribution**
 - **Carried state** is the character state (pity, g, c), the weapon state (pity, g) and the
   Chronicled pity. After the first objective on a banner only *c* varies, so with Starglitter off
   |κ| ≤ 4. Each kernel reads its own banner's part and passes the rest through.
-- **With Starglitter on,** κ also holds the standard-5★ copy histogram and the funding headroom h
-  (§2.6). Both take few values in realistic plans.
+- **With Starglitter on,** the offsets are over Starglitter, each split by its funding headroom
+  (§2.6), and the standard 5★s that earlier losses own travel beside them as a marginal
+  distribution. Neither adds carried states.
 - The benchmark plans in §2.9 include long Starglitter plans, to keep this growth honest.
 
 ```
@@ -854,8 +855,9 @@ at the end.
   pull is affordable and P = **6.6%**. Counting the finishing reward would wrongly give 33.6%.
 
 **Composition** (`plan/cost.ts`), per objective and carried state κ (§2.5):
-- The offset carried between objectives is the **deficit** so far: a distribution over Starglitter
-  (5·pulls − refunds received), per κ.
+- The offset carried between objectives is the **deficit** so far, `O = 5·pulls − refunds
+  received`, split by its **headroom** H: the requirement so far is `O + H`. Per κ it is a joint
+  distribution of (O, H), kept as a distribution of O per H (`OffsetEntry.headroom`).
 - Within an objective, each kernel branch steps the pull distribution `B_n` of its n-th 5★ exactly
   as in pull mode. `B_n` is mapped to the local deficit through the 4★ table: a 5★ at local pull J
   had `L = J − 1 − (n − 1)·c` pulls that could drop a 4★. A 5★ pull carries no 4★ but pushes a due
@@ -870,12 +872,26 @@ at the end.
   `n − 1 − (copies so far)` and come from its wish's own `FiveStarPool`, fresh for the objective; a
   weapon path pays 10 for every 5★. Its 4★ table is the wish's, exact. Nothing about the wish
   carries to the next objective but the Chronicled pity.
-- **One step of headroom.** The last checkpoint dominates unless the last 5★ interval is short. For
-  intervals of at most 15 pulls the requirement is `D_{n−1} + max(0, Δ − h)`, where h is the
-  previous 5★'s refund and Δ the net cost of the interval (5 per pull minus its 4★ refunds). The
-  previous 5★ was either a loss (weighted by the outcome chain) or a known target copy. Headroom
-  from two refunds back, and across objectives, is ignored.
-- Offsets and local deficits are convolved; products above 4 × 10⁶ terms use the FFT (§2.8).
+- **One step of headroom within an objective.** The last checkpoint dominates unless the last 5★
+  interval is short. For intervals of at most 15 pulls the requirement is
+  `D_{n−1} + max(0, Δ − h)`, where h is the previous 5★'s refund and Δ the net cost of the interval
+  (5 per pull minus its 4★ refunds, so Δ ≥ 0). The previous 5★ was either a loss (weighted by the
+  outcome chain) or a known target copy. Headroom from two refunds back is ignored. This gives each
+  milestone a **local requirement** r, counted from the deficit the objective starts at. r is
+  floored at 5, the objective's first pull, which the 4★ table's tails can otherwise undercut
+  slightly.
+- **Headroom across objectives.** A milestone with local requirement r needs `O + max(H, r)`:
+  never less than the requirement the objective started from. The objective's end leaves
+  `H' = e + max(0, H − r)` and `O' = O + max(H, r) − H'`, where r is the completing milestone's and
+  e what its last 5★ leaves: that 5★'s refund (10 for a weapon or a constellation, 0 for a new
+  character), plus `h − Δ` where a short last interval cost less than the refund h before it (then
+  r is `D_{n−1}`). The end states are built from the completing milestone's own parts, so their
+  sum is its curve.
+- Milestones convolve the offsets' total with the part of r at or above the largest H carried in,
+  in one product; below it, each H class moves by `max(H, r)` for each value of r. H up to 5 never
+  binds (r ≥ 5) and is kept as 0. Terms of this bookkeeping under 10⁻²² are dropped, far below
+  the 10⁻¹² floor (§2.8).
+- Offsets and local requirements are convolved; products above 4 × 10⁶ terms use the FFT (§2.8).
 
 **Documented approximations** (Starglitter mode only):
 - The off-banner 4★ pool pays by its expected ownership after the 4★s so far, carried between
@@ -886,7 +902,9 @@ at the end.
   that share no characters that only lowers refunds (copies pulled elsewhere never count); with
   overlapping ones they can run either way (§1.7).
 - 4★ refunds are independent of 5★ timing apart from the fractional pull loss c.
-- Headroom is modeled one step back, within an objective.
+- Within an objective, headroom looks one 5★ back; what older refunds leave is ignored, which can
+  only lower a requirement. The headroom an objective ends with, as the model has it, carries into
+  the next.
 - Earlier losses enter each objective as a marginal distribution, not jointly with its offsets.
 - FFT convolutions do not resolve probabilities below 10⁻¹² (§2.8).
 
@@ -1014,17 +1032,25 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
 - Targets: typical plan (≤ 4 objectives, ≤ 20 milestones) < 50 ms; extreme plan (C6 + R5 + C6 + R5,
   two-weapon R5/R5, Starglitter on) < 500 ms.
 - **Starglitter mode** keeps κ as in pull mode: the standard-5★ histogram is carried as a marginal
-  distribution of losses and headroom is one step back (§2.6), so neither multiplies the states.
-  The cost is in the 4★ tables, one per objective and t, built up to the longest pull count the
-  objective can need (~1,100 pulls for C6, ~1,500 for R5/R5), in the FFT convolutions and in the
-  support walks. Measured in Node, Unknown counter (review fixes, 2026-10-21; the pre-review
-  engine in parentheses, measured the same day, which ran 1–8% slower than in phase 6): cold is a
-  fresh process; warm is after one earlier computation of the same plan at another slider
-  position, as when the slider moves.
+  distribution of losses, and headroom splits each offset rather than adding states (§2.6). The
+  cost is in the 4★ tables, one per objective and t, built up to the longest pull count the
+  objective can need (~1,100 pulls for C6, ~1,500 for R5/R5), in the FFT convolutions, in the
+  headroom classes and in the support walks. Measured in Node, Unknown counter (review fixes,
+  2026-10-21; the pre-review engine in parentheses, measured the same day, which ran 1–8% slower
+  than in phase 6): cold is a fresh process; warm is after one earlier computation of the same
+  plan at another slider position, as when the slider moves.
   - C6 + R5/R5 + C6 + R5/R5 (two-weapon cards): 508–602 ms cold across the slider (436–568),
     **over the 500 ms target at every t**; 426–514 ms warm (360–482). C6 + R5 + C6 + R5 with
     one-weapon cards: 256–314 ms cold (229–323)
   - C6 + R5: 129–150 ms (114–159); R5/R5 alone: 113–140 ms (78–93)
+  - **Headroom across objectives** (2026-12-05, §2.6) made plans of several objectives
+    1.15–1.85× slower. Same machine and harness, before → after, t = 0 cold, then t = ½ and 1
+    warm: C1, R1, C0 67 → 85, 32 → 57 and 24 → 44 ms, so a typical plan's warm runs are now
+    around the 50 ms target rather than well under it; C6 + R5 135 → 155, 85 → 117 and 76 → 91;
+    C6 + R5 + C6 + R5 295 → 423, 207 → 351 and 183 → 297; the two-weapon C6 + R5/R5 + C6 + R5/R5
+    454 → 607, 349 → 531 and 310 → 514, now over the 500 ms target warm too. The added time is
+    the headroom bookkeeping: end states by headroom class, and milestone values below the largest
+    headroom carried in. Dropping its terms under 10⁻¹⁸ instead of 10⁻²² saves only 5–15%.
   - The slider commits on release, and the previous result stays visible (dimmed) meanwhile.
   - The 4★ stream splits when 4★s drop from what they pay (§2.6): the drop types run once per 4★
     count, over 120 trio states at t = 0, and each pull mixes them by the chance of each count.
@@ -1245,23 +1271,23 @@ not a proof for every plan; the brute-force test confirms it on its plans, and a
 wrong would read "> 99.99%" in place of 100%, never the other way.
 
 In Starglitter mode each side's floor is divided by P_k: `(floor_j + 2·floor_k) / P_k`, and the
-value is "—" (not resolved) past 10⁻³. The mode's approximations can also put a step above the one
-before it, as no event can be: they ignore headroom across objectives (§2.6), so the objective after
-a refunding 5★ can need fewer fates than it did. With C0 → C1, then both featured weapons from
-weapon pity 67 with a guarantee, P(either weapon) is above P(C1) at 118 budgets from 1 to 140 fates,
-by up to 1.16 pp. So a chance given k is "—" at each budget where a step on the way from k to j
-exceeds the one before by more than their floors and 10⁻¹² rounding (`exceeds`); the curve breaks
-off there (`resolved`, per budget). The way runs down the chain, with a two-weapon objective's
+value is "—" (not resolved) past 10⁻³. A step above the one before it, as no event can be, also
+reads "—". Across objectives the model can't put one there: each objective's requirement starts
+from the one before (§2.6). Within an objective it can't be ruled out, since each milestone's
+requirement looks one 5★ back on its own, though no plan in the tests has one
+(`plan/starglitter.test.ts`). So a chance given k is "—" at each budget where a step on the way
+from k to j exceeds the one before by more than their floors and 10⁻¹² rounding (`exceeds`); the
+curve breaks off there (`resolved`, per budget). The way runs down the chain, with a two-weapon objective's
 "either weapon finished" before its completion; a copy of one of its weapons leaves the chain
 before the objective and runs through that weapon's earlier copies (A R1 need not finish A), the
 copy that finishes the weapon being checked against "either weapon finished" too (`nesting` in
 `state/results.ts`). The outcome bar reads only where every later milestone does and every step
 from k on holds, so it never shows a value its rows leave out. Pull mode's curves are exact and
-skip the checks. The same gap hides a refund that makes j certain given k: with R1,
-then C0 from character pity 89 with a guarantee (maxed share ½), R1's 10 Starglitter always pays
-for the C0 pull, so P(C0 | R1) is 100% at every budget. The model puts P(C0) above P(R1) from 1 to
-142 fates (twice it within 1 fate), where it reads "—"; from 143 to 148 the two nearly agree and it
-reads "> 99.99%"; from 149, C0's guarantee, exactly 100%.
+skip the checks. A refund that makes j certain given k reads as such: with R1, then C0 from
+character pity 89 with a guarantee (maxed share ½), R1's 10 Starglitter always pays for the C0
+pull, and the model has P(C0) = P(R1) to 10⁻¹³. P(C0 | R1) reads "> 99.99%" from 1 to 148 fates
+and exactly 100% from 149, C0's guarantee. (Before headroom crossed objectives, the model put
+P(C0) above P(R1) from 1 to 142 fates, twice it within 1 fate.)
 
 It is **not a distribution** in N: a larger budget also admits the ways of reaching k late, with
 fewer pulls left. With C0 → C1 from pity 0, Unknown counter, P(C1 | C0) falls at 74 pulls by up to
@@ -1596,7 +1622,8 @@ Setup:
      never early and at most 2 fates late (`plan/support-sg.test.ts`).
    - Starglitter mode, funding: the §2.6 example (pity 73, guaranteed, C0 → C1, t = 0, 1 fate)
      gives exactly 6.6%. The headroom model is checked by the simulator rather than by a
-     brute-force funding DP.
+     brute-force funding DP. Over 13 plans whose objectives end on refunds the next one spends,
+     no step reads above the one before it at any budget (`plan/starglitter.test.ts`).
    - `Q_L` tables against a direct simulation of the 4★ process with real ownership
      (`sim/fourstar.validate.ts`): means within 1%
    - the trio and the Chronicled 4★ list against pull-by-pull walks that track every member's
@@ -2519,6 +2546,21 @@ Prettier 3.10.1 with prettier-plugin-svelte 4.2.0; the commits describe them.
   the chances given it are the plain ones.
 - The oracle gained a stop-at-milestone walk, a walk from given states, and pair sums
   (`bruteForceAfter`, `bruteForceBetween`).
+- **Headroom across objectives** (found by a Codex review of the above). The composer carried only
+  the deficit between objectives, so the objective after a refunding 5★ could need fewer fates
+  than that 5★. With C0 → C1, then both featured weapons from weapon pity 67 guaranteed (t = ½),
+  P(either weapon) sat above P(C1) at 118 budgets, by up to 1.16 pp. Offsets now carry the deficit
+  by headroom (§2.6). Over 13 plans no step reads above the one before at any budget; the old
+  engine had such steps in 4 of them, by up to 4.87 pp. With R1, then C0 from pity 89 guaranteed,
+  P(C0) = P(R1) to 10⁻¹³, as it is in truth.
+- Against the simulator (1 million runs, seed 7), the largest gap before → after: that weapons plan
+  1.46 → 0.12 pp; R1, then C0 from pity 89 guaranteed 4.93 → 0.07; R1 from weapon pity 79
+  guaranteed, then C0 → C1 from pity 85 guaranteed 4.58 → 0.08; C0 → C2 from pity 75 guaranteed,
+  Chronicled C0 from pity 85, R1 1.94 → 0.11. Single objectives are unchanged. Release run
+  (`VALIDATE_SCALE=10`, 2026-12-05): all 35 Starglitter scenarios pass, none outside the support.
+  The four plans above, now in the methodology table, are 0.022–0.029 pp; the earlier plans of
+  several objectives moved by at most 0.004 pp, and the largest gap is still 0.082 pp (C2 at
+  t = 0). The cost is 1.15–1.85× on plans of several objectives (§2.9).
 
 ---
 

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { probAt } from '../dist/prob';
+import { exceeds } from '../dist/given';
+import { probAt, type Curve } from '../dist/prob';
 import { formatProb } from '../format';
+import type { Counter } from '../model/character';
 import { EVENT_POOL } from '../model/params';
 import { PlanCache } from './compose';
 import { computePlan } from './compute';
-import type { Objective, PlanInput } from './types';
+import type { ChronicledPath, Objective, PlanInput, PlanResult } from './types';
 
 /** Narrow no-break space, as `format.ts` uses. */
 const T = '\u202f';
@@ -159,5 +161,160 @@ describe('Starglitter mode (PLAN.md §2.6)', () => {
 				unit: 'fates'
 			}).detail
 		).toBe('Guaranteed from 164 fates, even with the least Starglitter');
+	});
+});
+
+// -- Steps across objectives ------------------------------------------------------------------------
+
+interface Start {
+	pity?: number;
+	g?: boolean;
+	c?: Counter | 'unknown';
+	wp?: number;
+	wg?: boolean;
+	rp?: number;
+}
+const start = (s: Start): PlanInput['start'] => ({
+	character: { pity: s.pity ?? 0, guaranteed: s.g ?? false, counter: s.c ?? 1 },
+	weapon: { pity: s.wp ?? 0, guaranteed: s.wg ?? false },
+	chronicled: { pity: s.rp ?? 0 }
+});
+const weapons = (a: number, b: number, id = 'w', fatePoints?: 1): Objective => ({
+	kind: 'weapon',
+	id,
+	primary: { name: `${id}A`, current: 0, target: a },
+	secondary: { name: `${id}B`, current: 0, target: b },
+	...(fatePoints && { banner: { fatePoints, charted: 'primary' as const } })
+});
+const chron = (path: ChronicledPath, current: number, target: number, id = 'r'): Objective => ({
+	kind: 'chronicled',
+	id,
+	path,
+	name: id,
+	current,
+	target,
+	pool: { characters5: 5, characters4: 4 }
+});
+
+/** Plans whose objectives end on a refund the next one's first pulls can spend. */
+const ACROSS: [string, Objective[], number, Start][] = [
+	[
+		'C0 → C1 (counter Unknown), then R1 + R1 from weapon pity 67 guaranteed',
+		[char(0, 1), weapons(1, 1)],
+		0.5,
+		{ c: 'unknown', wp: 67, wg: true }
+	],
+	['R1, then C0 from pity 89 guaranteed', [weapon(1), char(-1, 0)], 0.5, { pity: 89, g: true }],
+	['C2, R1', [char(-1, 2), weapon(1)], 0.25, {}],
+	['C1, R1, C0', [char(-1, 1), weapon(1), char(-1, 0, 'd')], 0.25, {}],
+	['C6, R5 at t = 0', [char(-1, 6), weapon(5)], 0, {}],
+	['C6, R5 at t = 1', [char(-1, 6), weapon(5)], 1, {}],
+	[
+		'R1 from weapon pity 79 guaranteed, C0 → C1 from pity 85 guaranteed',
+		[weapon(1), char(0, 1)],
+		0.5,
+		{ pity: 85, g: true, wp: 79, wg: true }
+	],
+	[
+		'R1 from weapon pity 70, R1 + R1, C0 from pity 80',
+		[weapon(1), weapons(1, 1, 'v'), char(-1, 0)],
+		0.5,
+		{ pity: 80, wp: 70 }
+	],
+	[
+		'C0 → C2 from pity 75 guaranteed, Chronicled C0 from pity 85, R1',
+		[char(0, 2), chron('character', -1, 0), weapon(1)],
+		0.5,
+		{ pity: 75, g: true, rp: 85 }
+	],
+	[
+		'Chronicled R1 from pity 80, Chronicled C0 → C1',
+		[chron('weapon', 0, 1), chron('character', 0, 1, 's')],
+		0.25,
+		{ rp: 80 }
+	],
+	[
+		'C0 → C1 from pity 88 guaranteed, C0 → C1 (counter 3)',
+		[char(0, 1), char(0, 1, 'd')],
+		0.75,
+		{ pity: 88, g: true, c: 3 }
+	],
+	['R5 from weapon pity 60, C0 → C6', [weapon(5), char(0, 6)], 0.5, { wp: 60 }],
+	[
+		'R2 + R1 with a Fate Point from weapon pity 75 guaranteed, C0',
+		[weapons(2, 1, 'w', 1), char(-1, 0)],
+		0.5,
+		{ wp: 75, wg: true }
+	]
+];
+
+/**
+ * Each step of a plan with the one before it, which it lies inside: copy after copy, and an
+ * objective's first step after the last step of the one before. A two-weapon objective's weapons
+ * finish in either order (PLAN.md §2.2): each weapon's copies follow the step before the objective,
+ * its last copy follows "either", and the whole objective follows both.
+ */
+function steps(r: PlanResult): { before: Curve; after: Curve; label: string }[] {
+	type Step = { curve: Curve; label: string };
+	const out: { before: Curve; after: Curve; label: string }[] = [];
+	const add = (a: Step, b: Step) =>
+		out.push({ before: a.curve, after: b.curve, label: `${a.label} → ${b.label}` });
+	let prev: Step | null = null;
+	for (const i of new Set(r.milestones.map((m) => m.objectiveIndex))) {
+		const ms = r.milestones.filter((m) => m.objectiveIndex === i);
+		const progress = r.progress.find((p) => p.objectiveIndex === i);
+		if (!progress) {
+			for (const m of ms) {
+				const cur = { curve: m, label: m.label };
+				if (prev) add(prev, cur);
+				prev = cur;
+			}
+			continue;
+		}
+		const either = { curve: progress.either, label: 'either' };
+		const complete = ms.find((m) => m.kind === 'complete')!;
+		const all = { curve: complete, label: complete.label };
+		if (prev) add(prev, either);
+		for (const slot of ['primary', 'secondary'] as const) {
+			let before = prev;
+			const copies = ms.filter((m) => m.kind === 'copy' && m.weapon === slot);
+			for (const m of copies.sort((a, b) => a.copy - b.copy)) {
+				const cur = { curve: m, label: m.label };
+				if (before) add(before, cur);
+				before = cur;
+			}
+			add(either, before!);
+			add(before!, all);
+		}
+		add(either, all);
+		prev = all;
+	}
+	return out;
+}
+
+describe('Starglitter mode across objectives (PLAN.md §2.6)', () => {
+	it('never has a step need fewer fates than the step before it', () => {
+		for (const [name, objectives, maxedShare, s] of ACROSS) {
+			const r = computePlan({ start: start(s), objectives, starglitter: { maxedShare } });
+			expect(r.issues.filter((i) => i.severity === 'error')).toEqual([]);
+			const n = Math.max(...r.milestones.map((m) => m.guaranteedFrom));
+			for (const { before, after, label } of steps(r))
+				for (let N = 0; N <= n; N++)
+					if (exceeds(probAt(after, N), probAt(before, N)))
+						expect.fail(`${name}: ${label} at ${N} fates`);
+		}
+	});
+
+	it('pays for the next objective with a refund that arrived before it', () => {
+		// From pity 89, guaranteed, C0 is the next pull, and R1's 10 Starglitter pays for it.
+		const r = computePlan({
+			start: start({ pity: 89, g: true }),
+			objectives: [weapon(1), char(-1, 0)],
+			starglitter: { maxedShare: 0.5 }
+		});
+		const [r1, c0] = r.milestones;
+		expect(c0.guaranteedFrom).toBe(r1.guaranteedFrom);
+		for (let N = 0; N <= c0.guaranteedFrom; N++)
+			expect(Math.abs(probAt(c0, N).p - probAt(r1, N).p)).toBeLessThan(1e-12);
 	});
 });

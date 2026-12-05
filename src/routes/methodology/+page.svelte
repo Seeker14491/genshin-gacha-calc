@@ -741,6 +741,13 @@
 					4★s copy by copy.
 				</li>
 				<li>
+					<strong>Starglitter is spent only after it arrives</strong>, checked at every 5★. What a
+					5★'s refund leaves unspent carries on to the next 5★ and into your next objective, so an
+					objective never needs fewer fates than the one before it. Within one objective,
+					Starglitter left from two 5★s back isn't tracked: a small effect, measured in the
+					simulation below.
+				</li>
+				<li>
 					<strong>Accuracy:</strong> tested across {STARGLITTER_VALIDATION.rows.length} plans against
 					a full pull-by-pull Monte Carlo simulator ({STARGLITTER_VALIDATION.scale}–{2 *
 						STARGLITTER_VALIDATION.scale} million runs each), the curves stay within
