@@ -1258,9 +1258,10 @@ copy that finishes the weapon being checked against "either weapon finished" too
 `state/results.ts`). The outcome bar reads only where every later milestone does and every step
 from k on holds, so it never shows a value its rows leave out. Pull mode's curves are exact and
 skip the checks. The same gap hides a refund that makes j certain given k: with R1,
-then C0 from character pity 89 with a guarantee, R1's 10 Starglitter always pays for the C0 pull,
-but the model puts P(C0) above P(R1) at every budget (twice it within 1 fate), so P(C0 | R1) reads
-"—" rather than 100%.
+then C0 from character pity 89 with a guarantee (maxed share ½), R1's 10 Starglitter always pays
+for the C0 pull, so P(C0 | R1) is 100% at every budget. The model puts P(C0) above P(R1) from 1 to
+142 fates (twice it within 1 fate), where it reads "—"; from 143 to 148 the two nearly agree and it
+reads "> 99.99%"; from 149, C0's guarantee, exactly 100%.
 
 It is **not a distribution** in N: a larger budget also admits the ways of reaching k late, with
 fewer pulls left. With C0 → C1 from pity 0, Unknown counter, P(C1 | C0) falls at 74 pulls by up to
