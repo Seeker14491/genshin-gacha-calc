@@ -264,10 +264,14 @@
 			<h2 id="radiance-title">Capturing Radiance</h2>
 			<p>
 				Introduced in version 5.0, Capturing Radiance is bad-luck protection for losing 50/50s.
-				HoYoverse tells us that it brings the overall 50/50 win rate from 50% to a
-				<strong>consolidated 55%</strong>, and that you can't lose more than three 50/50s in a row.
-				To model the exact rules between those bounds, the calculator uses
-				<strong>OneBST's counter model</strong>, fitted to roughly 4 million post-5.0 pulls.
+				HoYoverse tells us three things: it has a <strong>
+					{pct(RADIANCE.baseRate, 3)} base chance
+				</strong>
+				to trigger, it brings the overall 50/50 win rate from 50% to a
+				<strong>consolidated 55%</strong>, and you can't lose more than three 50/50s in a row.
+				HoYoverse doesn't say how the chance changes in between, so the calculator uses
+				<strong>OneBST's counter model</strong>, worked out from roughly 4 million post-5.0 pulls,
+				with one addition described below the table.
 			</p>
 			<p>
 				Think of Capturing Radiance as a hidden counter from <strong>0 to 3</strong> that tracks your
@@ -308,7 +312,7 @@
 								<td>{share(radiance.featured[c], c === 2 ? 2 : 3)}</td>
 								<td>
 									{#if c < 2}
-										Official {pct(RADIANCE.baseRate, 3)} base rate
+										HoYoverse's {pct(RADIANCE.baseRate, 3)} base rate (OneBST's model: none)
 									{:else if c === 2}
 										Not published; tuned to match the official {pct(RADIANCE.officialLongRun, 0)}
 										long-run rate (adjustable in settings)
@@ -322,7 +326,20 @@
 				</table>
 			</ScrollTable>
 			<p>
-				The only unpublished piece is the win chance at <strong>counter 2</strong>. Setting it to
+				<strong>The one addition to OneBST's model:</strong> OneBST's model (December 2024) has no
+				Capturing Radiance at counters 0 and 1, just an even 50/50. HoYoverse published the {pct(
+					RADIANCE.baseRate,
+					3
+				)} base rate two months later, without saying where it applies. The calculator reads it as the
+				rescue chance on a would-be loss at counters 0 and 1, the lowest counters. That makes the total
+				win chance there 50% + 50% × {pct(RADIANCE.baseRate, 3)} = {share(radiance.featured[0], 3)}.
+				OneBST's data fits either value: wish history doesn't record Capturing Radiance, so at
+				counters 0 and 1 it looks like a normal win. Leaving the base rate out would change no
+				figure on this page by more than a tenth of a percentage point.
+			</p>
+			<p>
+				The only other unpublished number is the win chance at <strong>counter 2</strong>. Setting
+				it to
 				<strong>{pct(DEFAULT_COUNTER2_WIN, 2)}</strong> (about a {pct(radiance.r[2], 1)} rescue chance
 				on a would-be loss) gives <strong>exactly the official {pct(radiance.longRun, 0)}</strong>
 				long-run win rate, and sits comfortably inside OneBST's pre-5.5 estimate (52–62%). Across the
@@ -391,7 +408,7 @@
 			<details class="detail-box">
 				<summary>Math details: the long-run formula &amp; example counter-helper odds</summary>
 				<div class="detail-body">
-					<p>In OneBST's Markov chain, the long-run fraction of 50/50s won is:</p>
+					<p>In the counter model's Markov chain, the long-run fraction of 50/50s won is:</p>
 					<p class="formula">
 						long-run win rate = (1 + w₀) / (2 + a + a·b), where w₀ = ½(1 + r₀), a = ½(1 − r₁), b =
 						½(1 − r₂)
@@ -1008,9 +1025,28 @@
 					</a> pages.
 				</li>
 				<li>
-					<strong>Capturing Radiance counter model:</strong> OneBST's analysis of ~4M post-5.0 pulls
+					<strong>Capturing Radiance counter model:</strong> OneBST's
+					<a
+						class="link"
+						href="https://www.reddit.com/r/Genshin_Impact/comments/1hd1sqa/understanding_genshin_impacts_capturing_radiance/"
+						rel="external noopener"
+					>
+						analysis of ~4M post-5.0 pulls
+					</a>
 					(Reddit, December 2024;
 					<a class="link" href="https://github.com/OneBST" rel="external noopener">GitHub</a>).
+				</li>
+				<li>
+					<strong>Capturing Radiance rates:</strong> HoYoverse's
+					<a
+						class="link"
+						href="https://genshin.hoyoverse.com/en/news/detail/125274"
+						rel="external noopener"
+					>
+						"Capturing Radiance" Mechanic: You Ask, I Answer!
+					</a>
+					(updated February 2025): the {pct(RADIANCE.baseRate, 3)} base rate, the consolidated 55%, and
+					the trigger after three losses in a row.
 				</li>
 				<li>
 					<strong>4★ character/weapon mix and 50/50 diagnostics:</strong>

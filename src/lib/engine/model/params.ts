@@ -44,7 +44,8 @@ export const MAX_PITY_INPUT: Readonly<Record<PityBanner, number>> = {
 /**
  * Capturing Radiance, OneBST counter model (PLAN.md §1.2). Counter 0–3, starts at 1 at v5.0; −1 on a
  * 50/50 win, +1 on a loss, reset to 1 on Radiance; Radiance is certain at counter 3. `baseRate` is
- * the official 0.018%, read as conditional on a would-be loss (r₀ = r₁).
+ * the official 0.018%, read as conditional on a would-be loss (r₀ = r₁). It is our addition:
+ * OneBST's model has no Radiance at counters 0 and 1 (PLAN.md §1.2).
  */
 export const RADIANCE = {
 	baseRate: 0.00018,

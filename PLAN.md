@@ -69,7 +69,12 @@ The Radiance check runs only on a would-be loss, matching the in-game wording "5
 **Structure (OneBST counter model, Reddit, Dec 2024, ~4M post-5.0 pulls):**
 
 - `r_0 = r_1 = 0.018%`: the official "base probability of triggering Capturing Radiance". It is read as
-  conditional on a would-be loss (the Zhihu reading: featured rate 50.009%).
+  conditional on a would-be loss (the Zhihu reading: featured rate 50.009%). This is our addition to
+  OneBST's model, whose diagram has an even 50/50 and no Radiance at counters 0 and 1. HoYoverse
+  published the 0.018% on 2025-02-10, two months after OneBST's post, without saying which counters
+  it applies to. Wish history doesn't record Radiance, so at counters 0 and 1 it looks like a win, and
+  OneBST's data can't tell the two readings apart. Setting r₀ = r₁ = 0 instead moves no number on the
+  Methodology page by more than 0.06 pp (w₂ 54.49% → 54.55% = 6/11 for the 55% long run).
 - `r_3 = 1`. Officially confirmed: three consecutive "lost, then won the guarantee" cycles force
   Radiance.
 - The counter only moves on 50/50s. A guaranteed 5★ leaves it unchanged.
