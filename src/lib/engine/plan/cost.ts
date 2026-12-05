@@ -80,11 +80,25 @@ export interface SgContext {
 export interface SgStage {
 	/** Requirement R (Starglitter) of each of the objective's curves (`curveCount`). */
 	milestones: Dist[];
-	/** Deficit after the objective's refunds, per carried state, by headroom (`headroomClass`). */
-	next: Offsets;
+	/**
+	 * Deficit after the objective's refunds, per carried state, by headroom (`headroomClass`). Null
+	 * if it was computed with no objective after it.
+	 */
+	next: Offsets | null;
 	context: SgContext;
 	/** An FFT was used, here or earlier: values below `FFT_FLOOR` are not resolved. */
 	fft: boolean;
+}
+
+/** Bytes of a stage's probability arrays, which is nearly all it holds. */
+export function sgStageBytes(s: SgStage): number {
+	let n = 0;
+	for (const d of s.milestones) n += d.p.length;
+	for (const e of s.next?.values() ?? []) {
+		n += e.dist.p.length;
+		for (const d of e.headroom?.values() ?? []) n += d.p.length;
+	}
+	return n * Float64Array.BYTES_PER_ELEMENT;
 }
 
 export const initialSgContext = (t: number, pools: EventPools): SgContext => ({
@@ -244,16 +258,57 @@ function mixKernel(h: Dist, kernelOf: (h: number) => Dist): Dist {
 /**
  * Carried states in Starglitter mode hold the deficit O, split by the headroom H above it: the
  * requirement so far is O + H (`OffsetEntry.headroom`). A later milestone with local requirement L,
- * counted from the deficit, needs O + max(H, L). L is never below the first pull, so H up to that
- * never counts and is kept as 0.
+ * counted from the deficit, needs O + max(H, L). The next objective's first pull needs 5 more than
+ * the deficit whatever came before, so H is kept as at least that: every requirement is then at
+ * least O + 5, though the model's L can fall a little below 5, and an end state where it does keeps
+ * the difference as headroom.
  */
-const headroomClass = (H: number) => (H <= FIRST_PULL ? 0 : H);
+const headroomClass = (H: number) => Math.max(H, FIRST_PULL);
 
 /**
- * Terms of the headroom bookkeeping below this are dropped. Starglitter mode resolves nothing below
- * `FFT_FLOOR` (10⁻¹²), and an objective has far fewer than 10⁶ such terms.
+ * Terms of the headroom bookkeeping below this are dropped, and so are the carried deficits'
+ * entries below it at either end. Starglitter mode resolves nothing below `FFT_FLOOR` (10⁻¹²), and
+ * an objective has far fewer than 10⁶ such terms and entries.
  */
 const NEGLIGIBLE = 1e-22;
+
+/**
+ * Headroom classes lighter than this, carried out of an objective, merge into the nearest lower
+ * class that isn't, and an end state's parts lighter than this go to the lowest class among them.
+ * The model's local requirements have long, faint tails, each value of which would otherwise start
+ * a class of its own that every later objective works through. A part moved from H down to H′ keeps
+ * its requirement O + H as (O + H − H′) + H′, so later requirements can only rise, never fall below
+ * an earlier one. Over the tests' plans and §2.9's benchmarks it moves at most 4 × 10⁻¹⁴ of
+ * probability in a plan, under the 10⁻¹² floor.
+ */
+const LIGHT = 1e-16;
+
+/** `byH` with its light classes merged down (see `LIGHT`). */
+function mergeLight(byH: Map<number, Dist>): Map<number, Dist> {
+	const out = new Map<number, DistAccumulator>();
+	let keep: DistAccumulator | null = null;
+	let keptH = 0;
+	for (const [H, d] of [...byH].sort((a, b) => a[0] - b[0])) {
+		if (keep && total(d) < LIGHT) keep.add(shift(d, H - keptH), 1);
+		else {
+			out.set(H, (keep = new DistAccumulator()));
+			keptH = H;
+			keep.add(d, 1);
+		}
+	}
+	return new Map([...out].map(([H, acc]) => [H, acc.toDist()]));
+}
+
+/** d without its entries below `NEGLIGIBLE` at either end; null if nothing is left. */
+function trimNegligible(d: Dist): Dist | null {
+	let lo = 0;
+	let hi = d.p.length - 1;
+	while (lo <= hi && d.p[lo] < NEGLIGIBLE) lo++;
+	while (hi >= lo && d.p[hi] < NEGLIGIBLE) hi--;
+	if (lo > hi) return null;
+	if (lo === 0 && hi === d.p.length - 1) return d;
+	return { start: d.start + lo, p: d.p.slice(lo, hi + 1) };
+}
 
 /**
  * Deficits by headroom, ascending. A local requirement l needs O + max(H, l): O + l for the classes
@@ -272,7 +327,7 @@ class Headroom {
 	static of(members: Offset[]): Headroom {
 		const acc = new Map<number, DistAccumulator>();
 		for (const m of members)
-			for (const [H, O] of m.headroom ?? [[0, m.dist]]) {
+			for (const [H, O] of m.headroom ?? [[FIRST_PULL, m.dist]]) {
 				let a = acc.get(H);
 				if (!a) acc.set(H, (a = new DistAccumulator()));
 				a.add(O, 1);
@@ -402,12 +457,17 @@ interface EndSlot {
 	pre: Map<number, DistAccumulator>;
 }
 
+/**
+ * One objective in Starglitter mode. Without `carryOn` (no objective follows) its end states are
+ * left out: `next` is null.
+ */
 export function composeSgObjective(
 	o: NormObjective,
 	offsets: Offsets,
 	model: ModelSettings,
 	ctx: SgContext,
-	fftBefore: boolean
+	fftBefore: boolean,
+	carryOn: boolean
 ): SgStage {
 	const banner: PityBanner = o.kind;
 	const chronicled = o.kind === 'chronicled';
@@ -622,10 +682,15 @@ export function composeSgObjective(
 			for (const e of kernel.ends) {
 				const w = e.byN[n - 1];
 				if (!w) continue;
-				let slot = ends.get(e.key);
-				if (!slot)
-					ends.set(e.key, (slot = { carry: e.carry, bulk: new DistAccumulator(), pre: new Map() }));
-				addEnd(slot, endPartsAt(n), w, afterLoss(n, last, w, e.carry));
+				if (carryOn) {
+					let slot = ends.get(e.key);
+					if (!slot)
+						ends.set(
+							e.key,
+							(slot = { carry: e.carry, bulk: new DistAccumulator(), pre: new Map() })
+						);
+					addEnd(slot, endPartsAt(n), w, afterLoss(n, last, w, e.carry));
+				}
 				if (o.kind === 'character') lossesAcc[n - o.copies] += mass * w;
 				pulls += mass * w * pullSum(kernel, n);
 			}
@@ -644,13 +709,12 @@ export function composeSgObjective(
 		}
 		// Each end state's terms: a local requirement L and the headroom e it leaves, with weights. A
 		// short last interval that cost Δ < h leaves e = lastRefund + h − Δ, with probability P(Δ).
-		const floor = (acc: DistAccumulator) => clampDist(acc.toDist(), FIRST_PULL, Infinity);
 		const endList = [...ends.values()].map(({ carry: end, bulk, pre }) => ({
 			end,
 			terms: [
-				{ L: floor(bulk), leaves: [{ e: lastRefund, w: 1 }] },
+				{ L: bulk.toDist(), leaves: [{ e: lastRefund, w: 1 }] },
 				...[...pre].map(([h, acc]) => ({
-					L: floor(acc),
+					L: acc.toDist(),
 					leaves: [...Array(h - cost!.start).keys()]
 						.map((i) => ({ e: lastRefund + h - cost!.start - i, w: cost!.p[i] ?? 0 }))
 						.filter((x) => x.w > 0)
@@ -658,7 +722,7 @@ export function composeSgObjective(
 			]
 		}));
 		const endBig = endList.flatMap(({ terms }) => terms.map(({ L }) => from(L, top)));
-		const Ls = local.map(floor);
+		const Ls = local.map((acc) => acc.toDist());
 		const r = convolveEach(Y, [...Ls.map((L) => from(L, top)), ...(alone ? endBig : [])]);
 		fft ||= r.fft;
 		Ls.forEach((L, m) => {
@@ -674,7 +738,7 @@ export function composeSgObjective(
 		});
 		// An end state with local requirement L that leaves e: O + L − e, and headroom e, plus what is
 		// left of H where L < H.
-		for (const member of members) {
+		for (const member of carryOn ? members : []) {
 			let big = r.dists.slice(count);
 			if (!alone) {
 				const re = convolveEach(member.dist, endBig);
@@ -715,19 +779,38 @@ export function composeSgObjective(
 							if (l < H)
 								for (const { e, w } of leaves)
 									byC.set(e + H - l, (byC.get(e + H - l) ?? 0) + p * w);
-						for (const [c, w] of byC) if (w * mass >= NEGLIGIBLE) put(c, shift(O, H - c), w);
+						// Light parts go down to the lowest of their classes, in one (see `LIGHT`).
+						let lightW = 0;
+						let lightC = Infinity;
+						for (const [c, w] of byC) {
+							if (w * mass >= LIGHT) put(c, shift(O, H - c), w);
+							else {
+								lightW += w;
+								lightC = Math.min(lightC, c);
+							}
+						}
+						if (lightW * mass >= NEGLIGIBLE) put(lightC, shift(O, H - lightC), lightW);
 					}
 				}
 			}
 		}
 	}
 
-	const next: Offsets = new Map();
-	for (const [key, { carry, byH }] of nextAcc) {
-		const headroom = new Map([...byH].map(([H, acc]) => [H, acc.toDist()]));
-		const sum = new DistAccumulator();
-		for (const d of headroom.values()) sum.add(d, 1);
-		next.set(key, { carry, dist: sum.toDist(), headroom });
+	let next: Offsets | null = null;
+	if (carryOn) {
+		next = new Map();
+		for (const [key, { carry, byH }] of nextAcc) {
+			const headroom = new Map<number, Dist>();
+			const sum = new DistAccumulator();
+			const merged = mergeLight(new Map([...byH].map(([H, acc]) => [H, acc.toDist()])));
+			for (const [H, merge] of merged) {
+				const d = trimNegligible(merge);
+				if (!d) continue;
+				headroom.set(H, d);
+				sum.add(d, 1);
+			}
+			if (headroom.size) next.set(key, { carry, dist: sum.toDist(), headroom });
+		}
 	}
 	let losses = ctx.losses;
 	if (o.kind === 'character') {

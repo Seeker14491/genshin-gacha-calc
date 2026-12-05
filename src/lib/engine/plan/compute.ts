@@ -241,14 +241,16 @@ function starglitterCurves(
 	// first copy pays nothing), the Event pools, and a Chronicled objective's path and wish.
 	let prefix = `sg${sg.t}|${JSON.stringify({ pools: [standard5, offBanner4, weapon4], model, start: fiveStarStart(plan) })}`;
 	const { objectives } = plan;
-	const requirements = objectives.map((o) => {
+	const requirements = objectives.map((o, i) => {
 		prefix += `/${objectiveSpecKey(o)}${sgSpecKey(o)}`;
+		// The last objective's end states wait until an objective follows it.
+		const carryOn = i < objectives.length - 1;
 		let s = cache?.getSg(prefix);
-		if (!s) {
-			s = composeSgObjective(o, offsets, model, context, fft);
+		if (!s || (carryOn && !s.next)) {
+			s = composeSgObjective(o, offsets, model, context, fft, carryOn);
 			cache?.setSg(prefix, s);
 		}
-		offsets = s.next;
+		if (s.next) offsets = s.next;
 		context = s.context;
 		fft = s.fft;
 		return s.milestones;

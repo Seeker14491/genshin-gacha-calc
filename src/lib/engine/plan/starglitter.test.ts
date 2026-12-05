@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { shift } from '../dist/cost';
 import { exceeds } from '../dist/given';
+import { DistAccumulator, type Dist } from '../dist/pmf';
 import { probAt, type Curve } from '../dist/prob';
 import { formatProb } from '../format';
 import type { Counter } from '../model/character';
 import { EVENT_POOL } from '../model/params';
-import { PlanCache } from './compose';
-import { computePlan } from './compute';
+import { initialOffsets, PlanCache, type Offsets } from './compose';
+import { computePlan, runPlan } from './compute';
+import { composeSgObjective, initialSgContext } from './cost';
 import type { ChronicledPath, Objective, PlanInput, PlanResult } from './types';
 
 /** Narrow no-break space, as `format.ts` uses. */
@@ -131,6 +134,20 @@ describe('Starglitter mode (PLAN.md §2.6)', () => {
 		const fresh = computePlan(custom).milestones.map((m) => [...m.pmf.p]);
 		computePlan(plan(objectives, 0.25), cache);
 		expect(computePlan(custom, cache).milestones.map((m) => [...m.pmf.p])).toEqual(fresh);
+	});
+
+	it('computes a plan the same from its cached stages, with an objective added or removed', () => {
+		const pmfs = (input: PlanInput, cache?: PlanCache) =>
+			computePlan(input, cache).milestones.map((m) => [...m.pmf.p]);
+		const two = plan([char(-1, 1), weapon(1)], 0.25);
+		const three = plan([char(-1, 1), weapon(1), char(-1, 0, 'd')], 0.25);
+		const fresh = [pmfs(two), pmfs(three)];
+		// The last objective's stage is cached without end states, until one follows it.
+		for (const cache of [new PlanCache(), new PlanCache(64, 1)]) {
+			expect(pmfs(two, cache)).toEqual(fresh[0]);
+			expect(pmfs(three, cache)).toEqual(fresh[1]);
+			expect(pmfs(two, cache)).toEqual(fresh[0]);
+		}
 	});
 
 	it('validates the pools', () => {
@@ -317,4 +334,44 @@ describe('Starglitter mode across objectives (PLAN.md §2.6)', () => {
 		for (let N = 0; N <= c0.guaranteedFrom; N++)
 			expect(Math.abs(probAt(c0, N).p - probAt(r1, N).p)).toBeLessThan(1e-12);
 	});
+
+	it('carries the requirement each objective ends with, as deficit and headroom', () => {
+		// R3 from weapon pity 76 with a guarantee, then R1 of another weapon. A weapon refunds 10, so
+		// every end state's headroom is a class of its own: deficit + headroom is the requirement.
+		const { plan: p } = runPlan({
+			start: start({ wp: 76, wg: true }),
+			objectives: [weapon(3), weapon(1, 'v')],
+			starglitter: { maxedShare: 0.5 }
+		});
+		const model = { counter2Win: p!.counter2Win };
+		let offsets = initialOffsets(p!);
+		let context = initialSgContext(0.5, p!.pools);
+		for (const o of p!.objectives) {
+			const stage = composeSgObjective(o, offsets, model, context, false, true);
+			const next: Offsets = stage.next!;
+			const requirement = new DistAccumulator();
+			for (const { dist, headroom } of next.values()) {
+				const sum = new DistAccumulator();
+				for (const [H, O] of headroom!) {
+					expect(H).toBeGreaterThanOrEqual(5);
+					requirement.add(shift(O, H), 1);
+					sum.add(O, 1);
+				}
+				expect(gap(sum.toDist(), dist)).toBeLessThan(1e-18);
+			}
+			expect(gap(requirement.toDist(), stage.milestones.at(-1)!)).toBeLessThan(1e-15);
+			offsets = next;
+			context = stage.context;
+		}
+	});
 });
+
+/** The largest difference between two distributions, entry by entry. */
+function gap(a: Dist, b: Dist): number {
+	let d = 0;
+	const lo = Math.min(a.start, b.start);
+	const hi = Math.max(a.start + a.p.length, b.start + b.p.length);
+	for (let x = lo; x < hi; x++)
+		d = Math.max(d, Math.abs((a.p[x - a.start] ?? 0) - (b.p[x - b.start] ?? 0)));
+	return d;
+}

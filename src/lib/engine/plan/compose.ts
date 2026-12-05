@@ -15,15 +15,15 @@ import {
 	type Carry,
 	type ModelSettings
 } from './kernels';
-import type { SgStage } from './cost';
+import { sgStageBytes, type SgStage } from './cost';
 import { curveCount, type NormalizedPlan, type NormObjective } from './normalize';
 
 export interface OffsetEntry {
 	carry: Carry;
 	dist: Dist;
 	/**
-	 * Starglitter mode (cost.ts): `dist` split by headroom, the requirement so far less the deficit.
-	 * Left out, all of it is at 0.
+	 * Starglitter mode (cost.ts): `dist` split by headroom, the requirement so far less the deficit,
+	 * kept as at least 5 (`headroomClass`). Left out, all of it is at 5.
 	 */
 	headroom?: Map<number, Dist>;
 }
@@ -70,15 +70,21 @@ export function composeObjective(o: NormObjective, offsets: Offsets, model: Mode
 }
 
 /**
+ * Starglitter stages carry their deficits by headroom (cost.ts), a few MiB each in long plans, so
+ * their cache also has a size budget.
+ */
+const SG_CACHE_BYTES = 64 * 2 ** 20;
+
+/**
  * Remembers the stages of recent plans by prefix, so editing objective 3 does not recompute
  * objectives 1–2.
  */
 export class PlanCache {
 	private stages: Lru<Stage>;
 	private sgStages: Lru<SgStage>;
-	constructor(max = 64) {
+	constructor(max = 64, sgBytes = SG_CACHE_BYTES) {
 		this.stages = new Lru(max);
-		this.sgStages = new Lru(max);
+		this.sgStages = new Lru(max, { weigh: sgStageBytes, max: sgBytes });
 	}
 
 	get(key: string): Stage | undefined {

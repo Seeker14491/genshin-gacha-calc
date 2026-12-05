@@ -877,20 +877,27 @@ at the end.
   `D_{n−1} + max(0, Δ − h)`, where h is the previous 5★'s refund and Δ the net cost of the interval
   (5 per pull minus its 4★ refunds, so Δ ≥ 0). The previous 5★ was either a loss (weighted by the
   outcome chain) or a known target copy. Headroom from two refunds back is ignored. This gives each
-  milestone a **local requirement** r, counted from the deficit the objective starts at. r is
-  floored at 5, the objective's first pull, which the 4★ table's tails can otherwise undercut
-  slightly.
+  milestone a **local requirement** r, counted from the deficit the objective starts at.
 - **Headroom across objectives.** A milestone with local requirement r needs `O + max(H, r)`:
   never less than the requirement the objective started from. The objective's end leaves
   `H' = e + max(0, H − r)` and `O' = O + max(H, r) − H'`, where r is the completing milestone's and
   e what its last 5★ leaves: that 5★'s refund (10 for a weapon or a constellation, 0 for a new
   character), plus `h − Δ` where a short last interval cost less than the refund h before it (then
   r is `D_{n−1}`). The end states are built from the completing milestone's own parts, so their
-  sum is its curve.
+  sum is its curve. The last objective's are left out until an objective follows it.
+- **H is at least 5:** an objective's first pull needs 5 more than the deficit, whatever came
+  before. Every requirement is then at least `O + 5`, though the model's r can fall below 5 (the
+  4★ table's tails, or a short last interval after a large refund), and an end state where it does
+  keeps the difference as headroom: with a miss and then two target weapons in three pulls, 15
+  spent and 30 refunded, it carries a deficit of −15 and headroom 20.
 - Milestones convolve the offsets' total with the part of r at or above the largest H carried in,
-  in one product; below it, each H class moves by `max(H, r)` for each value of r. H up to 5 never
-  binds (r ≥ 5) and is kept as 0. Terms of this bookkeeping under 10⁻²² are dropped, far below
-  the 10⁻¹² floor (§2.8).
+  in one product; below it, each H class moves by `max(H, r)` for each value of r. Terms of this
+  bookkeeping under 10⁻²² are dropped, and so are the carried deficits' entries under 10⁻²² at
+  either end. Headroom classes under 10⁻¹⁶ merge down into the nearest heavier lower class,
+  keeping their requirement `O + H` (a higher deficit, less headroom), so later requirements can
+  only rise. r's faint tails would otherwise start a class for each value. Over the tests' plans
+  and §2.9's benchmarks this moves at most 4 × 10⁻¹⁴ of probability in a plan, far below the
+  10⁻¹² floor (§2.8).
 - Offsets and local requirements are convolved; products above 4 × 10⁶ terms use the FFT (§2.8).
 
 **Documented approximations** (Starglitter mode only):
@@ -1043,14 +1050,21 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
     **over the 500 ms target at every t**; 426–514 ms warm (360–482). C6 + R5 + C6 + R5 with
     one-weapon cards: 256–314 ms cold (229–323)
   - C6 + R5: 129–150 ms (114–159); R5/R5 alone: 113–140 ms (78–93)
-  - **Headroom across objectives** (2026-12-05, §2.6) made plans of several objectives
-    1.15–1.85× slower. Same machine and harness, before → after, t = 0 cold, then t = ½ and 1
-    warm: C1, R1, C0 67 → 85, 32 → 57 and 24 → 44 ms, so a typical plan's warm runs are now
-    around the 50 ms target rather than well under it; C6 + R5 135 → 155, 85 → 117 and 76 → 91;
-    C6 + R5 + C6 + R5 295 → 423, 207 → 351 and 183 → 297; the two-weapon C6 + R5/R5 + C6 + R5/R5
-    454 → 607, 349 → 531 and 310 → 514, now over the 500 ms target warm too. The added time is
-    the headroom bookkeeping: end states by headroom class, and milestone values below the largest
-    headroom carried in. Dropping its terms under 10⁻¹⁸ instead of 10⁻²² saves only 5–15%.
+  - **Headroom across objectives** (2026-12-05, §2.6) costs up to 1.75× on plans of several
+    objectives. Same machine and harness, before → after (mean of two runs), t = 0 cold, then
+    t = ½ and 1 warm: C1, R1, C0 68 → 71, 34 → 38 and 25 → 29 ms; C6 + R5 155 → 138, 89 → 98 and
+    68 → 82; C6 + R5 + C6 + R5 296 → 378, 193 → 334 and 156 → 270; the two-weapon
+    C6 + R5/R5 + C6 + R5/R5 478 → 527, 351 → 469 and 316 → 391. The added time is the headroom
+    bookkeeping: end states by headroom class, and milestone values below the largest headroom
+    carried in. Leaving out the last objective's end states and merging light classes (§2.6)
+    keeps it there; as first built, without them, it was 1.15–1.85× and the C6 + R5/R5 plan over
+    the 500 ms target warm too.
+  - The plan cache keeps up to 64 Starglitter stages within 64 MiB of probability arrays, the
+    least recently used going first (`PlanCache`). A stage takes 0.6–1.3 MiB in C1, R1, C0 and
+    up to 7.4 MiB in the C6 + R5/R5 plan, nearly all of it deficits by headroom; the last
+    objective's holds only its curves. Over 16 slider positions the cache held 30 MiB for
+    C1, R1, C0, and the C6 + R5/R5 plan reached the budget with 17 stages. Without headroom
+    they held 4.4 and 92 MiB.
   - The slider commits on release, and the previous result stays visible (dimmed) meanwhile.
   - The 4★ stream splits when 4★s drop from what they pay (§2.6): the drop types run once per 4★
     count, over 120 trio states at t = 0, and each pull mixes them by the chance of each count.
@@ -2560,7 +2574,12 @@ Prettier 3.10.1 with prettier-plugin-svelte 4.2.0; the commits describe them.
   (`VALIDATE_SCALE=10`, 2026-12-05): all 35 Starglitter scenarios pass, none outside the support.
   The four plans above, now in the methodology table, are 0.022–0.029 pp; the earlier plans of
   several objectives moved by at most 0.004 pp, and the largest gap is still 0.082 pp (C2 at
-  t = 0). The cost is 1.15–1.85× on plans of several objectives (§2.9).
+  t = 0). The cost is up to 1.75× on plans of several objectives (§2.9).
+- A Codex review of that change: the Starglitter cache counted stages, not bytes, and would have
+  held 577 MiB over 16 slider positions of the C6 + R5/R5 plan, so it got a 64 MiB budget; the
+  last objective built end states no objective used, now left out until one follows; and the
+  floor of 5 on r dropped Starglitter an end state had kept, now headroom. Its curves moved by
+  at most 3.5 × 10⁻⁶.
 
 ---
 
