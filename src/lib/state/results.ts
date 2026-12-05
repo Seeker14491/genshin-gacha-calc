@@ -2,15 +2,18 @@
 // of the engine output and a budget, so the budget line can be dragged without recomputing.
 import {
 	betweenAt,
+	complement,
 	COPY_CAP,
 	fourStarName,
 	given,
 	givenCurve,
 	GUARANTEED,
+	exceeds,
 	mean,
 	probAt,
 	quantile,
 	readAt,
+	type Curve,
 	type FourStarResult,
 	type FourStarRole,
 	type FourStarType,
@@ -121,6 +124,91 @@ export interface Assumption {
 }
 
 /**
+ * The chain as events each inside the one before: its milestones, with a two-weapon objective's
+ * "either weapon finished" before its completion.
+ */
+function ladder(result: PlanResult): { curve: Curve; m?: MilestoneResult }[] {
+	const progress = new Map(result.progress.map((x) => [x.objectiveIndex, x]));
+	return chain(result).flatMap((m) => {
+		const two = progress.get(m.objectiveIndex);
+		return two ? [{ curve: two.either }, { curve: m, m }] : [{ curve: m, m }];
+	});
+}
+
+/** Per budget, whether the model has the events from k to a milestone each inside the one before. */
+type Nested = (N: number) => boolean;
+
+interface Nesting {
+	/** For a milestone after k. */
+	to: (j: MilestoneResult) => Nested;
+	/** For every milestone after k, and the outcome bar's steps. */
+	all: Nested;
+}
+
+const nestings = new WeakMap<PlanResult, Map<string, Nesting>>();
+
+/**
+ * Where the steps from k to each later milestone j lie each inside the one before (PLAN.md §2.12).
+ * The path runs down the `ladder` to j; a copy of a two-weapon objective's leaves it before the
+ * objective, as it need not mean either weapon is finished, and runs through its own weapon's
+ * earlier copies. The copy that finishes a weapon is checked against "either weapon finished" too. Pull mode's curves are exact, so it always holds there; Starglitter mode's
+ * approximations can break it (`exceeds`). Memoized per result and k.
+ */
+function nesting(result: PlanResult, k: MilestoneResult): Nesting {
+	let byK = nestings.get(result);
+	if (!byK) nestings.set(result, (byK = new Map()));
+	let out = byK.get(k.id);
+	if (out) return out;
+	const yes = () => true;
+	if (result.unit === 'pulls') out = { to: () => yes, all: yes };
+	else {
+		// Past every guarantee each chance is exact, and none exceeds another.
+		const n = Math.max(...result.milestones.map((m) => m.guaranteedFrom)) + 1;
+		/** Budgets where `x`, inside `above`, comes out above it, with those of `before`. */
+		const broken = (x: Curve, above: Curve, before: Uint8Array) =>
+			before.map((b, N) => b | +exceeds(probAt(x, N), probAt(above, N)));
+		const rungs = ladder(result);
+		const i0 = rungs.findIndex((r) => r.m?.id === k.id);
+		// The rungs from k down to each, then each later two-weapon objective's copies.
+		const byId = new Map<string, Uint8Array>();
+		let path = new Uint8Array(n);
+		const atRung = [path];
+		for (let i = i0 + 1; i < rungs.length; i++) {
+			path = broken(rungs[i].curve, rungs[i - 1].curve, path);
+			atRung.push(path);
+			if (rungs[i].m) byId.set(rungs[i].m!.id, path);
+		}
+		let every = path;
+		for (const x of result.progress) {
+			const e = rungs.findIndex((r) => r.curve === x.either);
+			if (e <= i0) continue;
+			for (const slot of ['primary', 'secondary'] as const) {
+				let above: Curve = rungs[e - 1].curve;
+				let p = atRung[e - 1 - i0];
+				const copies = result.milestones
+					.filter((m) => m.objectiveIndex === x.objectiveIndex && m.weapon === slot)
+					.sort((a, b) => a.copy - b.copy);
+				copies.forEach((m, i) => {
+					p = broken(m, above, p);
+					// The copy that finishes the weapon is inside "either weapon finished" too.
+					if (i === copies.length - 1) {
+						const viaEither = broken(m, x.either, atRung[e - i0]);
+						p = p.map((b, N) => b | viaEither[N]);
+					}
+					byId.set(m.id, p);
+					every = every.map((b, N) => b | p[N]);
+					above = m;
+				});
+			}
+		}
+		const holds = (bad: Uint8Array) => (N: number) => N >= n || !bad[N];
+		out = { to: (j) => holds(byId.get(j.id)!), all: holds(every) };
+	}
+	byK.set(k.id, out);
+	return out;
+}
+
+/**
  * The series under an assumption, colored as before: those it implies marked `assumed`, the later
  * ones as chances given k within the same count (`givenCurve`), or in pulls after it (`rest`).
  */
@@ -129,7 +217,10 @@ export function assumedSeries(result: PlanResult, series: Series[], a: Assumptio
 	const rest = new Map(a.rest?.milestones.map((m) => [m.id, m]));
 	return series.map((s) => {
 		if (!later.has(s.m.id)) return { ...s, assumed: true };
-		if (a.mode === 'same') return { ...s, m: { ...s.m, ...givenCurve(s.m, a.k) } };
+		if (a.mode === 'same') {
+			const nested = nesting(result, a.k).to(s.m);
+			return { ...s, m: { ...s.m, ...givenCurve(s.m, a.k, nested) } };
+		}
 		const m = rest.get(s.m.id);
 		if (!m) throw new Error(`No curve after ${a.k.id} for ${s.m.id}`);
 		return { ...s, m };
@@ -137,9 +228,11 @@ export function assumedSeries(result: PlanResult, series: Series[], a: Assumptio
 }
 
 /**
- * The outcome bar's steps at N under an assumption: from k on, given k within N ('same'; null
- * while k is impossible within N), or within N pulls after k ('after'), the first step being k
- * itself. Ids and colors are the milestones', as in `outcomeSteps`.
+ * The outcome bar's steps at N under an assumption: from k on, given k within N ('same'), or within
+ * N pulls after k ('after'), the first step being k itself. Ids and colors are the milestones', as
+ * in `outcomeSteps`. Given k, staying at k is 1 − P(the next step | k), so it keeps its exact
+ * values. Null while k is impossible within N, and (Starglitter mode) unless every later milestone
+ * reads given k there and every step from k on lies inside the one before (`nesting`).
  */
 export function assumedOutcomeSteps(
 	result: PlanResult,
@@ -149,12 +242,17 @@ export function assumedOutcomeSteps(
 ): ReturnType<typeof outcomeSteps> | null {
 	if (a.mode === 'after') return outcomeSteps(a.rest!, series, N, a.k);
 	const kAt = probAt(a.k, N);
-	if (kAt.exact === 'zero') return null;
-	const from = new Set([a.k.id, ...laterThan(result, a.k).map((m) => m.id)]);
+	if (kAt.exact === 'zero' || !nesting(result, a.k).all(N)) return null;
+	const later = laterThan(result, a.k);
+	if (later.some((j) => !given(probAt(j, N), kAt))) return null;
+	const rungs = ladder(result);
+	const next = given(probAt(rungs[rungs.findIndex((r) => r.m?.id === a.k.id) + 1].curve, N), kAt);
+	if (!next) return null;
+	const from = new Set([a.k.id, ...later.map((m) => m.id)]);
 	const out = [];
 	for (const step of outcomeSteps(result, series, N)) {
 		if (!from.has(step.id)) continue;
-		const prob = given(step.prob, kAt);
+		const prob = step.id === a.k.id ? complement(next) : given(step.prob, kAt);
 		if (!prob) return null;
 		out.push({ ...step, prob });
 	}

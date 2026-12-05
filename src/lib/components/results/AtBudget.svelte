@@ -249,7 +249,7 @@
 								{:else}
 									<span
 										class="text-muted"
-										title={`${k?.label} isn’t possible within ${fmt(pulls)} ${unit.many}${starglitter ? ', or too unlikely for the Starglitter model to resolve' : ''}`}
+										title={`${k?.label} isn’t possible within ${fmt(pulls)} ${unit.many}${starglitter ? ', or the Starglitter model can’t resolve chances given it there' : ''}`}
 									>
 										—
 									</span>
@@ -269,9 +269,13 @@
 			/>
 		{:else if k}
 			<p class="text-sm text-muted">
-				{k.label} isn’t possible within {fmt(pulls)}
-				{unit.many}{starglitter ? ', or too unlikely for the Starglitter model to resolve' : ''}, so
-				there is nothing to read given it.
+				{#if starglitter}
+					{k.label} isn’t possible within {fmt(pulls)}
+					{unit.many}, or the Starglitter model can’t resolve chances given it there.
+				{:else}
+					{k.label} isn’t possible within {fmt(pulls)}
+					{unit.many}, so there is nothing to read given it.
+				{/if}
 			</p>
 		{/if}
 	{/if}

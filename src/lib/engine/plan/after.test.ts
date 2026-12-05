@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { given, givenCurve } from '../dist/given';
+import { complement, exceeds, given, givenCurve } from '../dist/given';
 import { mean } from '../dist/pmf';
-import { betweenAt, probAt, readAt, type Prob } from '../dist/prob';
+import { betweenAt, probAt, readAt, type Curve, type Prob } from '../dist/prob';
 import { bruteForceAfter, bruteForceBetween } from '../testing/bruteforce';
 import { charPlan } from '../testing/plans';
 import { computeAfter, computePlan } from './compute';
@@ -234,7 +234,6 @@ describe('chances given a milestone within the same pulls vs brute force (PLAN.m
 				const k = res.milestones[ki];
 				const j = res.milestones[ji];
 				const c = givenCurve(j, k);
-				expect(c.from).toBe(k.possibleFrom);
 				for (let N = 0; N <= maxN; N++) {
 					const tag = `${j.label} given ${k.label} N=${N}`;
 					const g = readAt(c, N);
@@ -294,6 +293,55 @@ describe('given', () => {
 		const g = given(p(0.2, 1e-12), p(0.5, 1e-12))!;
 		expect(g.floor).toBeCloseTo(6e-12, 25);
 		expect(given(p(1e-10, 1e-12), p(2e-9, 1e-12))).toBeNull();
+	});
+
+	it('resolves nothing where the event comes out more likely than the milestone', () => {
+		expect(exceeds(p(0.3), p(0.3))).toBe(false);
+		expect(exceeds(p(0.3 + 1e-14), p(0.3))).toBe(false); // rounding
+		expect(exceeds(p(0.3 + 1e-12, 1e-12), p(0.3, 1e-12))).toBe(false); // within the floors
+		expect(exceeds(p(0.31, 1e-12), p(0.3, 1e-12))).toBe(true);
+		expect(exceeds(p(1 - 1e-13), p(1 - 2e-13))).toBe(true); // from the 1 − P side
+		expect(given(p(0.31, 1e-12), p(0.3, 1e-12))).toBeNull();
+	});
+
+	it('swaps the exact flags in 1 − P', () => {
+		expect(complement({ p: 1, q: 0, exact: 'one' })).toEqual({ p: 0, q: 1, exact: 'zero' });
+		expect(complement(p(0.25, 1e-12))).toEqual({ p: 0.75, q: 0.25, exact: null, floor: 1e-12 });
+	});
+});
+
+describe('givenCurve', () => {
+	/** A curve possible from `from`, guaranteed from 10, at `lo` below 5 and `hi` from there. */
+	const curve = (from: number, lo: number, hi: number): Curve => {
+		const cdf = new Float64Array(11).map((_, N) => (N < from ? 0 : N < 5 ? lo : N < 10 ? hi : 1));
+		return {
+			possibleFrom: from,
+			guaranteedFrom: 10,
+			cdf,
+			sf: cdf.map((x) => 1 - x),
+			floor: 1e-12
+		};
+	};
+
+	it('is defined where it resolves, budget by budget', () => {
+		// Below 5, k is too close to its floor; j is impossible below 2, so exactly 0 there.
+		const k = curve(0, 1e-10, 0.5);
+		const j = curve(2, 1e-11, 0.2);
+		const c = givenCurve(j, k);
+		expect(readAt(c, 1)?.exact).toBe('zero');
+		for (const N of [2, 3, 4]) expect(readAt(c, N), `N=${N}`).toBeNull();
+		expect(readAt(c, 5)).toEqual(given(probAt(j, 5), probAt(k, 5)));
+		expect(readAt(c, 10)?.exact).toBe('one');
+		expect(readAt(c, 20)?.exact).toBe('one');
+	});
+
+	it('is not defined where the steps from k to j are not nested, or k is impossible', () => {
+		const k = curve(3, 0.1, 0.5);
+		const j = curve(3, 0.05, 0.2);
+		const c = givenCurve(j, k, (N) => N !== 6);
+		expect([0, 1, 2, 6].map((N) => readAt(c, N))).toEqual([null, null, null, null]);
+		expect(readAt(c, 5)).toEqual(given(probAt(j, 5), probAt(k, 5)));
+		expect(readAt(c, 7)).toEqual(given(probAt(j, 7), probAt(k, 7)));
 	});
 });
 

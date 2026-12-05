@@ -17,9 +17,30 @@ import { GUARANTEED, IMPOSSIBLE, probAt, type Curve, type Prob } from './prob';
  */
 export const GIVEN_FLOOR_MAX = 1e-3;
 
+/** Rounding allowed, relative to the larger term, when P(k) − P(X) is differenced. */
+const ROUNDING = 1e-12;
+
+/** P(k) − P(X) from the smaller side, and the larger of the two terms it subtracts. */
+function gap(x: Prob, k: Prob) {
+	return k.p <= x.q ? { d: k.p - x.p, of: k.p } : { d: x.q - k.q, of: x.q };
+}
+
+/**
+ * Whether X, an event inside k, comes out more likely than k beyond the floors and rounding.
+ * Starglitter mode's approximations can do that: they ignore headroom across objectives (§2.6), so
+ * the objective after a 5★ that refunds can need fewer fates than that 5★ did. Nothing given k is
+ * resolved where they do.
+ */
+export function exceeds(x: Prob, k: Prob): boolean {
+	if (x.exact || k.exact) return false;
+	const { d, of } = gap(x, k);
+	return d < -((x.floor ?? 0) + (k.floor ?? 0) + ROUNDING * of);
+}
+
 /**
  * P(X | k) for an event X inside k, from P(X) and P(k) at the same budget. Null when k is impossible
- * there, or (Starglitter mode) too unlikely for the floors to resolve the ratio.
+ * there, or (Starglitter mode) too unlikely for the floors to resolve the ratio, or less likely
+ * than X (`exceeds`).
  */
 export function given(x: Prob, k: Prob): Prob | null {
 	if (k.exact === 'zero') return null;
@@ -30,32 +51,38 @@ export function given(x: Prob, k: Prob): Prob | null {
 	const xf = x.floor ?? 0;
 	const kf = k.floor ?? 0;
 	const floor = (xf + 2 * kf) / k.p;
-	if (floor > GIVEN_FLOOR_MAX || !(k.p > 0)) return null;
-	const diff = k.p <= x.q ? k.p - x.p : x.q - k.q;
+	if (floor > GIVEN_FLOOR_MAX || !(k.p > 0) || exceeds(x, k)) return null;
 	return {
 		p: Math.min(1, x.p / k.p),
-		q: Math.min(1, Math.max(0, diff) / k.p),
+		q: Math.min(1, Math.max(0, gap(x, k).d) / k.p),
 		exact: null,
 		...(floor && { floor })
 	};
 }
 
+/** 1 − P, with the exact flags swapped. */
+export function complement(x: Prob): Prob {
+	const exact = x.exact === 'one' ? 'zero' : x.exact === 'zero' ? 'one' : null;
+	return { p: x.q, q: x.p, exact, ...(x.floor && { floor: x.floor }) };
+}
+
 /**
  * The curve of P(j within N | k within N), for a milestone j that implies k. Like j's, it is exactly
- * 0 below j's "Possible from" and 1 from its "Guaranteed from"; it is defined from `from`, k's
- * "Possible from" (in Starglitter mode, from where the floors resolve it). Unlike j's, it need not
- * rise with N: a larger budget also admits the ways of reaching k late, with fewer pulls left.
+ * 0 below j's "Possible from" and 1 from its "Guaranteed from". It is `resolved` where `given` is
+ * and `nested` holds: from k's "Possible from" on, but for budgets where Starglitter mode doesn't
+ * resolve it (its floors, or a step from k to j above the one before). Unlike j's, it need not rise
+ * with N: a larger budget also admits the ways of reaching k late, with fewer pulls left.
  */
-export function givenCurve(j: Curve, k: Curve): Curve {
+export function givenCurve(j: Curve, k: Curve, nested: (N: number) => boolean = () => true): Curve {
 	const n = j.guaranteedFrom + 1;
 	const cdf = new Float64Array(n);
 	const sf = new Float64Array(n).fill(1);
+	const resolved = new Uint8Array(n);
 	const floors = j.floor || k.floor ? new Float64Array(n) : null;
-	let from = n;
 	for (let N = k.possibleFrom; N < n; N++) {
-		const g = given(probAt(j, N), probAt(k, N));
+		const g = nested(N) ? given(probAt(j, N), probAt(k, N)) : null;
 		if (!g) continue;
-		from = Math.min(from, N);
+		resolved[N] = 1;
 		cdf[N] = g.p;
 		sf[N] = g.q;
 		if (floors) floors[N] = g.floor ?? 0;
@@ -65,7 +92,7 @@ export function givenCurve(j: Curve, k: Curve): Curve {
 		guaranteedFrom: j.guaranteedFrom,
 		cdf,
 		sf,
-		from,
+		resolved,
 		...(floors && { floors })
 	};
 }

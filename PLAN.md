@@ -73,8 +73,9 @@ The Radiance check runs only on a would-be loss, matching the in-game wording "5
   OneBST's model, whose diagram has an even 50/50 and no Radiance at counters 0 and 1. HoYoverse
   published the 0.018% on 2025-02-10, two months after OneBST's post, without saying which counters
   it applies to. Wish history doesn't record Radiance, so at counters 0 and 1 it looks like a win, and
-  OneBST's data can't tell the two readings apart. Setting r₀ = r₁ = 0 instead moves no number on the
-  Methodology page by more than 0.06 pp (w₂ 54.49% → 54.55% = 6/11 for the 55% long run).
+  OneBST's data can't tell the two readings apart. Setting r₀ = r₁ = 0 instead, with w₂ retuned to
+  6/11 for the 55% long run (54.49% → 54.55%), moves r₂ by 0.12 pp (8.97% → 9.09% = 1/11) and no
+  other number on the Methodology page by more than 0.06 pp.
 - `r_3 = 1`. Officially confirmed: three consecutive "lost, then won the guarantee" cycles force
   Radiance.
 - The counter only moves on 50/50s. A guaranteed 5★ leaves it unchanged.
@@ -1233,20 +1234,38 @@ P(j within N | k within N) = P_j(N) / P_k(N)
 
 with `P(k within N, j not)` differenced from the smaller side: `P_k − P_j` when `P_k ≤ 1 − P_j`,
 else `(1 − P_j) − (1 − P_k)`, as for the outcome steps (§2.8). The same `given` reads the outcome
-bar's steps from k on, each an event inside k. Exactness follows j's support: exactly 0 below its
+bar's steps after k, each an event inside k; k's own step is `1 − P(next step | k)`, so it is
+exactly 100% where nothing after k is possible. Exactness follows j's support: exactly 0 below its
 "Possible from", exactly 1 from its "Guaranteed from", and undefined ("—") below k's "Possible
 from". Strictly between, both sides should be positive, so nothing else reads 0% or 100%: from
 k's "Possible from" to its "Guaranteed from" k can come on any pull count (every interval length
 in range has positive probability, and the 5★ counts that reach k run without gaps), and j needs
 at least one pull more; past k's guarantee, j's slowest path has reached k. This is an argument,
 not a proof for every plan; the brute-force test confirms it on its plans, and a value it got
-wrong would read "> 99.99%" in place of 100%, never the other way. In Starglitter mode each side's floor is
-divided by P_k: `(floor_j + 2·floor_k) / P_k`, and the value is "—" (not resolved) past 10⁻³.
+wrong would read "> 99.99%" in place of 100%, never the other way.
+
+In Starglitter mode each side's floor is divided by P_k: `(floor_j + 2·floor_k) / P_k`, and the
+value is "—" (not resolved) past 10⁻³. The mode's approximations can also put a step above the one
+before it, as no event can be: they ignore headroom across objectives (§2.6), so the objective after
+a refunding 5★ can need fewer fates than it did. With C0 → C1, then both featured weapons from
+weapon pity 67 with a guarantee, P(either weapon) is above P(C1) at 118 budgets from 1 to 140 fates,
+by up to 1.16 pp. So a chance given k is "—" at each budget where a step on the way from k to j
+exceeds the one before by more than their floors and 10⁻¹² rounding (`exceeds`); the curve breaks
+off there (`resolved`, per budget). The way runs down the chain, with a two-weapon objective's
+"either weapon finished" before its completion; a copy of one of its weapons leaves the chain
+before the objective and runs through that weapon's earlier copies (A R1 need not finish A), the
+copy that finishes the weapon being checked against "either weapon finished" too (`nesting` in
+`state/results.ts`). The outcome bar reads only where every later milestone does and every step
+from k on holds, so it never shows a value its rows leave out. Pull mode's curves are exact and
+skip the checks. The same gap hides a refund that makes j certain given k: with R1,
+then C0 from character pity 89 with a guarantee, R1's 10 Starglitter always pays for the C0 pull,
+but the model puts P(C0) above P(R1) at every budget (twice it within 1 fate), so P(C0 | R1) reads
+"—" rather than 100%.
 
 It is **not a distribution** in N: a larger budget also admits the ways of reaching k late, with
 fewer pulls left. With C0 → C1 from pity 0, Unknown counter, P(C1 | C0) falls at 74 pulls by up to
-1.2 pp, where soft pity starts. So these curves are cumulative only, drawn from k's "Possible
-from", and pulls needed (quantiles, mean) is replaced by a note.
+1.2 pp, where soft pity starts. So these curves are cumulative only, drawn where they are
+defined, and pulls needed (quantiles, mean) is replaced by a note.
 
 **In pulls after it** (`plan/after.ts`, `computeAfter`). The pulls each later milestone needs,
 counted from the pull that reached k, however many that took: `T_j − T_k`. Pulling is a Markov

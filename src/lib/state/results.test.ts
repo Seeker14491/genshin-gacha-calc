@@ -8,6 +8,7 @@ import {
 	probAt,
 	readAt,
 	type MilestoneResult,
+	type PlanInput,
 	type PlanResult
 } from '#lib/engine/index.js';
 import {
@@ -232,7 +233,7 @@ describe('a milestone assumed reached (PLAN.md §2.12)', () => {
 		expect(shown.map((s) => s.color)).toEqual(series.map((s) => s.color));
 		for (const s of shown.filter((s) => !s.assumed)) {
 			const j = res.milestones.find((m) => m.id === s.m.id)!;
-			expect(s.m.from).toBe(k.possibleFrom);
+			expect(readAt(s.m, k.possibleFrom - 1)).toBeNull();
 			for (const N of [0, k.possibleFrom, 150, 300, 500])
 				expect(readAt(s.m, N), `${s.m.label} N=${N}`).toEqual(given(probAt(j, N), probAt(k, N)));
 		}
@@ -250,6 +251,96 @@ describe('a milestone assumed reached (PLAN.md §2.12)', () => {
 			const sum = steps.reduce((t, x) => t + x.prob.p, 0);
 			expect(Math.abs(sum - 1), `N=${N}`).toBeLessThan(1e-12);
 			for (const x of steps) expect(Math.abs(x.prob.p + x.prob.q - 1)).toBeLessThan(1e-12);
+		}
+	});
+
+	it('within the same count, staying at it keeps its exact 100%', () => {
+		// C0 → C1 from pity 0: within 1 pull C1 is impossible, so given C0 it is all there is.
+		const p: UiPlan = defaultPlan();
+		p.objectives = [{ ...newCharacter(), target: 1 }];
+		const res = computePlan(toPlanInput(p));
+		const [c0, c1] = res.milestones;
+		const steps = assumedOutcomeSteps(res, seriesOf(res), { k: c0, mode: 'same', rest: null }, 1)!;
+		expect(steps.map((s) => [s.id, s.prob.exact])).toEqual([
+			[c0.id, 'one'],
+			[c1.id, 'zero']
+		]);
+	});
+
+	it('in Starglitter mode, resolves nothing where the model puts a step above the one before', () => {
+		// C0 → C1, then both featured weapons from weapon pity 67 with a guarantee: ignoring headroom
+		// across objectives (PLAN.md §2.6), the model has P(either weapon) above P(C1).
+		const input = (starglitter: boolean): PlanInput => ({
+			start: {
+				character: { pity: 0, guaranteed: false, counter: 'unknown' },
+				weapon: { pity: 67, guaranteed: true }
+			},
+			objectives: [
+				{ kind: 'character', id: 'c', name: 'c', current: 0, target: 1 },
+				{
+					kind: 'weapon',
+					id: 'w',
+					primary: { name: 'A', current: 0, target: 1 },
+					secondary: { name: 'B', current: 0, target: 1 }
+				}
+			],
+			...(starglitter && { starglitter: { maxedShare: 0.5 } })
+		});
+		const res = computePlan(input(true));
+		const series = seriesOf(res);
+		const c1 = res.milestones[0];
+		expect(probAt(res.progress[0].either, 68).p).toBeGreaterThan(probAt(c1, 68).p);
+		const a = { k: c1, mode: 'same' as const, rest: null };
+		expect(assumedOutcomeSteps(res, series, a, 68)).toBeNull();
+		const later = assumedSeries(res, series, a).filter((s) => !s.assumed);
+		expect(later.map((s) => s.m.label)).toEqual(['A R1', 'B R1', 'A + B']);
+		for (const s of later) expect(readAt(s.m, 68), s.m.label).toBeNull();
+		// The bar reads only where every row does, and then adds up.
+		let read = 0;
+		for (let N = 0; N <= 400; N++) {
+			const steps = assumedOutcomeSteps(res, series, a, N);
+			const rows = later.map((s) => readAt(s.m, N));
+			if (!steps) continue;
+			read++;
+			expect(
+				rows.every((r) => r !== null),
+				`N=${N}`
+			).toBe(true);
+			expect(Math.abs(steps.reduce((t, x) => t + x.prob.p, 0) - 1), `N=${N}`).toBeLessThan(1e-9);
+		}
+		expect(read).toBeGreaterThan(200);
+		// In pull mode the same plan has no such gap.
+		const pulls = computePlan(input(false));
+		const b = { k: pulls.milestones[0], mode: 'same' as const, rest: null };
+		expect(assumedOutcomeSteps(pulls, seriesOf(pulls), b, 68)).not.toBeNull();
+	});
+
+	it('within the same count, reads a copy that does not finish its weapon', () => {
+		// C0, then two weapons to R2: A R1 does not mean either weapon is finished.
+		const input = (starglitter: boolean): PlanInput => ({
+			start: {
+				character: { pity: 0, guaranteed: false, counter: 'unknown' },
+				weapon: { pity: 0, guaranteed: false }
+			},
+			objectives: [
+				{ kind: 'character', id: 'c', name: 'c', current: -1, target: 0 },
+				{
+					kind: 'weapon',
+					id: 'w',
+					primary: { name: 'A', current: 0, target: 2 },
+					secondary: { name: 'B', current: 0, target: 2 }
+				}
+			],
+			...(starglitter && { starglitter: { maxedShare: 0.5 } })
+		});
+		for (const sg of [false, true]) {
+			const res = computePlan(input(sg));
+			const k = res.milestones[0];
+			const shown = assumedSeries(res, seriesOf(res), { k, mode: 'same', rest: null });
+			const aR1 = shown.find((s) => s.m.label === 'A R1')!.m;
+			const j = res.milestones.find((m) => m.label === 'A R1')!;
+			expect(probAt(j, 120).p).toBeGreaterThan(probAt(res.progress[0].either, 120).p);
+			expect(readAt(aR1, 120), `Starglitter ${sg}`).toEqual(given(probAt(j, 120), probAt(k, 120)));
 		}
 	});
 

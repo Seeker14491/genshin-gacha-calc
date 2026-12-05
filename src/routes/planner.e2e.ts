@@ -113,12 +113,20 @@ test('a milestone assumed reached reads the later ones given it, for this visit 
 	await expect(row(page, 'Weapon 2 R1')).not.toHaveText(before);
 	// Given C0 within the same pulls, pulls needed is no distribution.
 	await expect(page.getByText('a chance is no distribution of the pulls needed')).toBeVisible();
-	await expect(page.getByRole('region', { name: 'Milestone table' })).not.toContainText('Median');
+	const table = page.getByRole('region', { name: 'Milestone table' });
+	await expect(table).not.toContainText('Median');
+	// The header names the assumption, so a copied table still says what it reads.
+	await expect(
+		table.getByRole('columnheader', { name: 'At 160 pulls, given Character 1 C0' })
+	).toBeVisible();
 
 	// In pulls after it: C1 after C0 is guaranteed from 180, as from pity 0.
 	await results(page).getByText('Pulls after it', { exact: true }).click();
 	await expect(
 		page.getByRole('heading', { name: 'At 160 pulls after Character 1 C0' })
+	).toBeVisible();
+	await expect(
+		table.getByRole('columnheader', { name: 'At 160 pulls after Character 1 C0' })
 	).toBeVisible();
 	await pulls(page).fill('180');
 	await expect(row(page, 'Character 1 C1')).toContainText('Guaranteed');

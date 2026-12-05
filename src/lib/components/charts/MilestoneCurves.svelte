@@ -7,12 +7,12 @@
 	// budget and can be dragged anywhere; the budget stays, dashed, while it is elsewhere, and
 	// clicking it goes back. The x frame is shared with pulls needed (frame.ts).
 	// With a milestone assumed reached (PLAN.md §2.12) the curves are those after it: chances given
-	// it within the same count, cumulative only and drawn from where it becomes possible; or in pulls
-	// counted from it.
+	// it within the same count, cumulative only and drawn where it is defined; or in pulls counted
+	// from it.
 	import { scaleLinear } from 'd3-scale';
 	import { line } from 'd3-shape';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { formatProb, readAt, type Precision, type Prob } from '#lib/engine/index.js';
+	import { formatProb, readAt, resolvedAt, type Precision, type Prob } from '#lib/engine/index.js';
 	import {
 		crossing,
 		pmfAt,
@@ -129,13 +129,16 @@
 	/** The cumulative curve's drawn value at N. */
 	const drawn = (s: Series, N: number) => (N >= s.m.guaranteedFrom ? topOf(s) : s.m.cdf[N]);
 
-	/** Every integer N in view is a point: the curves are exact, not smoothed. */
+	/**
+	 * Every integer N in view is a point: the curves are exact, not smoothed. A chance given a
+	 * milestone breaks off where it is not defined (null).
+	 */
 	function path(s: Series): string {
 		const m = s.m;
-		const pts: [number, number][] = [];
+		const pts: [number, number | null][] = [];
 		if (mode === 'cdf') {
 			const last = Math.min(xmax, m.guaranteedFrom);
-			for (let N = m.from ?? 0; N <= last; N++) pts.push([N, drawn(s, N)]);
+			for (let N = 0; N <= last; N++) pts.push([N, resolvedAt(m, N) ? drawn(s, N) : null]);
 			if (last < xmax) pts.push([xmax, topOf(s)]);
 		} else {
 			const lo = Math.max(0, m.pmf.start - 1);
@@ -144,7 +147,12 @@
 			for (let N = lo; N <= hi; N++) pts.push([N, pmfAt(m, N)]);
 			if (hi < xmax) pts.push([xmax, 0]);
 		}
-		return line()(pts.map(([n, v]) => [x(n), y(v)])) ?? '';
+		return (
+			line<[number, number | null]>()
+				.defined(([, v]) => v !== null)
+				.x(([n]) => x(n))
+				.y(([, v]) => y(v!))(pts) ?? ''
+		);
 	}
 
 	/** Null where a chance given a milestone is not defined. */
@@ -169,6 +177,8 @@
 				// On the line where it crosses the level, not at the first pull past it.
 				const cx = crossing((N) => drawn(s, N), s.m.possibleFrom, s.m.guaranteedFrom, level);
 				if (cx > xmax) continue;
+				// Only on a drawn part of a chance given a milestone.
+				if (!resolvedAt(s.m, Math.floor(cx)) || !resolvedAt(s.m, Math.ceil(cx))) continue;
 				const lx = x(cx) + 7;
 				const ly = y(level);
 				const w = s.m.label.length * 6.4 + 4;
@@ -560,8 +570,9 @@
 	<p class="text-xs text-muted">
 		{#if givenMode}
 			Each curve starts where {assumption!.k.label} becomes possible, and need not rise all the way: more
-			{u.many} also count the ways of reaching {assumption!.k.label} late, with fewer left. Dots at the
-			top (100% line): guaranteed from there.
+			{u.many} also count the ways of reaching {assumption!.k.label} late, with fewer left.{#if unit === 'fates'}
+				It breaks off where the Starglitter model can’t resolve it.{/if} Dots at the top (100% line):
+			guaranteed from there.
 		{:else if mode === 'cdf'}
 			{variant === 'copies'
 				? 'Each curve levels off at its dot, where the plan’s pulls end.'

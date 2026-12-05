@@ -334,8 +334,9 @@
 				rescue chance on a would-be loss at counters 0 and 1, the lowest counters. That makes the total
 				win chance there 50% + 50% × {pct(RADIANCE.baseRate, 3)} = {share(radiance.featured[0], 3)}.
 				OneBST's data fits either value: wish history doesn't record Capturing Radiance, so at
-				counters 0 and 1 it looks like a normal win. Leaving the base rate out would change no
-				figure on this page by more than a tenth of a percentage point.
+				counters 0 and 1 it looks like a normal win. Leaving the base rate out would raise the
+				rescue chance at counter 2 by about 0.12 percentage points (to 1 in 11, 9.09%) to keep the
+				55% long run, and move no other figure on this page by more than 0.06 points.
 			</p>
 			<p>
 				The only other unpublished number is the win chance at <strong>counter 2</strong>. Setting
@@ -630,7 +631,10 @@
 					chance divided by the assumed one's, exact, and 0% or 100% exactly where the later
 					milestone's own chance is. It is not a count of pulls needed: more pulls also count the
 					ways of reaching the assumed milestone late, with fewer pulls left, so its curve can dip
-					(where soft pity starts, typically), and there are no pulls-needed figures for it.
+					(where soft pity starts, typically), and there are no pulls-needed figures for it. In
+					Starglitter mode it reads "—" where the model can't resolve it: where the assumed
+					milestone is too unlikely, or where the model's approximations make a later milestone more
+					likely than one before it, which no real plan can be.
 				</li>
 				<li>
 					<strong>Pulls after it</strong>: the pulls counted from the one that reaches the assumed

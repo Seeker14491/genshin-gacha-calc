@@ -65,9 +65,14 @@
 	);
 	const ALL: Record<Key, { label: () => string; numeric: boolean }> = {
 		milestone: { label: () => 'Milestone', numeric: false },
+		// Under an assumption the header names it, so a copied table still says what it reads.
 		budget: {
-			label: () =>
-				`At ${at ?? '—'} ${unitWords(unit).many}${assumption?.mode === 'after' ? ' after' : ''}`,
+			label: () => {
+				const head = `At ${at ?? '—'} ${unitWords(unit).many}`;
+				if (!assumption) return head;
+				const k = assumption.k.label;
+				return assumption.mode === 'after' ? `${head} after ${k}` : `${head}, given ${k}`;
+			},
 			numeric: true
 		},
 		end: { label: () => 'By plan end', numeric: true },

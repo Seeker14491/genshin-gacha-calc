@@ -54,12 +54,14 @@
 	});
 
 	// Another path is another item: its levels start over, and a Fate Point toward the old one is
-	// lost, as in the game.
+	// lost, as in the game. A milestone of the old item assumed reached goes too: its level would
+	// name one of the new item's (C1 and R1 are both level 1).
 	function setPath(p: ChronicledPath) {
 		if (p === o.path) return;
 		o.path = p;
 		Object.assign(o, chronicledLevels(p));
 		o.banner.fatePoints = 0;
+		if (store.assumed?.objectiveId === o.id) store.assumed = null;
 	}
 	// Keep the target above the current level when the current one moves past it.
 	function setCurrent(v: number) {

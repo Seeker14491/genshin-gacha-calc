@@ -38,10 +38,11 @@ export interface Curve {
 	 */
 	readonly capped?: boolean;
 	/**
-	 * A chance given an earlier milestone (`givenCurve`, PLAN.md §2.12) is defined from here: below,
-	 * that milestone is impossible (or, in Starglitter mode, not resolved). Not a distribution.
+	 * A chance given an earlier milestone (`givenCurve`, PLAN.md §2.12), which is not a distribution:
+	 * 1 at each budget where it is defined, 0 where that milestone is impossible or (Starglitter
+	 * mode) the model doesn't resolve it. Defined from `guaranteedFrom` on.
 	 */
-	readonly from?: number;
+	readonly resolved?: Uint8Array;
 	/** Per-budget floors, in place of `floor` (a Starglitter-mode `givenCurve`). */
 	readonly floors?: Float64Array;
 }
@@ -78,7 +79,11 @@ export function probAt(c: Curve, N: number): Prob {
 	return { p: c.cdf[N], q: c.sf[N], exact: null };
 }
 
+/** Whether a curve is defined at budget N: false only where a `givenCurve` is not. */
+export const resolvedAt = (c: Curve, N: number) =>
+	!c.resolved || N >= c.resolved.length || c.resolved[N] === 1;
+
 /** `probAt`, or null where a `givenCurve` is not defined. */
 export function readAt(c: Curve, N: number): Prob | null {
-	return c.from !== undefined && N < c.from ? null : probAt(c, N);
+	return resolvedAt(c, N) ? probAt(c, N) : null;
 }
