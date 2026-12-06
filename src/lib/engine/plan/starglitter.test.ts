@@ -337,7 +337,7 @@ describe('Starglitter mode across objectives (PLAN.md §2.6)', () => {
 
 	it('carries the requirement each objective ends with, as deficit and headroom', () => {
 		// R3 from weapon pity 76 with a guarantee, then R1 of another weapon. A weapon refunds 10, so
-		// every end state's headroom is a class of its own: deficit + headroom is the requirement.
+		// no end state's headroom is under the floor of 5: deficit + headroom is the requirement.
 		const { plan: p } = runPlan({
 			start: start({ wp: 76, wg: true }),
 			objectives: [weapon(3), weapon(1, 'v')],

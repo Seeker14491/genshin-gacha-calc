@@ -10,11 +10,12 @@
 // the error.
 //
 // Carried between objectives, per carried state κ, is the deficit O = 5·pulls − refunds received,
-// split by its headroom H: the requirement so far is O + H (`Headroom`). A later milestone with
-// local requirement L, counted from the deficit, needs O + max(H, L), so never less than the 5★ that
-// ended the objective before. The objective's end leaves headroom e + max(0, H − L), where e is what
-// its last 5★ leaves: its own refund, plus h − Δ after a short last interval that cost Δ less than
-// the refund h before it (`EndSlot`).
+// split by its headroom H: O + H is the requirement so far, or O + 5 where that is larger, as the
+// next objective's first pull needs 5 (`headroomClass`). A later milestone with local requirement L,
+// counted from the deficit, needs O + max(H, L), so never less than the 5★ that ended the objective
+// before. The objective's end leaves headroom e + max(0, H − L), where e is what its last 5★
+// leaves: its own refund, plus h − Δ after a short last interval that cost Δ less than the refund h
+// before it (`EndSlot`).
 //
 // Within an objective, for each κ and kernel branch, the local pull distribution B_n of the n-th 5★
 // is stepped as in pull mode, then mapped to its local deficit through Q_L, the distribution of the
@@ -256,12 +257,13 @@ function mixKernel(h: Dist, kernelOf: (h: number) => Dist): Dist {
 }
 
 /**
- * Carried states in Starglitter mode hold the deficit O, split by the headroom H above it: the
- * requirement so far is O + H (`OffsetEntry.headroom`). A later milestone with local requirement L,
- * counted from the deficit, needs O + max(H, L). The next objective's first pull needs 5 more than
- * the deficit whatever came before, so H is kept as at least that: every requirement is then at
- * least O + 5, though the model's L can fall a little below 5, and an end state where it does keeps
- * the difference as headroom.
+ * Carried states in Starglitter mode hold the deficit O, split by the headroom H above it
+ * (`OffsetEntry.headroom`). A later milestone with local requirement L, counted from the deficit,
+ * needs O + max(H, L). The next objective's first pull needs 5 more than the deficit whatever came
+ * before, so H is kept as at least that, and O + H is the requirement so far or O + 5, whichever is
+ * larger: a guaranteed C0 from pity 89 costs 5, refunds nothing, and carries O = 5 with H = 5. Every
+ * later requirement is then at least O + 5, though the model's L can fall a little below 5, and an
+ * end state where it does keeps the difference as headroom.
  */
 const headroomClass = (H: number) => Math.max(H, FIRST_PULL);
 
@@ -277,9 +279,9 @@ const NEGLIGIBLE = 1e-22;
  * class that isn't, and an end state's parts lighter than this go to the lowest class among them.
  * The model's local requirements have long, faint tails, each value of which would otherwise start
  * a class of its own that every later objective works through. A part moved from H down to H′ keeps
- * its requirement O + H as (O + H − H′) + H′, so later requirements can only rise, never fall below
- * an earlier one. Over the tests' plans and §2.9's benchmarks it moves at most 4 × 10⁻¹⁴ of
- * probability in a plan, under the 10⁻¹² floor.
+ * its O + H as (O + H − H′) + H′, so later requirements can only rise, never fall below an earlier
+ * one. Over the tests' plans and §2.9's benchmarks it moves at most 4 × 10⁻¹⁴ of probability in a
+ * plan, under the 10⁻¹² floor.
  */
 const LIGHT = 1e-16;
 

@@ -856,8 +856,9 @@ at the end.
 
 **Composition** (`plan/cost.ts`), per objective and carried state κ (§2.5):
 - The offset carried between objectives is the **deficit** so far, `O = 5·pulls − refunds
-  received`, split by its **headroom** H: the requirement so far is `O + H`. Per κ it is a joint
-  distribution of (O, H), kept as a distribution of O per H (`OffsetEntry.headroom`).
+  received`, split by its **headroom** H: `O + H` is the requirement so far, or `O + 5` where that
+  is larger (below). Per κ it is a joint distribution of (O, H), kept as a distribution of O per H
+  (`OffsetEntry.headroom`).
 - Within an objective, each kernel branch steps the pull distribution `B_n` of its n-th 5★ exactly
   as in pull mode. `B_n` is mapped to the local deficit through the 4★ table: a 5★ at local pull J
   had `L = J − 1 − (n − 1)·c` pulls that could drop a 4★. A 5★ pull carries no 4★ but pushes a due
@@ -884,20 +885,23 @@ at the end.
   e what its last 5★ leaves: that 5★'s refund (10 for a weapon or a constellation, 0 for a new
   character), plus `h − Δ` where a short last interval cost less than the refund h before it (then
   r is `D_{n−1}`). The end states are built from the completing milestone's own parts, so their
-  sum is its curve. The last objective's are left out until an objective follows it.
+  `O + H` sums to its curve wherever H' is at least 5: always after a weapon or a constellation,
+  whose refund is 10. The last objective's are left out until an objective follows it.
 - **H is at least 5:** an objective's first pull needs 5 more than the deficit, whatever came
-  before. Every requirement is then at least `O + 5`, though the model's r can fall below 5 (the
-  4★ table's tails, or a short last interval after a large refund), and an end state where it does
-  keeps the difference as headroom: with a miss and then two target weapons in three pulls, 15
-  spent and 30 refunded, it carries a deficit of −15 and headroom 20.
+  before, so a carried `O + H` is the requirement so far or `O + 5`, whichever is larger. A
+  guaranteed C0 from pity 89 costs 5 and refunds nothing: it carries O = 5 and H = 5, so 10,
+  against a requirement of 5. Every later requirement is then at least `O + 5`, though the model's
+  r can fall below 5 (the 4★ table's tails, or a short last interval after a large refund), and an
+  end state where it does keeps the difference as headroom: with a miss and then two target
+  weapons in three pulls, 15 spent and 30 refunded, it carries a deficit of −15 and headroom 20.
 - Milestones convolve the offsets' total with the part of r at or above the largest H carried in,
   in one product; below it, each H class moves by `max(H, r)` for each value of r. Terms of this
   bookkeeping under 10⁻²² are dropped, and so are the carried deficits' entries under 10⁻²² at
   either end. Headroom classes under 10⁻¹⁶ merge down into the nearest heavier lower class,
-  keeping their requirement `O + H` (a higher deficit, less headroom), so later requirements can
-  only rise. r's faint tails would otherwise start a class for each value. Over the tests' plans
-  and §2.9's benchmarks this moves at most 4 × 10⁻¹⁴ of probability in a plan, far below the
-  10⁻¹² floor (§2.8).
+  keeping their `O + H` (a higher deficit, less headroom), so later requirements can only rise.
+  r's faint tails would otherwise start a class for each value. Over the tests' plans and §2.9's
+  benchmarks this moves at most 4 × 10⁻¹⁴ of probability in a plan, far below the 10⁻¹² floor
+  (§2.8).
 - Offsets and local requirements are convolved; products above 4 × 10⁶ terms use the FFT (§2.8).
 
 **Documented approximations** (Starglitter mode only):
