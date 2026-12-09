@@ -380,7 +380,8 @@ export const copyRefund = (level: number) => STARGLITTER.char5[copyTier(Math.min
  * targets' known refunds so far, the misses so far and the 5★ before. A target that is finished
  * can still come as another item; its copies then pay by their level, 25 beyond C6. Its state is
  * each target's level (`current` + copies so far), kept up to 7, beyond C6, with the copies beyond
- * that counted together, and what the 5★ before paid.
+ * that counted together, and what the 5★ before paid. States alike but for which finished target
+ * is at which level are merged (`keyOf`).
  */
 export function chronicledRefunds(
 	spec: ChronicledSpec,
@@ -407,8 +408,19 @@ export function chronicledRefunds(
 		prev: number;
 		w: number;
 	}
-	const keyOf = (s: Omit<St, 'w'>) =>
-		`${s.level.join(',')}|${s.beyond}|${s.fp}${s.toward}|${s.prev}`;
+	/**
+	 * A state up to what its continuations depend on, with its known refunds S and copies so far: the
+	 * levels of the targets still needed, in their places, and the finished ones' only as a multiset
+	 * (they are alike to min-E and reach no curves), C6 and beyond alike as their next copy pays 25.
+	 */
+	const keyOf = (s: Omit<St, 'w'>, S: number, drops: number) => {
+		const needed: string[] = [];
+		const finished: number[] = [];
+		s.level.forEach((lv, j) =>
+			lv < target[j] ? needed.push(`${j}:${lv}`) : finished.push(Math.min(lv, 6))
+		);
+		return `${needed}/${finished.sort((a, b) => a - b)}|${s.fp}${s.toward}|${s.prev}|${S}|${drops}`;
+	};
 	let states = new Map<string, St>([
 		['', { level: current.slice(), beyond: 0, fp: spec.fp, toward: spec.toward, prev: NaN, w: 1 }]
 	]);
@@ -460,7 +472,7 @@ export function chronicledRefunds(
 					o.item === m.designated
 						? { level, beyond, fp: 0 as const, toward: 0, prev: h }
 						: { level, beyond, fp: 1 as const, toward: m.designated, prev: h };
-				const k = keyOf(st);
+				const k = o.item >= 0 ? keyOf(st, S + h, drops + 1) : keyOf(st, S, drops);
 				const cur = next.get(k);
 				if (cur) cur.w += w;
 				else next.set(k, { ...st, w });

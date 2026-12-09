@@ -78,11 +78,17 @@
 			? { fatePoint: true, toward: many ? o.banner.toward : 0 }
 			: { fatePoint: false, toward: 0 }
 	);
-	/** The strategy, unless it was worked out from another start than the card shows: the result
-	 * for this one is still on its way. While any is, it fades like the results. */
+	/** The strategy, unless it was worked out from another start than the card shows, or for an
+	 * item since removed: the result for this one is still on its way. While any is, it fades like
+	 * the results. */
 	const info = $derived.by(() => {
 		const s = many ? store.strategyFor(o.id, 'chronicled') : null;
-		return s && s.start.fatePoint === start.fatePoint && s.start.toward === start.toward ? s : null;
+		return s &&
+			s.start.fatePoint === start.fatePoint &&
+			s.start.toward === start.toward &&
+			s.first.designated < o.targets.length
+			? s
+			: null;
 	});
 
 	// A milestone assumed reached can name one that changes with the items: forget it.

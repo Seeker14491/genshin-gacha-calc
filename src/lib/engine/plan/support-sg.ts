@@ -107,16 +107,31 @@ interface Step {
 	char?: CharState;
 }
 
-const innerKey = (x: Inner) =>
-	x.kind === 'character'
-		? `c${x.k}.${+x.s.guaranteed}.${x.s.counter}.${x.c}`
-		: x.kind === 'weapon'
-			? `w${x.s.a}.${x.s.b}.${x.s.fp}${x.s.chart}.${+x.s.g}`
-			: `r${x.level}.${x.fp}${x.toward}.${x.c}@${x.at}`;
+/**
+ * The inner state up to what its continuations depend on. A Chronicled card's finished targets are
+ * alike to min-E and reach no curves, so only their levels as a multiset matter, through what their
+ * next copies pay: the level, plus `c` for target `at`, with C6 and beyond alike (the next pays 25),
+ * and nothing on a weapon path, where every 5★ pays the same. The targets still needed keep their
+ * places.
+ */
+const innerKey = (x: Inner, o: NormObjective) => {
+	if (x.kind === 'character') return `c${x.k}.${+x.s.guaranteed}.${x.s.counter}.${x.c}`;
+	if (x.kind === 'weapon') return `w${x.s.a}.${x.s.b}.${x.s.fp}${x.s.chart}.${+x.s.g}`;
+	if (o.kind !== 'chronicled') throw new Error('Objective and progress disagree');
+	const needed: string[] = [];
+	const finished: number[] = [];
+	o.targets.forEach((t, j) => {
+		const lv = x.level[j];
+		if (lv < t.target) needed.push(`${j}:${lv}`);
+		else if (o.path === 'character') finished.push(Math.min(lv + (j === x.at ? x.c : 0), 6));
+	});
+	const at = x.at >= 0 && x.level[x.at] < o.targets[x.at].target ? `${x.c}@${x.at}` : '';
+	return `r${needed}/${finished.sort((a, b) => a - b)}.${x.fp}${x.toward}.${at}`;
+};
 
 /** The state without the loss counts, which the walks compare instead (refunds per loss only grow). */
-const stateKey = (st: PathState) =>
-	`${st.i}|${innerKey(st.inner)}|${+st.char.guaranteed}${st.char.counter}|${st.charPity},${st.weaponPity},${+st.weaponGuaranteed},${st.chronPity}`;
+const stateKey = (st: PathState, objectives: readonly NormObjective[]) =>
+	`${st.i}|${innerKey(st.inner, objectives[st.i])}|${+st.char.guaranteed}${st.char.counter}|${st.charPity},${st.weaponPity},${+st.weaponGuaranteed},${st.chronPity}`;
 
 /** Curves (`curveCount`) reached when a weapon objective's state goes from `before` to `after`. */
 function weaponMilestones(
@@ -174,7 +189,7 @@ export function starglitterSupport(
 	/** Outcomes of the objective's next 5★. */
 	const stepCache = new Map<string, Step[]>();
 	const stepsOf = (i: number, inner: Inner): Step[] => {
-		const key = `${i}|${innerKey(inner)}`;
+		const key = `${i}|${innerKey(inner, objectives[i])}`;
 		let steps = stepCache.get(key);
 		if (!steps) stepCache.set(key, (steps = outcomesOf(objectives[i], inner)));
 		return steps;
@@ -321,7 +336,7 @@ export function starglitterSupport(
 	const seenMin = new Map<string, [d: number, R: number, losses: number, low: number][]>();
 	const walkMin = (st: PathState, d: number, R: number): void => {
 		if (st.i === objectives.length) return;
-		const key = stateKey(st);
+		const key = stateKey(st, objectives);
 		const losses = Math.min(st.pulled, COPIES_TO_C6);
 		const low = Math.min(st.low, COPIES_TO_C6);
 		let seen = seenMin.get(key);
@@ -457,7 +472,7 @@ export function starglitterSupport(
 	const seenMax = new Map<string, Visit[]>();
 	const walkMax = (st: PathState, w: Tally, R: number): void => {
 		if (st.i === objectives.length) return;
-		const key = stateKey(st);
+		const key = stateKey(st, objectives);
 		let seen = seenMax.get(key);
 		if (!seen) seenMax.set(key, (seen = []));
 		const visit = {

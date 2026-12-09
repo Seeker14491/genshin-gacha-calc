@@ -56,7 +56,9 @@ export function fourStarKey(input: PlanInput): string {
 					primary: { ...o.primary, name: '' },
 					...(o.secondary && { secondary: { ...o.secondary, name: '' } })
 				}
-			: { ...o, name: '' }
+			: o.kind === 'chronicled'
+				? { ...o, targets: o.targets.map((x) => ({ ...x, name: '' })) }
+				: { ...o, name: '' }
 	);
 	return JSON.stringify({ ...input, objectives });
 }

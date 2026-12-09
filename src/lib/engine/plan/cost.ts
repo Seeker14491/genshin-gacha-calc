@@ -563,14 +563,16 @@ export function composeSgObjective(
 	const S = (h: number) => memo(`S${h}`, () => spent(cost!, h));
 	let T: number[] = [];
 	// Losses draw on the standard 5★s, owned by the plan's losses before; a Chronicled card's misses
-	// on the wish's 5★ characters it doesn't want, fresh.
-	const lossPool =
-		o.kind === 'chronicled' ? fiveStarPool(ctx.t, o.pool.characters5 - o.targets.length) : null;
-	const pool = lossPool ?? fiveStarPool(ctx.t, ctx.pools.standard5);
-	const lossesBefore = lossPool ? pointMass(0) : ctx.losses;
+	// on the wish's 5★ characters it doesn't want, fresh. A weapon objective or path reads no pool:
+	// every 5★ pays the same (and a weapon path's targets may outnumber the wish's 5★ characters).
+	const fresh = o.kind === 'chronicled';
+	const pool = flat
+		? null
+		: fiveStarPool(ctx.t, fresh ? o.pool.characters5 - o.targets.length : ctx.pools.standard5);
+	const lossesBefore = fresh ? pointMass(0) : ctx.losses;
 	/** −(refunds of the first ℓ losses or misses), by ℓ. */
 	let negL: Dist[] = [];
-	if (!flat) {
+	if (pool) {
 		// A card misses at most as its records do (none when it wants every 5★ character on its wish).
 		const most = recs ? recs.maxMisses : Math.max(0, maxN - 1);
 		negL = pool.refundsOfNext(lossesBefore, most).map(negate);
@@ -583,7 +585,7 @@ export function composeSgObjective(
 		refunds = (n) => pointMass(-STARGLITTER.weapon5 * n);
 	}
 	/** The refund of the objective's ℓ-th loss. */
-	const lossRefund = (l: number) => pool.nextRefund(lossesBefore, l - 1);
+	const lossRefund = (l: number) => pool!.nextRefund(lossesBefore, l - 1);
 	/** K_h, and its `spent` part, when the previous 5★ was the objective's ℓ-th loss. */
 	const lossK = (l: number) => memo(`LK${l}`, () => mixKernel(lossRefund(l), K));
 	const lossS = (l: number) => memo(`LS${l}`, () => mixKernel(lossRefund(l), S));

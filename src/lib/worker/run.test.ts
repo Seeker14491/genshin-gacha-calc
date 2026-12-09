@@ -16,7 +16,16 @@ const plan = (name: string, target = 1): PlanInput => ({
 	},
 	objectives: [
 		{ kind: 'character', id: 'c', name, current: -1, target },
-		{ kind: 'weapon', id: 'w', primary: { name: `${name}'s weapon`, current: 0, target: 1 } }
+		{ kind: 'weapon', id: 'w', primary: { name: `${name}'s weapon`, current: 0, target: 1 } },
+		{
+			kind: 'chronicled',
+			id: 'r',
+			path: 'character',
+			targets: [
+				{ name: `${name}'s friend`, current: -1, target: 0 },
+				{ name: `${name}'s rival`, current: -1, target: 0 }
+			]
+		}
 	],
 	fourStars: [{ id: 'x', type: 'character' }]
 });

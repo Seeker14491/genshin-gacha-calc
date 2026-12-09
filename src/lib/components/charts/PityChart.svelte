@@ -4,6 +4,7 @@
 	// table give the exact values.
 	import { scaleLinear } from 'd3-scale';
 	import { line } from 'd3-shape';
+	import { innerWidth } from 'svelte/reactivity/window';
 	import { sci } from '#lib/engine/index.js';
 	import type { PityFacts } from '#lib/engine/methodology.js';
 	import Segmented from '../inputs/Segmented.svelte';
@@ -50,10 +51,21 @@
 		return line()(pts) ?? '';
 	}
 
+	/** Each direct label's rendered width, once measured. */
+	let labelWidths = $state<Record<string, number>>({});
+	const measure = (id: string) => (el: SVGTextElement) => {
+		labelWidths[id] = el.getComputedTextLength();
+	};
+	/** The window's width without a scrollbar, read again on each resize; undefined on the server. */
+	const viewport = $derived(
+		innerWidth.current === undefined ? undefined : document.documentElement.clientWidth
+	);
 	// Direct labels where the curves are furthest apart: the 50% crossing of the rate, or the peak of
-	// "when it comes"; the weapon label sits left of its point and the character label right.
-	const labels = $derived(
-		series.map((s) => {
+	// "when it comes"; the weapon label sits left of its point and the character label right. Both
+	// points are near one height, so a label can't take the other side. When one would run past the
+	// window's edge, as on a phone, there are none: the legend above names the curves.
+	const labels = $derived.by(() => {
+		const out = series.map((s) => {
 			let k = 1;
 			if (mode === 'rate') while (k < s.facts.certainAt && s.facts.rates[k - 1] < 0.5) k++;
 			else {
@@ -61,8 +73,15 @@
 				k = s.facts.interval.start + p.indexOf(Math.max(...p));
 			}
 			return { s, px: x(k), py: y(valueAt(s.facts, k)!) };
-		})
-	);
+		});
+		if (!plot || viewport === undefined) return out;
+		const left = plot.getBoundingClientRect().left + M.left;
+		const fit = out.every(({ s, px }) => {
+			const w = 9 + (labelWidths[s.id] ?? 0);
+			return s.side > 0 ? left + px + w <= viewport : left + px - w >= 0;
+		});
+		return fit ? out : [];
+	});
 
 	function kAt(clientX: number): number {
 		const r = plot!.getBoundingClientRect();
@@ -90,6 +109,14 @@
 	);
 	const tipLeft = $derived(hoverK === null ? 0 : M.left + x(hoverK));
 	const tipOnLeft = $derived(tipLeft > M.left + iw / 2);
+	let tipWidth = $state(0);
+	// Beside the pull, on the side with more room (its right edge there on the left), and kept inside
+	// the plot where neither side has enough.
+	const tipX = $derived(
+		tipOnLeft
+			? Math.max(tipLeft - 12, tipWidth)
+			: Math.max(0, Math.min(tipLeft + 12, width - tipWidth))
+	);
 </script>
 
 <figure class="space-y-3" aria-labelledby="pity-title">
@@ -190,6 +217,7 @@
 								stroke-width="2"
 							/>
 							<text
+								{@attach measure(l.s.id)}
 								x={l.px + 9 * l.s.side}
 								y={l.py}
 								dy="0.32em"
@@ -232,8 +260,9 @@
 
 		{#if hoverK !== null}
 			<div
-				class="pointer-events-none absolute z-10 min-w-48 rounded-lg border border-line bg-surface px-3 py-2 text-sm shadow-lg"
-				style:left="{tipOnLeft ? tipLeft - 12 : tipLeft + 12}px"
+				class="pointer-events-none absolute z-10 w-max min-w-48 rounded-lg border border-line bg-surface px-3 py-2 text-sm shadow-lg"
+				bind:offsetWidth={tipWidth}
+				style:left="{tipX}px"
 				style:top="{M.top}px"
 				style:transform={tipOnLeft ? 'translateX(-100%)' : undefined}
 				aria-hidden="true"

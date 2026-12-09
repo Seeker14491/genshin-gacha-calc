@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { end, total, type Dist } from '../dist/pmf';
 import { betweenAt, probAt, type Prob } from '../dist/prob';
+import { simulate } from '../../sim/reference';
 import { bruteForcePlan } from '../testing/bruteforce';
 import { PlanCache } from './compose';
 import { computePlan } from './compute';
@@ -668,6 +669,48 @@ describe('Chronicled cards with several targets', () => {
 				).milestones[2].pmf
 			);
 		expect(mean(5)).toBeLessThan(mean(-1));
+	});
+
+	it("lets a weapon path's targets outnumber the wish's 5★ characters", () => {
+		// Six weapons on a wish of six, with the 5★ characters left at the default five: a weapon
+		// path reads no character pool, in Starglitter mode or in the simulator.
+		const six = card(
+			'r',
+			'weapon',
+			Array.from({ length: 6 }, () => [0, 1] as [number, number]),
+			{ items: 6 }
+		);
+		const res = computePlan(sg(plan([six]), 0.5));
+		expect(res.issues).toEqual([]);
+		for (const m of res.milestones) expect(total(m.pmf), m.label).toBeCloseTo(1, 12);
+		// Every run reaches every milestone.
+		const sim = simulate(normalizePlan(plan([six])).plan!, 0.5, 100);
+		for (const h of sim.pulls) expect(h.reduce((a, b) => a + b, 0)).toBe(100);
+	});
+
+	it('Starglitter mode: follows finished targets as a multiset of levels', () => {
+		// Twelve characters to C0 on a wish of twelve: 4,096 combinations of copies, and many more of
+		// finished targets' levels, which only matter as a multiset. Keyed by target, the walks took
+		// over 20 s and 3 GB.
+		const res = computePlan(
+			sg(
+				plan([
+					card(
+						'r',
+						'character',
+						Array.from({ length: 12 }, () => [-1, 0]),
+						{ items: 12 }
+					)
+				]),
+				0.5
+			)
+		);
+		expect(res.issues).toEqual([]);
+		for (const m of res.milestones) {
+			expect(total(m.pmf), m.label).toBeCloseTo(1, 12);
+			expect(m.pmf.start, m.label).toBeGreaterThanOrEqual(m.possibleFrom);
+			expect(end(m.pmf), m.label).toBeLessThanOrEqual(m.guaranteedFrom);
+		}
 	});
 });
 

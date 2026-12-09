@@ -344,7 +344,8 @@ export function simulate(
 				const k = chronicledItems(o);
 				const own = Array.from({ length: N }, (_, j) => first[oi] + j);
 				const mates = wish ? cards.filter((x) => !own.includes(x)) : [];
-				others = wish ? wishRest : freshPool(o.pool.characters5 - N);
+				// A weapon path's misses are weapons, and its targets may outnumber the 5★ characters.
+				others = wish ? wishRest : freshPool(o.path === 'character' ? o.pool.characters5 - N : 0);
 				list4 = wish ? wishList : freshPool(o.pool.characters4);
 				const left = o.targets.map((x) => x.copies);
 				let fp = o.fp;
