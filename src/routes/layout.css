@@ -150,45 +150,45 @@
    components inside (charts) keep their own styles. */
 @layer components {
 	.doc > section > h2 {
-		@apply mb-3 scroll-mt-4 text-lg font-semibold tracking-tight;
+		@apply mb-3 scroll-mt-4 text-xl font-semibold tracking-tight;
 	}
 	.doc > section > h3 {
-		@apply mt-5 mb-2 text-sm font-semibold;
+		@apply mt-6 mb-2 text-base font-semibold;
 	}
 	.doc > section > :is(p, ul, ol, .table-wrap, details, .callout) {
-		@apply my-3;
+		@apply my-4;
 	}
 	.doc > section > ul,
 	.doc > section > ul ul,
 	.doc details ul {
-		@apply list-disc space-y-1.5 pl-5;
+		@apply list-disc space-y-2 pl-5;
 	}
 	.doc > section > ul ul {
-		@apply mt-1.5;
+		@apply mt-2;
 	}
 	.doc .callout {
-		@apply rounded-lg border border-line bg-sunken px-4 py-3 text-sm;
+		@apply rounded-lg border border-line bg-sunken px-4 py-3;
 	}
 	.doc details.detail-box {
 		@apply rounded-lg border border-line bg-surface px-4 py-3;
 	}
 	.doc details.detail-box > summary {
-		@apply cursor-pointer text-sm font-medium text-ink select-none;
+		@apply cursor-pointer font-medium text-ink select-none;
 	}
 	.doc details.detail-box > .detail-body {
-		@apply mt-3 space-y-3 border-t border-line pt-3 text-sm text-ink;
+		@apply mt-3 space-y-4 border-t border-line pt-3 text-ink;
 	}
 	.doc .formula {
-		@apply rounded-md bg-sunken px-3 py-2 font-mono text-xs;
+		@apply rounded-md bg-sunken px-3 py-2 font-mono text-sm;
 	}
 	.doc .table-wrap {
 		@apply overflow-x-auto rounded-lg border border-line bg-surface;
 	}
 	.doc .table-wrap table {
-		@apply w-full text-left text-xs tabular-nums;
+		@apply w-full text-left text-sm tabular-nums;
 	}
 	.doc .table-wrap :is(th, td) {
-		@apply px-2.5 py-1.5 align-top;
+		@apply px-3 py-2 align-top;
 	}
 	.doc .table-wrap thead th {
 		@apply bg-sunken font-medium text-muted;

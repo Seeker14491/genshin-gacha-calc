@@ -21,7 +21,7 @@
 </script>
 
 <figure class="space-y-2.5" aria-labelledby="radiance-diagram-title">
-	<figcaption id="radiance-diagram-title" class="text-sm font-semibold">
+	<figcaption id="radiance-diagram-title" class="font-semibold">
 		How the Capturing Radiance counter moves on each 50/50
 	</figcaption>
 	<!-- On a phone the diagram scrolls sideways: shrunk to fit, its labels would be unreadable. -->
@@ -86,7 +86,7 @@
 					stroke-width="2"
 					marker-end="url(#rd-loss)"
 				/>
-				<text x={mx} y={cy - 65} text-anchor="middle" class="fill-danger text-[11px] font-medium">
+				<text x={mx} y={cy - 65} text-anchor="middle" class="fill-danger text-[13px] font-medium">
 					lose 50/50
 				</text>
 			{/each}
@@ -103,7 +103,7 @@
 					stroke-width="2"
 					marker-end="url(#rd-win)"
 				/>
-				<text x={mx} y={cy + 70} text-anchor="middle" class="fill-ok text-[11px] font-medium">
+				<text x={mx} y={cy + 70} text-anchor="middle" class="fill-ok text-[13px] font-medium">
 					win 50/50
 				</text>
 			{/each}
@@ -117,7 +117,7 @@
 				stroke-width="2"
 				marker-end="url(#rd-win)"
 			/>
-			<text x={cx[0] - 24} y={cy + 88} text-anchor="middle" class="fill-ok text-[11px] font-medium">
+			<text x={cx[0] - 24} y={cy + 88} text-anchor="middle" class="fill-ok text-[13px] font-medium">
 				win (stays 0)
 			</text>
 
@@ -134,7 +134,7 @@
 				x={(cx[1] + cx[3]) / 2}
 				y={cy + 123}
 				text-anchor="middle"
-				class="fill-accent-ink text-[11px] font-semibold"
+				class="fill-accent-ink text-[13px] font-semibold"
 			>
 				guaranteed Capturing Radiance → resets to 1
 			</text>
@@ -149,23 +149,23 @@
 						class={isCertain ? 'fill-accent-soft stroke-accent-ink' : 'fill-surface stroke-line'}
 						stroke-width={isCertain ? 2.25 : 1.75}
 					/>
-					<text y="-14" text-anchor="middle" class="fill-muted text-[10px] font-medium">
+					<text y="-16" text-anchor="middle" class="fill-muted text-[11.5px] font-medium">
 						Counter
 					</text>
-					<text y="6" text-anchor="middle" class="fill-ink text-[18px] font-bold tabular-nums">
+					<text y="7" text-anchor="middle" class="fill-ink text-[20px] font-bold tabular-nums">
 						{c}
 					</text>
 					<text
-						y="21"
+						y="23"
 						text-anchor="middle"
-						class="text-[9.5px] font-medium tabular-nums {isCertain
+						class="text-[11px] font-medium tabular-nums {isCertain
 							? 'fill-accent-ink'
 							: 'fill-muted'}"
 					>
 						{winPct(c)}
 					</text>
 					{#if isStart}
-						<text y={-r - 48} text-anchor="middle" class="fill-muted text-[10px]">
+						<text y={-r - 48} text-anchor="middle" class="fill-muted text-[11.5px]">
 							started here in v5.0
 						</text>
 						<line
@@ -182,7 +182,7 @@
 			{/each}
 		</svg>
 	</div>
-	<p class="text-xs text-muted">
+	<p class="text-sm text-muted">
 		Numbers inside each circle show the total chance of getting the featured 5★ on a 50/50 (regular
 		win plus Radiance). Triggering Radiance at any counter resets it to 1; winning a guaranteed 5★
 		leaves the counter unchanged.

@@ -20,8 +20,8 @@
 	let hoverK = $state<number | null>(null);
 	let plot: HTMLDivElement | undefined = $state();
 
-	const H = 240;
-	const M = { top: 12, right: 16, bottom: 34, left: 46 };
+	const H = 260;
+	const M = { top: 12, right: 16, bottom: 40, left: 50 };
 	const iw = $derived(Math.max(120, width - M.left - M.right));
 	const ih = H - M.top - M.bottom;
 	const kMax = $derived(Math.max(character.certainAt, weapon.certainAt));
@@ -94,7 +94,7 @@
 
 <figure class="space-y-3" aria-labelledby="pity-title">
 	<div class="flex flex-wrap items-center justify-between gap-2">
-		<h3 id="pity-title" class="text-sm font-semibold">
+		<h3 id="pity-title" class="font-semibold">
 			{mode === 'rate'
 				? 'Chance of a 5★ on each pull since the last one'
 				: 'Chance the next 5★ comes on exactly this pull'}
@@ -102,7 +102,6 @@
 		<Segmented
 			legend="Curve"
 			legendHidden
-			size="sm"
 			bind:value={mode}
 			options={[
 				{ value: 'rate', label: 'Rate per pull' },
@@ -111,14 +110,14 @@
 		/>
 	</div>
 
-	<ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Legend">
+	<ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="Legend">
 		{#each series as s (s.id)}
 			<li
 				class="series inline-flex items-center gap-1.5"
 				style:--sl={s.color.light}
 				style:--sd={s.color.dark}
 			>
-				<span class="h-0.5 w-3.5 rounded-full bg-(--s)" aria-hidden="true"></span>
+				<span class="h-0.5 w-4 rounded-full bg-(--s)" aria-hidden="true"></span>
 				{s.label}
 			</li>
 		{/each}
@@ -150,23 +149,18 @@
 						y={y(t)}
 						dy="0.32em"
 						text-anchor="end"
-						class="fill-muted text-[11px] tabular-nums"
+						class="fill-muted text-xs tabular-nums"
 					>
 						{mode === 'rate' ? `${t * 100}%` : `${+(t * 100).toPrecision(2)}%`}
 					</text>
 				{/each}
 				{#each xTicks as t (t)}
-					<text
-						x={x(t)}
-						y={ih + 18}
-						text-anchor="middle"
-						class="fill-muted text-[11px] tabular-nums"
-					>
+					<text x={x(t)} y={ih + 20} text-anchor="middle" class="fill-muted text-xs tabular-nums">
 						{t}
 					</text>
 				{/each}
 				<line x1={0} x2={iw} y1={ih} y2={ih} class="stroke-axis" stroke-width="1" />
-				<text x={iw} y={ih + 32} text-anchor="end" class="fill-muted text-[11px]">
+				<text x={iw} y={ih + 37} text-anchor="end" class="fill-muted text-xs">
 					pulls since the last 5★
 				</text>
 
@@ -200,7 +194,7 @@
 								y={l.py}
 								dy="0.32em"
 								text-anchor={l.s.side > 0 ? 'start' : 'end'}
-								class="fill-ink stroke-surface text-[11px] font-medium"
+								class="fill-ink stroke-surface text-[13px] font-medium"
 								stroke-width="3"
 								paint-order="stroke"
 							>
@@ -238,7 +232,7 @@
 
 		{#if hoverK !== null}
 			<div
-				class="pointer-events-none absolute z-10 min-w-44 rounded-lg border border-line bg-surface px-3 py-2 text-xs shadow-lg"
+				class="pointer-events-none absolute z-10 min-w-48 rounded-lg border border-line bg-surface px-3 py-2 text-sm shadow-lg"
 				style:left="{tipOnLeft ? tipLeft - 12 : tipLeft + 12}px"
 				style:top="{M.top}px"
 				style:transform={tipOnLeft ? 'translateX(-100%)' : undefined}
@@ -263,7 +257,7 @@
 		{/if}
 	</div>
 
-	<details class="text-xs">
+	<details class="text-sm">
 		<summary class="cursor-pointer font-medium">Every pull as a table</summary>
 		<!-- Scrolls, so it takes focus for keyboard scrolling (WCAG 2.1.1). -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -276,23 +270,23 @@
 			<table class="w-full text-right tabular-nums">
 				<thead class="sticky top-0 bg-sunken text-muted">
 					<tr>
-						<th scope="col" class="px-2 py-1 text-left font-medium">Pull since the last 5★</th>
-						<th scope="col" class="px-2 py-1 font-medium">Character: rate</th>
-						<th scope="col" class="px-2 py-1 font-medium">Character: 5★ comes here</th>
-						<th scope="col" class="px-2 py-1 font-medium">Weapon: rate</th>
-						<th scope="col" class="px-2 py-1 font-medium">Weapon: 5★ comes here</th>
+						<th scope="col" class="px-2.5 py-1.5 text-left font-medium">Pull since the last 5★</th>
+						<th scope="col" class="px-2.5 py-1.5 font-medium">Character: rate</th>
+						<th scope="col" class="px-2.5 py-1.5 font-medium">Character: 5★ comes here</th>
+						<th scope="col" class="px-2.5 py-1.5 font-medium">Weapon: rate</th>
+						<th scope="col" class="px-2.5 py-1.5 font-medium">Weapon: 5★ comes here</th>
 					</tr>
 				</thead>
 				<tbody>
 					{#each { length: kMax }, i (i)}
 						{@const k = i + 1}
 						<tr class="border-t border-line">
-							<th scope="row" class="px-2 py-0.5 text-left font-normal">{k}</th>
+							<th scope="row" class="px-2.5 py-1 text-left font-normal">{k}</th>
 							{#each [character, weapon] as f, j (j)}
-								<td class="px-2 py-0.5">
+								<td class="px-2.5 py-1">
 									{k <= f.certainAt ? `${(f.rates[k - 1] * 100).toFixed(1)}%` : '—'}
 								</td>
-								<td class="px-2 py-0.5">
+								<td class="px-2.5 py-1">
 									{k <= f.certainAt ? exact(f.interval.p[k - f.interval.start]) : '—'}
 								</td>
 							{/each}
