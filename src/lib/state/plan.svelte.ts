@@ -10,7 +10,7 @@ import {
 	type FourStarType,
 	type Issue,
 	type MilestoneRef,
-	type WeaponStrategyResult
+	type StrategyResult
 } from '#lib/engine/index.js';
 import { EngineClient, type EngineUpdate } from '../worker/client';
 import {
@@ -125,11 +125,15 @@ export class PlanStore {
 		return this.issues.filter((i) => i.path === path);
 	}
 
-	/** A two-weapon card's strategy, none while the result is for other inputs: with input errors
-	 * (nothing is computed until they are fixed) or after the engine failed. */
-	strategyFor(id: string): WeaponStrategyResult | null {
+	/** The strategy of a card with several targets, none while the result is for other inputs: with
+	 * input errors (nothing is computed until they are fixed) or after the engine failed. */
+	strategyFor<K extends StrategyResult['kind']>(
+		id: string,
+		kind: K
+	): Extract<StrategyResult, { kind: K }> | null {
 		if (this.hasErrors || this.engine?.error) return null;
-		return this.engine?.result?.strategies.find((s) => s.objectiveId === id) ?? null;
+		const s = this.engine?.result?.strategies.find((x) => x.objectiveId === id);
+		return s?.kind === kind ? (s as Extract<StrategyResult, { kind: K }>) : null;
 	}
 
 	/** Client start-up: load, then keep the engine and the saved copy in sync. Returns a cleanup. */

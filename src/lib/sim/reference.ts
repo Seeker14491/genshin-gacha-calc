@@ -4,8 +4,8 @@
 // that has already arrived, so a milestone's requirement is the largest "5 × pulls so far − refunds
 // received before the pull" up to it.
 //
-// The engine's own pieces it reuses are the per-pull rates, the 4★ start and the weapon policy
-// (min-E). The 4★ start is the state entered; when it is Unknown, the engine's prior given the 5★
+// The engine's own pieces it reuses are the per-pull rates, the 4★ start and the two fixed policies
+// (min-E): the Weapon Event's and a Chronicled card's with several targets. The 4★ start is the state entered; when it is Unknown, the engine's prior given the 5★
 // pity with tracked 4★s, else the 4★ chain's stationary state (Starglitter mode's prior). Everything
 // that composes them is independent. Its pools are the model's: the plan's Event pools (the
 // defaults outside Starglitter mode), and a Chronicled objective's wish has its own 5★ and 4★
@@ -29,9 +29,15 @@ import {
 import { rate } from '../engine/model/pity';
 import { maxedCount, rate4, stationary4 } from '../engine/model/starglitter';
 import { minEDecision, type Item, type WeaponState } from '../engine/model/weapon';
+import { chronicledMove } from '../engine/model/chronicled';
 import { fourStarStartState } from '../engine/plan/fourstar';
 import { COPY_CAP } from '../engine/plan/copycount';
-import { milestoneCount, type NormalizedPlan } from '../engine/plan/normalize';
+import {
+	chronicledItems,
+	milestoneCount,
+	targetCount,
+	type NormalizedPlan
+} from '../engine/plan/normalize';
 
 export interface SimResult {
 	runs: number;
@@ -111,6 +117,10 @@ function draw(u: number, p: ArrayLike<number>): number {
 
 const MAXED = 1000;
 
+/** Where a Chronicled target's copies start among its card's milestones. */
+const offsetsOf = (o: { targets: { copies: number }[] }, j: number) =>
+	o.targets.slice(0, j).reduce((a, x) => a + x.copies, 0);
+
 /** Refund of a character copy by the copies already owned. */
 const copyRefund = (table: readonly number[], copies: number) =>
 	table[copies === 0 ? 0 : copies < COPIES_TO_C6 ? 1 : 2];
@@ -123,8 +133,8 @@ const copyRefund = (table: readonly number[], copies: number) =>
  */
 export interface SimOptions {
 	/**
-	 * Every Chronicled card is on one wish, the first card's: its 5★ characters (the character
-	 * cards' targets among them, the rest non-targets with the slider's share maxed) and its 4★
+	 * Every Chronicled card is on one wish, the first card's: its 5★ characters (every character
+	 * card's targets among them, the rest non-targets with the slider's share maxed) and its 4★
 	 * list are shared between the cards, ownership included.
 	 */
 	sharedWish?: boolean;
@@ -149,10 +159,17 @@ export function simulate(
 	const R = rng(seed);
 	const { objectives } = plan;
 	const counts = objectives.map(milestoneCount);
-	// Every interval is at most 90 pulls and a character objective needs at most 2 × copies 5★s.
+	// Every interval is at most 90 pulls, and every copy takes at most two 5★s (a weapon objective
+	// one more).
 	let bound = 100;
 	for (const o of objectives)
-		bound += 90 * (o.kind === 'weapon' ? 2 * (o.a + o.b) + 2 : 2 * o.copies);
+		bound +=
+			90 *
+			(o.kind === 'weapon'
+				? 2 * (o.a + o.b) + 2
+				: o.kind === 'chronicled'
+					? 2 * o.targets.reduce((a, x) => a + x.copies, 0)
+					: 2 * o.copies);
 	const pulls = counts.flatMap((n) => Array.from({ length: n }, () => new Float64Array(bound + 1)));
 	const requirement = counts.flatMap((n) =>
 		Array.from({ length: n }, () => new Float64Array(STARGLITTER.perFate * bound + 1))
@@ -181,10 +198,19 @@ export function simulate(
 	/** Each tracked 4★'s copies this run, by the pull that gave them. */
 	const got = plan.fourStars.map(() => [] as number[]);
 	const pools = plan.pools;
-	/** Copies owned of each objective's target character. */
-	const owned = new Int32Array(objectives.length);
-	const cards = objectives.flatMap((o, j) =>
-		o.kind === 'chronicled' && o.path === 'character' ? [j] : []
+	/**
+	 * Copies owned of each target character, all objectives' in order (`first[oi]` is objective oi's
+	 * first): one for a character objective, a Chronicled card's targets, none for a weapon objective.
+	 */
+	const first: number[] = [];
+	const targets = objectives.reduce(
+		(acc, o) => (first.push(acc), acc + (o.kind === 'weapon' ? 0 : targetCount(o))),
+		0
+	);
+	const owned = new Int32Array(targets);
+	/** The Chronicled character cards' targets, by their index in `owned`. */
+	const cards = objectives.flatMap((o, oi) =>
+		o.kind === 'chronicled' && o.path === 'character' ? o.targets.map((_, j) => first[oi] + j) : []
 	);
 	const firstCard = objectives.find((o) => o.kind === 'chronicled');
 	/** The one wish of `sharedWish`: its non-target 5★ characters and its 4★ list. */
@@ -221,7 +247,11 @@ export function simulate(
 		pool.fill(0);
 		pool.fill(MAXED, 0, maxedOff);
 		freshTrio();
-		objectives.forEach((o, j) => (owned[j] = o.kind === 'weapon' ? 0 : o.current + 1));
+		objectives.forEach((o, oi) => {
+			if (o.kind === 'character') owned[first[oi]] = o.current + 1;
+			else if (o.kind === 'chronicled')
+				o.targets.forEach((x, j) => (owned[first[oi] + j] = x.current + 1));
+		});
 		wishRest.fill(0).fill(MAXED, 0, maxedCount(wishRest.length, t));
 		wishList.fill(0).fill(MAXED, 0, maxedCount(wishList.length, t));
 		let charPity = plan.start.character.pity;
@@ -307,27 +337,44 @@ export function simulate(
 		objectives.forEach((o, oi) => {
 			cur = oi;
 			if (o.kind === 'chronicled') {
-				// A miss gives another card's target (shared wish) or a non-target character.
-				const mates = wish ? cards.filter((j) => j !== oi) : [];
-				others = wish ? wishRest : freshPool(o.pool.characters5 - 1);
+				// A 5★ is the Designated Item or, evenly, one of the wish's other k − 1 items of the
+				// path's type: another of the card's targets, or a miss, which gives another card's
+				// target (shared wish) or a character no card wants.
+				const N = o.targets.length;
+				const k = chronicledItems(o);
+				const own = Array.from({ length: N }, (_, j) => first[oi] + j);
+				const mates = wish ? cards.filter((x) => !own.includes(x)) : [];
+				others = wish ? wishRest : freshPool(o.pool.characters5 - N);
 				list4 = wish ? wishList : freshPool(o.pool.characters4);
-				let copies = 0;
+				const left = o.targets.map((x) => x.copies);
 				let fp = o.fp;
-				while (copies < o.copies) {
+				let toward = o.toward;
+				while (left.some((x) => x > 0)) {
 					chronPity++;
 					if (!pull('chronicled', chronPity)) continue;
 					chronPity = 0;
-					if (fp === 1 || R() < 0.5) {
-						copies++;
-						fp = 0;
-						record(oi, copies - 1);
+					const m = chronicledMove(k, left, fp, toward);
+					/** The target the 5★ is, or −1 for an item the card doesn't want. */
+					let item = -1;
+					if (m.fp === 1 || R() < 0.5) item = m.designated;
+					else if (N > 1) {
+						const i = Math.floor(R() * (k - 1));
+						if (i < N - 1) item = i < m.designated ? i : i + 1;
+					}
+					fp = item === m.designated ? 0 : 1;
+					toward = item === m.designated ? 0 : m.designated;
+					if (item >= 0) {
+						if (left[item] > 0) {
+							left[item]--;
+							record(oi, offsetsOf(o, item) + o.targets[item].copies - left[item] - 1);
+							if (N > 1 && left.every((x) => x === 0)) record(oi, milestoneCount(o) - 1);
+						}
 						received +=
 							o.path === 'weapon'
 								? STARGLITTER.weapon5
-								: copyRefund(STARGLITTER.char5, owned[oi]++);
+								: copyRefund(STARGLITTER.char5, owned[own[item]]++);
 						continue;
 					}
-					fp = 1;
 					if (o.path === 'weapon') received += STARGLITTER.weapon5;
 					else {
 						const i = Math.floor(R() * (mates.length + others.length));
@@ -369,7 +416,7 @@ export function simulate(
 					if (featured) {
 						copies++;
 						record(oi, copies - 1);
-						received += copyRefund(STARGLITTER.char5, owned[oi]++);
+						received += copyRefund(STARGLITTER.char5, owned[first[oi]]++);
 					} else {
 						const i = Math.floor(R() * (stdMates.length + standard.length));
 						if (i < stdMates.length)

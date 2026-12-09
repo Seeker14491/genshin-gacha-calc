@@ -66,23 +66,38 @@ export interface UiWeapon {
 	banner: { fatePoints: 0 | 1; charted: WeaponSlot };
 }
 
-/** One Designated Item on a Chronicled or Lightrace Wish. */
+/** One item a Chronicled card wants. */
+export interface UiChronicledTarget {
+	name: string;
+	/** As on a character card (−1 = not owned) or a weapon card (0 = none), by the card's path. */
+	current: number;
+	target: number;
+}
+
+/** The items wanted from one Chronicled or Lightrace Wish, all of one path. */
 export interface UiChronicled {
 	kind: 'chronicled';
 	id: string;
 	path: ChronicledPath;
-	name: string;
-	/** As on a character card (−1 = not owned) or a weapon card (0 = none), by path. */
-	current: number;
-	target: number;
-	/** Used only while this is the first Chronicled card (the live wish). */
-	banner: { fatePoints: 0 | 1 };
+	/** Never empty; in the order min-E breaks its ties by (PLAN.md §1.7). */
+	targets: UiChronicledTarget[];
 	/**
-	 * The wish's 5★ characters (the Designated Item among them; character path only), 4★ characters
-	 * and 4★ weapons. Starglitter mode reads the characters, and a tracked 4★ in the wish's list the
-	 * 4★s of its type; null while a field is empty.
+	 * Used only while this is the first Chronicled card (the live wish): its Fate Points, toward
+	 * target `toward` (read with several targets and a Fate Point).
 	 */
-	pool: { characters5: number | null; characters4: number | null; weapons4: number | null };
+	banner: { fatePoints: 0 | 1; toward: number };
+	/**
+	 * The wish's 5★ characters and 5★ weapons (the card's items among them), 4★ characters and 4★
+	 * weapons. The 5★ count of the card's path is read with several targets, and on a character
+	 * path in Starglitter mode; Starglitter mode reads the 4★ characters, and a tracked 4★ in the
+	 * wish's list the 4★s of its type. Null while a field is empty.
+	 */
+	pool: {
+		characters5: number | null;
+		weapons5: number | null;
+		characters4: number | null;
+		weapons4: number | null;
+	};
 }
 
 export type UiObjective = UiCharacter | UiWeapon | UiChronicled;
@@ -205,16 +220,37 @@ export function newWeapon(taken: Iterable<string> = []): UiWeapon {
 export const chronicledLevels = (path: ChronicledPath) =>
 	path === 'character' ? { current: -1, target: 0 } : { current: 0, target: 1 };
 
+export const newChronicledTarget = (path: ChronicledPath): UiChronicledTarget => ({
+	name: '',
+	...chronicledLevels(path)
+});
+
 export function newChronicled(taken: Iterable<string> = []): UiChronicled {
 	return {
 		kind: 'chronicled',
 		id: newId(taken),
 		path: 'character',
-		name: '',
-		...chronicledLevels('character'),
-		banner: { fatePoints: 0 },
+		targets: [newChronicledTarget('character')],
+		banner: { fatePoints: 0, toward: 0 },
 		pool: { ...CHRONICLED_POOL.default }
 	};
+}
+
+/** The wish's 5★ count of the card's path: what a non-designated 5★ is one of. */
+export const chronicledItemsField = (path: ChronicledPath) =>
+	path === 'character' ? ('characters5' as const) : ('weapons5' as const);
+
+/**
+ * Most targets the card can have: the wish's 5★ items of its path (the default while the field is
+ * empty or out of range).
+ */
+export function maxChronicledTargets(o: UiChronicled): number {
+	const field = chronicledItemsField(o.path);
+	const x = o.pool[field];
+	const [lo, hi] = CHRONICLED_POOL.range[field];
+	return x !== null && Number.isInteger(x) && x >= lo && x <= hi
+		? x
+		: CHRONICLED_POOL.default[field];
 }
 
 export function newFourStar(taken: Iterable<string> = []): UiFourStar {
@@ -288,14 +324,20 @@ export function weaponNames(o: UiWeapon, index: number): Record<WeaponSlot, stri
 	};
 }
 
-export function chronicledName(o: UiChronicled, index: number): string {
-	return o.name.trim() || `${o.path === 'character' ? 'Character' : 'Weapon'} ${index + 1}`;
+/** A Chronicled target's name when left blank: by the card's place, lettered on a card of several. */
+export function defaultChronicledName(o: UiChronicled, index: number, target: number): string {
+	const letter = o.targets.length > 1 ? String.fromCharCode(65 + target) : '';
+	return `${o.path === 'character' ? 'Character' : 'Weapon'} ${index + 1}${letter}`;
 }
+
+/** Each target's display name, in the card's order. */
+export const chronicledNames = (o: UiChronicled, index: number): string[] =>
+	o.targets.map((x, j) => x.name.trim() || defaultChronicledName(o, index, j));
 
 /** An objective's title, as on its card. */
 export function objectiveTitle(o: UiObjective, index: number): string {
 	if (o.kind === 'character') return characterName(o, index);
-	if (o.kind === 'chronicled') return chronicledName(o, index);
+	if (o.kind === 'chronicled') return chronicledNames(o, index).join(' + ');
 	const n = weaponNames(o, index);
 	return o.secondary ? `${n.primary} + ${n.secondary}` : n.primary;
 }
@@ -550,17 +592,27 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 				return { kind: 'character', id: o.id, name: o.name, current: o.current, target: o.target };
 			}
 			if (o.kind === 'chronicled') {
-				const { banner, pool, ...rest } = o;
+				const { banner, pool, targets } = o;
+				const many = targets.length > 1;
 				const sent: NonNullable<ChronicledObjective['pool']> = {
-					...(sgOn && { characters5: n(pool.characters5) }),
+					...(o.path === 'character' && (sgOn || many) && { characters5: n(pool.characters5) }),
+					...(o.path === 'weapon' && many && { weapons5: n(pool.weapons5) }),
 					...((sgOn || inWishList(plan, i, 'character')) && {
 						characters4: n(pool.characters4)
 					}),
 					...(inWishList(plan, i, 'weapon') && { weapons4: n(pool.weapons4) })
 				};
 				return {
-					...rest,
-					...(i === firstChronicled && { banner: { ...banner } }),
+					kind: 'chronicled',
+					id: o.id,
+					path: o.path,
+					targets: targets.map((x) => ({ ...x })),
+					...(i === firstChronicled && {
+						banner: {
+							fatePoints: banner.fatePoints,
+							toward: many && banner.fatePoints === 1 ? banner.toward : 0
+						}
+					}),
 					...(Object.keys(sent).length && { pool: sent })
 				};
 			}
@@ -614,8 +666,11 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 
 export interface Chip {
 	label: string;
-	/** Which weapon (two-weapon cards), or 'both' for the completion milestone. */
-	group: WeaponSlot | 'both' | null;
+	/**
+	 * Which target, by index (the two weapons, a Chronicled card's items), on a card with several;
+	 * 'all' for its completion milestone.
+	 */
+	group: number | 'all' | null;
 }
 
 /**
@@ -627,23 +682,28 @@ export function milestoneChips(o: UiObjective): Chip[] {
 		Number.isInteger(from) && Number.isInteger(to) && from >= lowest && to <= highest
 			? Array.from({ length: Math.max(0, to - from) }, (_, i) => from + 1 + i)
 			: [];
-	if (o.kind === 'character' || (o.kind === 'chronicled' && o.path === 'character')) {
-		return range(o.current, o.target, -1, 6).map((l) => ({ label: `C${l}`, group: null }));
-	}
-	if (o.kind === 'chronicled') {
-		return range(o.current, o.target, 0, MAX_WEAPON_COPIES).map((l) => ({
-			label: `R${l}`,
-			group: null
-		}));
-	}
-	const A = range(o.primary.current, o.primary.target, 0, MAX_WEAPON_COPIES);
-	if (!o.secondary) return A.map((l) => ({ label: `R${l}`, group: null }));
-	const B = range(o.secondary.current, o.secondary.target, 0, MAX_WEAPON_COPIES);
-	return [
-		...A.map((l) => ({ label: `R${l}`, group: 'primary' as const })),
-		...B.map((l) => ({ label: `R${l}`, group: 'secondary' as const })),
-		...(A.length && B.length ? [{ label: 'Both', group: 'both' as const }] : [])
-	];
+	const levels = (path: ChronicledPath, from: number, to: number) =>
+		path === 'character'
+			? range(from, to, -1, 6).map((l) => `C${l}`)
+			: range(from, to, 0, MAX_WEAPON_COPIES).map((l) => `R${l}`);
+	/** One group of chips per target; with several, a completion chip once every one has some. */
+	const groups = (each: string[][]): Chip[] => {
+		if (each.length === 1) return each[0].map((label) => ({ label, group: null }));
+		return [
+			...each.flatMap((labels, j) => labels.map((label) => ({ label, group: j }))),
+			...(each.every((x) => x.length)
+				? [{ label: each.length === 2 ? 'Both' : 'All', group: 'all' as const }]
+				: [])
+		];
+	};
+	if (o.kind === 'character') return groups([levels('character', o.current, o.target)]);
+	if (o.kind === 'chronicled')
+		return groups(o.targets.map((x) => levels(o.path, x.current, x.target)));
+	return groups(
+		[o.primary, ...(o.secondary ? [o.secondary] : [])].map((x) =>
+			levels('weapon', x.current, x.target)
+		)
+	);
 }
 
 /**
@@ -714,17 +774,31 @@ function sanitizeObjective(x: unknown): UiObjective | null {
 		const levels = chronicledLevels(path);
 		const banner = isObj(x.banner) ? x.banner : {};
 		const pool = isObj(x.pool) ? x.pool : {};
-		const { characters5, characters4, weapons4 } = CHRONICLED_POOL.default;
+		const { characters5, weapons5, characters4, weapons4 } = CHRONICLED_POOL.default;
+		// A wish holds at most this many 5★s of a path, so a card wants at most this many.
+		const most = CHRONICLED_POOL.range[chronicledItemsField(path)][1];
+		const targets = (Array.isArray(x.targets) ? x.targets : [])
+			.filter(isObj)
+			.slice(0, most)
+			.map((t) => ({
+				name: str(t.name),
+				current: num(t.current, levels.current),
+				target: num(t.target, levels.target)
+			}));
+		if (!targets.length) targets.push(newChronicledTarget(path));
+		const toward = num(banner.toward, 0);
 		return {
 			kind: 'chronicled',
 			id,
 			path,
-			name: str(x.name),
-			current: num(x.current, levels.current),
-			target: num(x.target, levels.target),
-			banner: { fatePoints: oneOf(banner.fatePoints, [0, 1] as const, 0) },
+			targets,
+			banner: {
+				fatePoints: oneOf(banner.fatePoints, [0, 1] as const, 0),
+				toward: Number.isInteger(toward) && toward >= 0 && toward < targets.length ? toward : 0
+			},
 			pool: {
 				characters5: numOrNull(pool.characters5, characters5),
+				weapons5: numOrNull(pool.weapons5, weapons5),
 				characters4: numOrNull(pool.characters4, characters4),
 				weapons4: numOrNull(pool.weapons4, weapons4)
 			}

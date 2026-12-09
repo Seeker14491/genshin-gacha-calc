@@ -13,11 +13,12 @@ function plan(): UiPlan {
 	p.objectives.push({
 		...newChronicled(),
 		path: 'weapon',
-		name: 'Absolution',
-		current: 0,
-		target: 2,
-		banner: { fatePoints: 1 },
-		pool: { characters5: 6, characters4: 13, weapons4: 22 }
+		targets: [
+			{ name: 'Absolution', current: 0, target: 2 },
+			{ name: 'Lumidouce Elegy', current: 1, target: 3 }
+		],
+		banner: { fatePoints: 1, toward: 1 },
+		pool: { characters5: 6, weapons5: 5, characters4: 13, weapons4: 22 }
 	});
 	p.start.character = { ...p.start.character, pity: 33, guaranteed: true, counter: 2 };
 	p.start.chronicled.pity = 12;

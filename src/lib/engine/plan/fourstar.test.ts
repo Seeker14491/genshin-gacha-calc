@@ -51,7 +51,13 @@ const chron = (
 	current: number,
 	target: number,
 	more: Partial<ChronicledObjective> = {}
-): Objective => ({ kind: 'chronicled', id, path, name: id, current, target, ...more });
+): Objective => ({
+	kind: 'chronicled',
+	id,
+	path,
+	targets: [{ name: id, current, target }],
+	...more
+});
 const track = (
 	id: string,
 	type: FourStarType,
@@ -424,6 +430,26 @@ describe('4★ copies vs a pull-by-pull walk (PLAN.md §6.10)', () => {
 					track('y', 'weapon', { r: 'in-list' })
 				],
 				chronicled: { pity: 70 }
+			}
+		],
+		[
+			'a Chronicled card with two targets and a Fate Point toward the second',
+			{
+				objectives: [
+					chron('r', 'weapon', 0, 1, {
+						targets: [
+							{ name: 'r0', current: 0, target: 1 },
+							{ name: 'r1', current: 0, target: 1 }
+						],
+						banner: { fatePoints: 1, toward: 1 },
+						pool: { weapons5: 3, characters4: 5, weapons4: 21 }
+					})
+				],
+				fourStars: [
+					track('x', 'character', { r: 'in-list' }),
+					track('y', 'weapon', { r: 'in-list' })
+				],
+				chronicled: { pity: 60 }
 			}
 		],
 		[

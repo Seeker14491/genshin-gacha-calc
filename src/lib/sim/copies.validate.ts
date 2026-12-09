@@ -85,7 +85,13 @@ const chron = (
 	path: 'character' | 'weapon',
 	target: number,
 	pool: { characters5: number; characters4: number; weapons4: number }
-): Objective => ({ kind: 'chronicled', id, path, name: id, current: -1, target, pool });
+): Objective => ({
+	kind: 'chronicled',
+	id,
+	path,
+	targets: [{ name: id, current: path === 'character' ? -1 : 0, target }],
+	pool
+});
 const track = (id: string, type: FourStarType, roles: Record<string, FourStarRole>) => ({
 	id,
 	type,

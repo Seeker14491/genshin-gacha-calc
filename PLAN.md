@@ -447,35 +447,76 @@ Rules (Fandom "Chronicled Wish" and "Lightrace Wish", HoYoverse Luna VIII wish n
   Wish** (same rules) shares it. Neither touches the Event banners' pity.
 - Which other 5★ a non-designated pull gives is not published. The model takes it as **uniform over
   the other k − 1 items** of the type (decided 2026-10-24). One target's odds don't depend on it; a
-  two-target card and Starglitter mode do.
+  card with several targets and Starglitter mode do.
 
-Model (`model/chronicled.ts`): the state is (copies obtained, fp). Copy j comes at 5★ j + B, with
+Model (`model/chronicled.ts`), one target: the state is (copies obtained, fp). Copy j comes at 5★ j + B, with
 B ~ Binomial(j, ½), or Binomial(j − 1, ½) when the objective starts with the Fate Point. Every
 weight is a dyadic rational, exact in floating point. The objective always ends with pity 0 and
 fp = 0, so the carried state gains only the Chronicled pity (§2.5).
 
 Inputs: the pity, 0–89 (`PlanInput.start.chronicled`, optional, default 0; the UI sends it only when
-the plan has a Chronicled card), and Fate Points 0/1 toward the item on the first Chronicled card.
+the plan has a Chronicled card), and Fate Points 0/1 on the first Chronicled card, toward one of its
+targets.
 
-**Scope: one target per card.** Two cards from one wish ignore that a miss on the first can be a
-copy of the second. The odds then run low, never high.
+**Several targets per card (phase 11, 2026-12-09).** One card wants any number of targets of its
+path, up to the wish's 5★ count of that type, each with its own levels. Two cards from one wish
+would ignore that a miss on the first can be a copy of the second (the odds then run low, never
+high); on one card a miss is one of the other k − 1 items, each with 1/(2(k − 1)), and may be
+another target. Research: `research/chronicled_multi_target.py` (exact fractions; k = 2 … 20, up to
+five targets of up to 7 copies; it generalizes `chronicled_two_target.py`).
+- **Policy: fixed min-E**, as for two weapons (§2.4): before the first 5★ and after each, the move
+  with the fewest expected 5★s to finish the card. A finished target is no different from an item
+  the card doesn't want, and without a Fate Point the designation can change for free, so the value
+  depends only on k and the multiset of copies still needed (`ChronicledPolicy`; its comment has
+  the equations). With a Fate Point toward X the move is to keep it (X next, for sure) or give it up,
+  designating anew.
+- **Findings** (the script, and the engine's tests against an independent value iteration over full
+  states): min-E always designates a target needing the most copies. It never gives up a Fate Point
+  only to designate the same item again while some 5★ would help no target, which would make the
+  5★ count unbounded, so every copy still takes at most two 5★s. With two targets left a Fate Point
+  is given up when the other needs at least a threshold y₀(x), x being the copies the Fate Point's
+  target needs; with three or more left the choice depends on all their copies.
+- **Ties** go to the target needing the most copies, then the first listed, and keeping wins a tie
+  with giving up. No exact tie between different moves was found.
+- **Giving up can win.** When the wish holds only wanted items (k equal to the targets left) every
+  5★ is wanted and min-E may re-designate, as on the weapon banner: k = 2, A×1 + B×1 with a Fate
+  Point toward A, keeping takes 2.5 5★s and giving it up 2.25. On larger wishes it gives up only
+  when the other target needs many more copies (k = 5: toward a target needing 1 more copy, when
+  the other needs 4 or more, saving 0.12 to 0.41 5★s on average, A×1 + B×4 to A×1 + B×7). The gap
+  to the per-pull optimum is not measured.
 
-**Later: two targets from one wish** (`research/chronicled_two_target.py`, copies ≤ 7, even split).
-State (a, b, fp, designated); before each 5★: keep, designate the other, or designate the same one
-again (both reset the Fate Point). Without a Fate Point, the other target drops with ½/(k − 1).
+  | Wish k (5★s of the type) | A×1 + B×1 | A×1 + B×1 + C×1 | A×7 + B×7 | Two left: give up toward x when the other needs y |
+  |---|---|---|---|---|
+  | separate cards | 3 | 4.5 | 21 | — |
+  | 2 | 2.2500 | — | 14.3333 | y ≥ x |
+  | 3 | 2.6250 | 3.5625 | 17.0400 | x = 1: y ≥ 2; x = 2: y ≥ 4; x = 3: y ≥ 7 |
+  | 5 (Dewlit Tranquility) | 2.8125 | 3.9844 | 18.8148 | x = 1: y ≥ 4 |
+  | 6 (Ode to the Dawn Breeze) | 2.8500 | 4.0800 | 19.2149 | x = 1: y ≥ 4 |
+  | 12 | 2.9318 | 4.3017 | 20.1493 | never |
 
-| Pool k (5★s of the type) | E[5★s], A×1 + B×1, no Fate Point (two cards: 3) | Fate Point states where min-E gives it up |
-|---|---|---|
-| 2 | 2.2500 | 56 |
-| 3 | 2.6250 | 22 |
-| 5 (recent wishes) | 2.8125 | 8 |
+- **Chain** (`runChronicledChain`): the state is the copies each target still needs (mixed radix),
+  fp and the target it is toward; min-E's move is cached per state. Its size is capped by
+  `MAX_CHRONICLED_STATES` = 7,776 on ∏(copies + 1): five weapons from none to R5 (6⁵), four
+  characters from not owned to C6 (8⁴ = 4,096). Above it the card is an input error
+  (`chronicled-size`). The slowest card allowed, four characters to C6, takes about 2.0 s in
+  Starglitter mode (§2.9); pull mode stays under 0.1 s.
+- **Milestones**: each target's copies in the card's order, then "complete". Progress curves
+  (`PlanResult.progress`, `of: 'character' | 'weapon'`): with two targets the order they finish in,
+  as for two weapons, giving "only A finished" and "only B finished"; with three or more, "c + 1 of
+  them finished" for c = 0 … N − 2, the outcome bar's "j of N characters finished". A Fate Point
+  kept toward the target needing fewer copies can make the other's finishing first impossible: such
+  a curve is never reached (§2.7).
+- **Inputs**: `ChronicledObjective.targets` ({ name, current, target }, in the card's order),
+  `banner.toward` (with fp = 1), and `pool.weapons5` beside `pool.characters5` (2–20, default 5).
+  The 5★ count of the path's type is read with two or more targets (and on a character path in
+  Starglitter mode). Checks: no target (`chronicled-targets`), more targets than the wish's 5★s of
+  the type (`pool-targets`), a Fate Point toward no target (`fate-point-toward`), the cap above.
+- **Starglitter mode**: another target's copy pays by its level (nothing new, 10 for C1–C6, 25
+  beyond C6), and so does a finished target coming again; misses are the wish's other characters
+  (§2.6).
 
-At k = 5 min-E gives up a Fate Point toward a target needing 1 more copy when the other needs 4 or
-more. It saves 0.12 (A×1 + B×4) to 0.41 (A×1 + B×7) 5★s on average: while B is chased, A can drop
-for free on every 5★ without a Fate Point. The gap to the per-pull optimum is not measured yet.
-
-**Starglitter mode (phase 8, 2026-11-09).** A Chronicled card asks, in Starglitter mode only, how
-many characters its wish holds: **5★ characters** (the Designated Item among them; character path
+**Starglitter mode (phase 8, 2026-11-09).** A Chronicled card asks, in Starglitter mode only (and
+since phase 11 with several targets in either mode), how many characters its wish holds: **5★ characters** (the Designated Item among them; character path
 only, 2–20) and **4★ characters** (1–99). They default to Dewlit Tranquility's 5 and 4
 (`CHRONICLED_POOL`), go into share links, and need no code change for a new wish. Examples: Ode to
 the Dawn Breeze 6 and 13 (12 on its first run), Heavenlit Prophecy (Lightrace) 5 and 50.
@@ -504,7 +545,8 @@ the Dawn Breeze 6 and 13 (12 on its first run), Heavenlit Prophecy (Lightrace) 5
   own wish, and no target is a standard 5★ or on another card's wish. (The weapon banner giving the
   latest character objective's trio is modeled, §1.5, and validated: C6 + R5.) Objectives don't
   name their phase or wish, so overlaps are not modeled, and the 0.2 pp budget (§6) holds only
-  without them.
+  without them. Targets of one type from one wish belong on one card (phase 11), which models them
+  together; a character card and a weapon card on one wish then overlap only through its 4★ list.
   Real plans overlap often: a phase's two Character Event Wishes feature the same three 4★s (7.2:
   Valeriy, Charlotte and Rosaria on both), a character and their signature weapon can be two cards
   on one wish, and wishes hold standard 5★s (Jean, Diluc and Mona on the Mondstadt wish). With an
@@ -518,6 +560,7 @@ the Dawn Breeze 6 and 13 (12 on its first run), Heavenlit Prophecy (Lightrace) 5
   | the same | ½ | 1.3 pp low |
   | the same, on a wish of 2 characters | 1 | 11.0 pp high |
   | Two Chronicled C6 cards on one wish (5 and 4) | 0 | 7.2 pp low |
+  | A card of C0 + C0, then a third character's C0 on its own card, on one wish (5 and 4) | ½ | 2.7 pp high |
   | C6 then C6 on one phase (the same featured three), counter 0 | 0 | 4.7 pp low |
   | R5 then C6 on one phase | 0 | 0.27 pp low |
   | C0, then a Chronicled C0 that is a standard 5★ (Keqing) | 1 | 1.4 pp high |
@@ -669,9 +712,11 @@ thousands of pulls.
   weapons finish in, as four curves (A first, then B; B first, then A). They give P(either weapon
   finished) and P(only A, or only B, finished) as sums and differences that stay precise in both
   tails, with exact zeros from the support analysis (`PlanResult.progress`).
-- **Chronicled objective** (§1.7): one Designated Item, character (C-levels as above) or weapon
-  (R-levels). State (k, fp). Its intervals come from the Chronicled pity, and its single end state
-  has fp = 0.
+- **Chronicled objective** (§1.7): one or more targets of one path, characters (C-levels as above)
+  or weapons (R-levels). State: the copies each target still needs, fp and the target it is toward,
+  under min-E (§1.7). Its intervals come from the Chronicled pity, and its single end state has
+  fp = 0. With several targets it records progress curves as two weapons do: the order two targets
+  finish in, or with three or more how many are finished.
 - With Starglitter on, the character chain **branches on ownership** of standard 5★ characters.
   - State: a **copy-count histogram**, i.e. how many of the 8 standard characters are at 0, 1, …, 7,
     or 8+ copies.
@@ -873,6 +918,14 @@ at the end.
   `n − 1 − (copies so far)` and come from its wish's own `FiveStarPool`, fresh for the objective; a
   weapon path pays 10 for every 5★. Its 4★ table is the wish's, exact. Nothing about the wish
   carries to the next objective but the Chronicled pity.
+  - With several targets on a character path, `chronicledRefunds` walks the chain with each
+    target's level (kept up to beyond C6) and records, before each curve's 5★, the targets' known
+    refunds so far S, the misses so far and the 5★ before (for the headroom). Another target's copy
+    pays by its level, and so does a finished target coming again (25 beyond C6). The miss
+    refunds come from the pool by the miss count, as with one target.
+  - Misses are priced up to `maxMisses`, the most any record has: every copy takes at most two
+    5★s, so at most one miss per copy. Bounding it by the records instead of the 5★ count took four
+    characters to C6 on a wish of 20 from 5.5 s to 2.4 s.
 - **One step of headroom within an objective.** The last checkpoint dominates unless the last 5★
   interval is short. For intervals of at most 15 pulls the requirement is
   `D_{n−1} + max(0, Δ − h)`, where h is the previous 5★'s refund and Δ the net cost of the interval
@@ -945,7 +998,13 @@ positive prior.
 
 Weapon objectives use the modeled strategy, min-E (§2.4). It decides only at the objective's start
 and at 5★s, so every interval, the first included, is an ordinary one and the flags match the
-curves.
+curves. Chronicled cards with several targets do the same with their own min-E (§1.7).
+
+A progress curve can be **never reached**: a Fate Point kept toward the target needing fewer copies
+rules out the other finishing first. Its curve is all zeros, with `possibleFrom` = ∞ and
+`guaranteedFrom` = −∞ (`never` in `plan/compute.ts`, which throws if the curve has any mass); the
+support walk skips it, and the progress step built on it (`between`) is empty, 0% at every budget.
+A milestone, which some path always reaches, never is (`addCurves` throws if one were).
 
 In Starglitter mode a whole-plan walk (`plan/support-sg.ts`) runs over the same outcome chains in
 Starglitter and gives two requirements per milestone:
@@ -1042,6 +1101,11 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
   after whole fates joins the refunds (§2.6). The budget's validation runs on the main thread only.
 - Targets: typical plan (≤ 4 objectives, ≤ 20 milestones) < 50 ms; extreme plan (C6 + R5 + C6 + R5,
   two-weapon R5/R5, Starglitter on) < 500 ms.
+- **Chronicled cards with several targets** (phase 11, §1.7) are capped at 7,776 chain states. In
+  pull mode every card allowed takes under 0.1 s. In Starglitter mode the slowest, four characters
+  from not owned to C6, takes about 2.0 s (2.4 s on a wish of 20), C6 + C6 + C6 + C4 + C0 1.1 s and
+  five weapons to R5 0.7 s, over the 500 ms target. The time is in pricing each record's misses
+  from the wish's pool, which the miss bound (§2.6) keeps to one miss per copy.
 - **Starglitter mode** keeps κ as in pull mode: the standard-5★ histogram is carried as a marginal
   distribution of losses, and headroom splits each offset rather than adding states (§2.6). The
   cost is in the 4★ tables, one per objective and t, built up to the longest pull count the
@@ -1260,9 +1324,10 @@ joint process, in `plan/copycount.ts`:
 ### 2.12 A milestone assumed reached (phase 10, 2026-12-05)
 
 The player can assume one milestone **k** reached and read the later ones given it. k is a milestone
-on the plan's **chain** (`chain` in `state/results.ts`): a copy of a character, Chronicled or
-single-weapon objective, or a two-weapon objective's completion (its copies can come in either
-order, so one of them implies nothing about the other). "Later" means every milestone k does not
+on the plan's **chain** (`chain` in `state/results.ts`): a copy of a character, single-target
+Chronicled or single-weapon objective, or the completion of an objective with several targets (a
+two-weapon objective, a Chronicled card with several: their copies can come in any order, so one
+of them implies nothing about the others). "Later" means every milestone k does not
 imply: the later copies of k's objective and every milestone of the objectives after it. Each of
 them implies k. It is named across results by `MilestoneRef` (objective id and level, or the
 objective alone for a completion), so renaming a card keeps it, and it goes once a result for the
@@ -1412,10 +1477,20 @@ it.
   - Each weapon card is one banner run, so Fate Points reset between weapon cards. If two consecutive
     weapon cards share weapons, show a hint: "Both from the same banner? Add the second weapon to
     this card."
-  - *Chronicled card*: Designated Item Character | Weapon, then a name and levels as on that card
-    type. Switching the path picks another item, so it resets the levels and the Fate Points. The
-    first Chronicled card has Fate Points 0/1 toward the item, the running wish's; later ones start
-    at 0 and show none.
+  - *Chronicled card*: Designated Items Characters | Weapons, then one row per target with a name
+    and levels as on that card type. Switching the path picks other items, so it resets every
+    target's levels and the Fate Points. "+ Another character (weapon) from this wish" adds a target
+    and focuses its name, up to the wish's 5★ count of the type; with several, each row is lettered
+    (Character A, B, …) and has a ✕ ("Remove X from this wish"), which focuses the row before.
+  - The first Chronicled card has Fate Points 0/1, the running wish's: "toward this item" with one
+    target, or with several a "Toward" select of the targets. Removing the target it is toward loses
+    it (as designating anew does in the game); removing an earlier one keeps it on its target.
+    Later cards start at 0 and show none.
+  - With several targets the card asks for the wish's 5★ characters (weapons) under "On this wish",
+    states "Strategy: Designate X (Keep the Fate Point toward X; Give up the Fate Point toward X and
+    designate Y), then designate for the fewest 5★s on average.", and lists min-E's rules under "How it designates" (`explainChronicled`). Its
+    milestone chips are grouped by target, with "Both" or "All" for the completion. Adding or
+    removing a target forgets a milestone assumed on the card (§2.12).
 - **"Also count a 4★"** (phase 9, §1.8): small cards below the objectives.
   - Each card has a name (free text) and Character | Weapon.
   - It has one row per objective with Featured | Off-banner | None. Chronicled rows offer
@@ -1556,7 +1631,7 @@ genshin-gacha-calc/
 │  │  │  ├─ model/pity.ts       # rate curves → f_b, S_b, first-interval pmfs
 │  │  │  ├─ model/character.ts  # character outcome chain
 │  │  │  ├─ model/weapon.ts     # weapon chain + value-iteration policy solver + policy explainer
-│  │  │  ├─ model/chronicled.ts # Chronicled Wish chain (one Designated Item)
+│  │  │  ├─ model/chronicled.ts # Chronicled Wish chain and min-E over a card's targets
 │  │  │  ├─ model/starglitter.ts # Starglitter values, standard 5★ losses, 4★ refund distributions
 │  │  │  ├─ dist/pmf.ts         # Float64Array ops: convolve (direct), horner, prefix/suffix sums, quantiles
 │  │  │  ├─ dist/prob.ts        # Prob type and helpers
@@ -1618,7 +1693,8 @@ Setup:
 2. **Independent brute-force DP**: a pull-by-pull Markov chain with no decomposition, for small
    plans. It must match the engine to 1e-12 relative on both P and 1 − P, which checks the
    convolution, Horner and composition code. It runs all three banners, so Chronicled plans mixed
-   with Event objectives check that each pity carries on its own (`plan/chronicled.test.ts`).
+   with Event objectives check that each pity carries on its own (`plan/chronicled.test.ts`), and
+   Chronicled cards with two and three targets, milestones and progress curves alike.
 3. **High-precision reference**: for tiny plans, exact rational arithmetic (BigInt fractions) checks
    10⁻¹⁸-scale tails and near-1 values.
 4. **Support analysis** against hand-derived values:
@@ -1628,6 +1704,11 @@ Setup:
    - Chronicled: C0 or R1 from pity 0 at 180, 90 with the Fate Point; C6 from not owned at 1,260;
      a Chronicled C0 after a character C0 from character pity 80 at 100 + 180
    - Chronicled chain weights against the binomial closed form, exactly
+   - Chronicled min-E with several targets (`model/chronicled.test.ts`): `ChronicledPolicy` against
+     an independent value iteration over full states (copies of each target, Fate Point and its
+     target); E[A×1 + B×1] = 2.25, 2.625 and 2.8125 on wishes of 2, 3 and 5; min-E never gives up
+     a Fate Point to designate the same item again while some item is unwanted; the Starglitter
+     records' weights equal the chain's; a kept Fate Point that rules out an order
    - weapon pity 76–79: the first interval is exactly 1 pull, with no zero or negative lengths
    - worst-case Radiance cycles for C6
    - plus brute-force path enumeration
@@ -1663,8 +1744,9 @@ Setup:
    spent only once it has arrived). A separate `npm run validate` script, 1–2 × 10⁶ runs per
    scenario (`VALIDATE_SCALE` multiplies them; ≥ 10 for a release). It checks the engine within 5σ
    when Starglitter is off, and measures the Starglitter-mode approximation error (budget: under
-   0.2 pp beyond 2σ of simulation noise), Chronicled plans included, and reports the overlapping
-   objectives of §1.7 without a budget. Every scenario simulates from
+   0.2 pp beyond 2σ of simulation noise), Chronicled plans included (cards with several targets
+   simulated with the engine's `chronicledMove`, as two weapons use `minEDecision`), and reports
+   the overlapping objectives of §1.7 without a budget. Every scenario simulates from
    one seed (`VALIDATE_SEED`, default 7), so a pattern shared by scenarios that pull alike may be
    shared noise; another seed tells.
 7. **Formatting**: "0%" and "100%" only for exact results; boundary-rounding cases.
@@ -1725,7 +1807,8 @@ Setup:
 | 9c. 4★ copies: UI ✅ | 4★ cards, 4★ start state, the pools outside Starglitter mode, panel rows, table, methodology section, persistence and share links (§4) | e2e and axe pass |
 | 9d. 4★ copy counts ✅ | exact P(exactly c copies within N), C0–C6 and R1–R5 (§2.11); the 4★ task in worker slices; the "4★ copies" tab with panel, curves, pulls needed and table (§4.3) | brute force agrees to 1e-12; the simulator agrees; e2e and axe pass |
 | 10. Assumed milestones ✅ | assume a chain milestone reached: chances given it within the same count, and the curves in pulls after it (§2.12, §4.3) | brute force agrees to 1e-12 both ways; e2e and axe pass |
-| Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface); 4★ copies at a fates budget in Starglitter mode; tracked items' roles telling Starglitter mode which objectives share featured 4★s (§1.7's overlaps); two Chronicled targets per card (§1.7); primogem income planner; i18n | — |
+| 11. Several Chronicled targets ✅ | any number of targets of one path per Chronicled card, up to the wish's 5★s of that type: min-E designation, order and count progress curves, Starglitter refunds by level, the support walk, the simulator, the card, results and methodology (§1.7) | brute force agrees to 1e-12; min-E matches an independent value iteration; error budget met; e2e and axe pass |
+| Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface); 4★ copies at a fates budget in Starglitter mode; tracked items' roles telling Starglitter mode which objectives share featured 4★s (§1.7's overlaps); primogem income planner; i18n | — |
 
 **Phase 1 notes (2026-10-21).**
 - Some items in tests 1 and 4 depend on later phases, so they move there:
@@ -2585,6 +2668,39 @@ Prettier 3.10.1 with prettier-plugin-svelte 4.2.0; the commits describe them.
   floor of 5 on r dropped Starglitter an end state had kept, now headroom. Its curves moved by
   at most 3.5 × 10⁻⁶.
 
+**Phase 11 notes (2026-12-09).** Several targets per Chronicled card (§1.7).
+- Asked for as "support for targeting multiple characters or weapons from a single Chronicled
+  Wish". Scope chosen: any number of targets, up to the wish's 5★s of the type, in pull mode and
+  Starglitter mode at once.
+- Research (`research/chronicled_multi_target.py`, §1.7): min-E designates a target needing the
+  most copies and never loops, so a copy still takes at most two 5★s and the chain stays bounded.
+  Thresholds alone describe the Fate Point rule with two targets left, not with three or more, so
+  the card's rules text says so and its strategy line gives the move for its own copies.
+- The engine runs one chain over every target's copies (§2.2) and records the order two targets
+  finish in, or how many of three or more are finished. A kept Fate Point can rule an order out;
+  such a curve is never reached, which `supportStep`, `between` and the composers had not met
+  before (§2.7). The brute force (`testing/bruteforce.ts`) and the Starglitter support search
+  (`testing/sgsupport.ts`) walk several targets too: the brute force agrees to 1e-12 on six cards
+  of two and three targets, milestones and progress curves, and the support walk passes seven new
+  cases against the search.
+- Single-target results are unchanged: over a fixed set of plans, pull mode and Starglitter mode,
+  the largest difference from the engine before the change is 5.2 × 10⁻¹⁶.
+- Starglitter mode: `chronicledRefunds` follows each target's level (§2.6). Pricing misses up to
+  the records' most, not the 5★ count, cut four characters to C6 on a wish of 20 from 5.5 s to
+  2.4 s; the state cap rose from 4,096 to 7,776 so that five weapons to R5 fit (§2.9).
+- The simulator simulates several targets with the engine's `chronicledMove`. With one target its
+  random stream is unchanged. Release run of the nine new Starglitter scenarios
+  (`VALIDATE_SCALE=10`, seed 7): all within the budget, 0.027–0.079 pp, none outside the support;
+  the largest is C2 + C0 + C1 on a wish of 3 at t = 0. The full suite at scale 1: 76 tests pass,
+  the new pull-mode scenarios within 5σ. The overlap of a two-target card and a third character's
+  card on one wish reads 2.7 pp high at t = ½ (§1.7).
+- UI: the card lists its targets with letters, adds and removes them with focus handling, asks for
+  the wish's 5★ count with several, and puts the Fate Point toward one of them (§4.2). The outcome
+  bar steps are "Only X finished" with two and "j of N characters finished" with more; the
+  methodology page gained a part on several items, its figures computed by `ChronicledPolicy`.
+  Playwright: a multi-target walk-through (strategy text, outcome steps, the Fate Point's target,
+  the wish-size check, removal) and an axe pass with a two-target card in Starglitter mode.
+
 ---
 
 ## 8. Decisions and open questions
@@ -2661,6 +2777,18 @@ Prettier 3.10.1 with prettier-plugin-svelte 4.2.0; the commits describe them.
   read "No milestone yet" while one weapon could be certain (pity 76 and guaranteed, one pull). The
   engine now gives the chances of only A and only B finished (§2.2), each a step of the bar. Copies
   short of a finished weapon stay in the step before, which says so.
+
+**Decided (2026-12-09), several Chronicled targets (phase 11, §1.7):**
+- One card wants **any number of targets of one path**, up to the wish's 5★ count of that type,
+  rather than two linked cards marked as one wish: a miss counts toward the card's other targets
+  only when the chain tracks them together.
+- The card follows **fixed min-E**, as two weapons do (§2.4): no budget-dependent strategy. Its
+  ties go to the target needing the most copies, then the first listed, and keeping wins a tie with
+  giving up.
+- With two targets the outcome bar shows the order they finish in (only A, only B); with three or
+  more, how many are finished, not each of the 2^N sets.
+- A chain of at most 7,776 states per card (five weapons to R5), about 2 s at worst in Starglitter
+  mode.
 
 **Waiting:**
 - Per-counter Radiance data (§1.2): an existing paimon-moe-api issue asks for it, still unanswered.

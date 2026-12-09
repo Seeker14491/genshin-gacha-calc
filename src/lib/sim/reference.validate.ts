@@ -34,16 +34,34 @@ const chron = (
 	path: 'character' | 'weapon',
 	current: number,
 	target: number,
-	o: { fp?: 0 | 1; characters5?: number; characters4?: number } = {}
+	o: ChronOptions = {}
+): Objective => chronMany(id, path, [[current, target]], o);
+
+interface ChronOptions {
+	fp?: 0 | 1;
+	toward?: number;
+	characters5?: number;
+	weapons5?: number;
+	characters4?: number;
+}
+
+/** A Chronicled card with several targets, each [current, target], named `${id}0`, `${id}1`, …. */
+const chronMany = (
+	id: string,
+	path: 'character' | 'weapon',
+	targets: [number, number][],
+	o: ChronOptions = {}
 ): Objective => ({
 	kind: 'chronicled',
 	id,
 	path,
-	name: id,
-	current,
-	target,
-	...(o.fp ? { banner: { fatePoints: o.fp } } : {}),
-	pool: { characters5: o.characters5 ?? 5, characters4: o.characters4 ?? 4 }
+	targets: targets.map(([current, target], j) => ({ name: `${id}${j}`, current, target })),
+	...(o.fp ? { banner: { fatePoints: o.fp, toward: o.toward ?? 0 } } : {}),
+	pool: {
+		characters5: o.characters5 ?? 5,
+		weapons5: o.weapons5 ?? 5,
+		characters4: o.characters4 ?? 4
+	}
 });
 
 interface Scenario {
@@ -143,6 +161,86 @@ describe('Starglitter off: engine within 5σ of the simulator', () => {
 				objectives: [char('c', -1, 1), weapon('w', 1), char('d', -1, 0)]
 			},
 			runs: 1e6
+		},
+		// Chronicled cards with several targets, min-E designating: two items on a wish of 2 (no 5★
+		// helps no target), of 5 and of 20, three and four items, and a Fate Point toward the second.
+		{
+			name: 'Chronicled C0 + C0 on a wish of 2',
+			input: {
+				start: start(),
+				objectives: [
+					chronMany(
+						'r',
+						'character',
+						[
+							[-1, 0],
+							[-1, 0]
+						],
+						{ characters5: 2 }
+					)
+				]
+			},
+			runs: 1e6
+		},
+		{
+			name: 'Chronicled C2 + C0, Fate Point toward the second, pity 60',
+			input: {
+				start: start({ rp: 60 }),
+				objectives: [
+					chronMany(
+						'r',
+						'character',
+						[
+							[-1, 2],
+							[-1, 0]
+						],
+						{ fp: 1, toward: 1 }
+					)
+				]
+			},
+			runs: 1e6
+		},
+		{
+			name: 'Chronicled R1 + R3 + R1 on a wish of 6 weapons',
+			input: {
+				start: start(),
+				objectives: [
+					chronMany(
+						'r',
+						'weapon',
+						[
+							[0, 1],
+							[0, 3],
+							[0, 1]
+						],
+						{ weapons5: 6 }
+					)
+				]
+			},
+			runs: 1e6
+		},
+		{
+			name: 'Chronicled C1 + C0 + C2 + C0 on a wish of 20, then C1',
+			input: {
+				start: start({ pity: 30 }),
+				objectives: [
+					chronMany(
+						'r',
+						'character',
+						[
+							[-1, 1],
+							[-1, 0],
+							[-1, 2],
+							[-1, 0]
+						],
+						{
+							characters5: 20
+						}
+					),
+					char('c', -1, 1)
+				]
+			},
+			runs: 5e5
 		}
 	];
 	for (const s of scenarios) {
@@ -266,6 +364,119 @@ describe(`Starglitter on: error under ${BUDGET_PP} pp beyond noise`, () => {
 			}),
 			runs: 1.5e6
 		},
+		// Chronicled cards with several targets: another target is a copy that pays by its level, a
+		// finished target coming again pays by its level too (25 beyond C6), and a miss is one of the
+		// wish's other characters.
+		...[0, 0.5, 1].map((t) => ({
+			name: `Chronicled C0 + C0, t = ${t}`,
+			input: sgPlan(
+				[
+					chronMany('r', 'character', [
+						[-1, 0],
+						[-1, 0]
+					])
+				],
+				t
+			),
+			runs: 1e6
+		})),
+		{
+			name: 'Chronicled C0 + C0 on a wish of 2, t = 0',
+			input: sgPlan(
+				[
+					chronMany(
+						'r',
+						'character',
+						[
+							[-1, 0],
+							[-1, 0]
+						],
+						{ characters5: 2 }
+					)
+				],
+				0
+			),
+			runs: 1e6
+		},
+		{
+			name: 'Chronicled C6 from C5 + C1 from C0, Fate Point toward the second, t = 0.5',
+			input: sgPlan(
+				[
+					chronMany(
+						'r',
+						'character',
+						[
+							[5, 6],
+							[0, 1]
+						],
+						{ fp: 1, toward: 1 }
+					)
+				],
+				0.5,
+				{ start: start({ rp: 70 }) }
+			),
+			runs: 1e6
+		},
+		{
+			name: 'Chronicled C2 + C0 + C1 on a wish of 3, t = 0',
+			input: sgPlan(
+				[
+					chronMany(
+						'r',
+						'character',
+						[
+							[-1, 2],
+							[-1, 0],
+							[-1, 1]
+						],
+						{ characters5: 3 }
+					)
+				],
+				0
+			),
+			runs: 1e6
+		},
+		{
+			name: 'Chronicled C1 + C0 + C0, then C0, t = 1',
+			input: sgPlan(
+				[
+					chronMany('r', 'character', [
+						[-1, 1],
+						[-1, 0],
+						[-1, 0]
+					]),
+					char('c', -1, 0)
+				],
+				1
+			),
+			runs: 1e6
+		},
+		{
+			name: 'Chronicled R1 + R2, t = 0.5',
+			input: sgPlan(
+				[
+					chronMany('r', 'weapon', [
+						[0, 1],
+						[0, 2]
+					])
+				],
+				0.5
+			),
+			runs: 1e6
+		},
+		{
+			name: 'Chronicled C6 + C6, t = 0',
+			input: sgPlan(
+				[
+					chronMany('r', 'character', [
+						[-1, 6],
+						[-1, 6]
+					])
+				],
+				0
+			),
+			runs: 1e6
+		},
 		// An objective that ends on a 5★ whose refund the next one's first pulls spend (§2.6).
 		{
 			name: 'C0 → C1, Unknown counter, then R1 + R1 from weapon pity 67 guaranteed, t = 0.5',
@@ -324,6 +535,21 @@ describe('Known limit: overlapping objectives', () => {
 					chron('s', 'character', -1, 0, { characters5: 2 })
 				],
 				1
+			),
+			runs: 5e5,
+			sim: { sharedWish: true }
+		},
+		{
+			name: 'Chronicled C0 + C0, then C0 for a third character, on one wish (5 and 4), t = 0.5',
+			input: sgPlan(
+				[
+					chronMany('r', 'character', [
+						[-1, 0],
+						[-1, 0]
+					]),
+					chron('s', 'character', -1, 0)
+				],
+				0.5
 			),
 			runs: 5e5,
 			sim: { sharedWish: true }

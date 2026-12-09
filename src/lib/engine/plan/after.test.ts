@@ -39,10 +39,23 @@ const chronicled = (
 	kind: 'chronicled',
 	id,
 	path,
-	name: id,
-	current,
-	target,
+	targets: [{ name: id, current, target }],
 	banner: fatePoints === undefined ? undefined : { fatePoints }
+});
+
+/** A Chronicled card with several targets, [current, target] each. */
+const card = (
+	id: string,
+	path: 'character' | 'weapon',
+	targets: [number, number][],
+	banner?: { fatePoints: 0 | 1; toward: number }
+): Objective => ({
+	kind: 'chronicled',
+	id,
+	path,
+	targets: targets.map(([current, target], j) => ({ name: `${id}${j}`, current, target })),
+	banner,
+	pool: { characters5: 3 }
 });
 
 function plan(
@@ -64,7 +77,10 @@ function expectRelClose(a: number, b: number, tol: number, what: string) {
 	expect(Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b)), what).toBeLessThanOrEqual(tol);
 }
 
-/** The plan's chain (state/results.ts `chain`): a two-weapon objective's copies are off it. */
+/**
+ * The plan's chain (state/results.ts `chain`): the copies of an objective with several targets are
+ * off it.
+ */
 function chainOf(res: PlanResult): MilestoneResult[] {
 	const two = new Set(
 		res.milestones.filter((m) => m.kind === 'complete').map((m) => m.objectiveIndex)
@@ -113,6 +129,29 @@ const CASES: { name: string; input: PlanInput }[] = [
 		)
 	},
 	{
+		name: 'C0, Chronicled C1 + C0 + C0 with a Fate Point toward the second, Chronicled R1 + R1',
+		input: plan(
+			[
+				character('c', -1, 0),
+				card(
+					'r',
+					'character',
+					[
+						[-1, 1],
+						[-1, 0],
+						[-1, 0]
+					],
+					{ fatePoints: 1, toward: 1 }
+				),
+				card('s', 'weapon', [
+					[0, 1],
+					[0, 1]
+				])
+			],
+			{ rp: 70, cp: 40 }
+		)
+	},
+	{
 		name: 'Chronicled C0 → C1 with a Fate Point, C0, Chronicled weapon R1',
 		input: plan(
 			[
@@ -154,22 +193,19 @@ describe('the plan after a milestone vs pull-by-pull brute force (PLAN.md §2.12
 					// The mean pulls after k are the difference of the means.
 					expectRelClose(mean(m.pmf), mean(res.milestones[x].pmf) - mean(k.pmf), 1e-12, tag);
 				}
-				// A two-weapon objective part of the way, after k.
+				// An objective with several targets part of the way, after k.
 				const parts = bf.parts.filter((x) => x.objectiveIndex > k.objectiveIndex);
 				expect(rest.progress.map((x) => x.objectiveIndex)).toEqual(
 					parts.map((x) => x.objectiveIndex)
 				);
 				rest.progress.forEach((x, j) => {
-					const { onlyA, onlyB } = parts[j];
+					const { steps } = parts[j];
 					for (let N = 0; N <= maxN; N++) {
-						for (const [slot, ref] of [
-							['primary', onlyA],
-							['secondary', onlyB]
-						] as const) {
-							const pr = betweenAt(x.only[slot], N);
-							if (pr.exact === 'zero') expect(ref[N], `only ${slot} N=${N}`).toBe(0);
-							else expectRelClose(pr.p, ref[N], 1e-12, `only ${slot} N=${N}`);
-						}
+						x.steps.forEach((step, t) => {
+							const pr = betweenAt(step, N);
+							if (pr.exact === 'zero') expect(steps[t][N], `step ${t} N=${N}`).toBe(0);
+							else expectRelClose(pr.p, steps[t][N], 1e-12, `step ${t} N=${N}`);
+						});
 					}
 				});
 			}

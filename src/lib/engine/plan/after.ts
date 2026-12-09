@@ -110,16 +110,18 @@ export function restOfPlan(
 
 /** Milestones an objective cut at a copy reaches: its copies. */
 function milestonesUpTo(o: NormObjective): number {
-	return o.kind === 'weapon' ? o.a : o.copies;
+	return o.kind === 'weapon' ? o.a : o.kind === 'chronicled' ? o.targets[0].copies : o.copies;
 }
 
 /**
  * The objective up to the milestone, and what is left of it after (null when the milestone ends
- * it). Null when the milestone isn't on the plan's chain: a two-weapon objective's copies can come
- * in either order.
+ * it). Null when the milestone isn't on the plan's chain: the copies of an objective with several
+ * targets can come in any order.
  */
 function split(o: NormObjective, ref: MilestoneRef): [NormObjective, NormObjective | null] | null {
-	if (o.kind === 'weapon' && o.b > 0) return ref.level === undefined ? [o, null] : null;
+	const several =
+		(o.kind === 'weapon' && o.b > 0) || (o.kind === 'chronicled' && o.targets.length > 1);
+	if (several) return ref.level === undefined ? [o, null] : null;
 	if (ref.level === undefined) return null;
 	if (o.kind === 'weapon') {
 		const m = ref.level - o.current.A;
@@ -131,15 +133,20 @@ function split(o: NormObjective, ref: MilestoneRef): [NormObjective, NormObjecti
 			{ ...o, current: { ...o.current, A: ref.level }, a: o.a - m, start: { fp: 0, chart: 'A' } }
 		];
 	}
+	if (o.kind === 'chronicled') {
+		const [x] = o.targets;
+		const m = ref.level - x.current;
+		if (!Number.isInteger(m) || m < 1 || m > x.copies) return null;
+		if (m === x.copies) return [o, null];
+		// The Designated Item resets its Fate Point.
+		return [
+			{ ...o, targets: [{ ...x, target: ref.level, copies: m }] },
+			{ ...o, targets: [{ ...x, current: ref.level, copies: x.copies - m }], fp: 0, toward: 0 }
+		];
+	}
 	const m = ref.level - o.current;
 	if (!Number.isInteger(m) || m < 1 || m > o.copies) return null;
 	if (m === o.copies) return [o, null];
-	if (o.kind === 'chronicled')
-		// The Designated Item resets its Fate Point.
-		return [
-			{ ...o, target: ref.level, copies: m },
-			{ ...o, current: ref.level, copies: o.copies - m, fp: 0 }
-		];
 	return [
 		{ ...o, target: ref.level, copies: m },
 		{ ...o, current: ref.level, copies: o.copies - m }

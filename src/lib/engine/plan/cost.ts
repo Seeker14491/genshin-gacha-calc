@@ -22,9 +22,10 @@
 // objective's 4★ refunds over its first L pulls. 5★ refunds before the n-th 5★ follow from n: target
 // copies are known per milestone, and a character objective's losses number n − (copies so far).
 // Their refund depends on the plan's losses before the objective, carried as a marginal
-// distribution. A Chronicled objective on a character path counts its misses the same way, from a
-// fresh pool of the wish's other 5★ characters; on a weapon path, and for weapon objectives, every
-// 5★ pays the same.
+// distribution. A Chronicled card on a character path prices its 5★s by its chain's records
+// (`chronicledRefunds`): before each 5★, its targets' copies so far, each paying by the level it
+// brought, and its misses, drawn from a fresh pool of the wish's 5★ characters it doesn't want. On
+// a weapon path, and for weapon objectives, every 5★ pays the same.
 import { clampDist, convolveEach, negate, shift } from '../dist/cost';
 import {
 	convolve,
@@ -46,15 +47,21 @@ import {
 	FourStarRefunds,
 	targetCopyRefund
 } from '../model/starglitter';
+import { chronicledRefunds, type ChronicledRefunds } from '../model/chronicled';
 import {
 	carryKey,
-	chronicledChain,
 	objectiveKernel,
 	type Carry,
 	type ModelSettings,
 	type ObjectiveKernel
 } from './kernels';
-import { curveCount, milestoneCount, type NormObjective } from './normalize';
+import {
+	chronicledSpec,
+	curveCount,
+	milestoneCount,
+	type NormChronicledObjective,
+	type NormObjective
+} from './normalize';
 import type { OffsetEntry as Offset, Offsets } from './compose';
 
 /**
@@ -137,6 +144,15 @@ class RefundTable {
 
 const tables = new Lru<RefundTable>(8);
 const poolCache = new Lru<FiveStarPool>(8);
+const recordCache = new Lru<ChronicledRefunds>(8);
+
+/** A Chronicled card's refund records (character path), memoized. */
+function chronicledRecords(o: NormChronicledObjective): ChronicledRefunds {
+	const spec = chronicledSpec(o);
+	const current = o.targets.map((x) => x.current);
+	const key = `${spec.needs}:${spec.items}:${spec.fp}${spec.toward}:${current}`;
+	return recordCache.getOr(key, () => chronicledRefunds(spec, current));
+}
 
 /**
  * Q_L for an objective on `banner`; `pool` is its 4★ characters (`FourStarSpec.pool`), `trioDrops`
@@ -455,9 +471,34 @@ interface EndParts {
  */
 interface EndSlot {
 	carry: Carry;
+	e: number;
 	bulk: DistAccumulator;
 	pre: Map<number, DistAccumulator>;
 }
+
+const shiftParts = (x: Parts, c: number): Parts => ({
+	long: shift(x.long, c),
+	...(x.afterLoss && { afterLoss: shift(x.afterLoss, c) }),
+	...(x.afterKnown && { afterKnown: shift(x.afterKnown, c) })
+});
+
+const shiftEndParts = (x: EndParts, c: number): EndParts => ({
+	long: shift(x.long, c),
+	...(x.afterLoss && {
+		afterLoss: {
+			...x.afterLoss,
+			spent: shift(x.afterLoss.spent, c),
+			pre: shift(x.afterLoss.pre, c)
+		}
+	}),
+	...(x.afterKnown && {
+		afterKnown: {
+			...x.afterKnown,
+			spent: shift(x.afterKnown.spent, c),
+			pre: shift(x.afterKnown.pre, c)
+		}
+	})
+});
 
 /**
  * One objective in Starglitter mode. Without `carryOn` (no objective follows) its end states are
@@ -483,6 +524,8 @@ export function composeSgObjective(
 	const last = milestoneCount(o) - 1;
 	// Every 5★ pays the same (weapons), or target copies and losses pay by ownership (characters).
 	const flat = o.kind === 'weapon' || (chronicled && o.path === 'weapon');
+	// A Chronicled character path reads its refunds before each 5★ from its chain's records.
+	const recs = o.kind === 'chronicled' && !flat ? chronicledRecords(o) : null;
 	let fft = fftBefore;
 
 	// 5★ refunds received after n 5★s, `copies` of them target character copies.
@@ -519,16 +562,22 @@ export function composeSgObjective(
 	const K = (h: number) => memo(`K${h}`, () => excess(cost!, h));
 	const S = (h: number) => memo(`S${h}`, () => spent(cost!, h));
 	let T: number[] = [];
-	// Losses (or Chronicled misses) draw on the standard 5★s, owned by the plan's losses before, or
-	// on the wish's other 5★ characters, fresh.
-	const lossPool = o.kind === 'chronicled' ? fiveStarPool(ctx.t, o.pool.characters5 - 1) : null;
+	// Losses draw on the standard 5★s, owned by the plan's losses before; a Chronicled card's misses
+	// on the wish's 5★ characters it doesn't want, fresh.
+	const lossPool =
+		o.kind === 'chronicled' ? fiveStarPool(ctx.t, o.pool.characters5 - o.targets.length) : null;
 	const pool = lossPool ?? fiveStarPool(ctx.t, ctx.pools.standard5);
 	const lossesBefore = lossPool ? pointMass(0) : ctx.losses;
+	/** −(refunds of the first ℓ losses or misses), by ℓ. */
+	let negL: Dist[] = [];
 	if (!flat) {
+		// A card misses at most as its records do (none when it wants every 5★ character on its wish).
+		const most = recs ? recs.maxMisses : Math.max(0, maxN - 1);
+		negL = pool.refundsOfNext(lossesBefore, most).map(negate);
+	}
+	if (o.kind === 'character') {
 		T = [0];
 		for (let k = 1; k <= o.copies; k++) T.push(T[k - 1] + targetCopyRefund(o.current + k));
-		const L = pool.refundsOfNext(lossesBefore, Math.max(0, maxN - 1));
-		const negL = L.map(negate);
 		refunds = (n, k) => shift(negL[n - k], -T[k]);
 	} else {
 		refunds = (n) => pointMass(-STARGLITTER.weapon5 * n);
@@ -538,8 +587,9 @@ export function composeSgObjective(
 	/** K_h, and its `spent` part, when the previous 5★ was the objective's ℓ-th loss. */
 	const lossK = (l: number) => memo(`LK${l}`, () => mixKernel(lossRefund(l), K));
 	const lossS = (l: number) => memo(`LS${l}`, () => mixKernel(lossRefund(l), S));
-	// The objective's last 5★ is the last target copy, or a weapon.
-	const lastRefund = flat ? STARGLITTER.weapon5 : T[o.copies] - T[o.copies - 1];
+	// The objective's last 5★ is the last target copy, or a weapon; a Chronicled card's records say
+	// which copy.
+	const lastRefund = o.kind === 'character' ? T[o.copies] - T[o.copies - 1] : STARGLITTER.weapon5;
 
 	/** D_{n−1} ∗ k, shared by the milestones and carried states that need it. */
 	const shortCache = new Map<Step, Map<Dist, Dist>>();
@@ -564,9 +614,7 @@ export function composeSgObjective(
 		const byCounter = o.kind === 'character' ? lossBefore(o.copies, carry.char, model) : null;
 		const fromLoss = byCounter
 			? byCounter.map((cs) => cs.reduce((a, c) => a.map((x, i) => x + c[i])))
-			: o.kind === 'chronicled' && !flat
-				? chronicledChain(o).afterMiss
-				: null;
+			: null;
 		/**
 		 * Of weight w at the n-th 5★, copy m + 1 of a character, the part whose 5★ before was a loss;
 		 * for the objective's end, the part that ends in `end`.
@@ -635,6 +683,51 @@ export function composeSgObjective(
 			}
 			return (endCache[n] = parts);
 		};
+		const recCache = new Map<string, Parts>();
+		const recEndCache = new Map<string, EndParts>();
+		/**
+		 * The local requirement at the n-th 5★ of a Chronicled card on a character path, after
+		 * `misses` misses and known refunds of 0 (each record shifts it by its own), by its last
+		 * interval: long, or short after the 5★ before, a miss (`prev` −1) or a target copy that paid
+		 * `prev`.
+		 */
+		const recordParts = (n: number, misses: number, prev: number): Parts => {
+			const key = `${n}|${misses}|${prev}`;
+			let parts = recCache.get(key);
+			if (parts) return parts;
+			const step = cache[n];
+			const before = negL[misses];
+			if (!step.short) parts = { long: convolve(before, step.all) };
+			else {
+				const prevStep = cache[n - 1];
+				parts = { long: convolve(before, step.long) };
+				// D_{n−1} with the 5★s before the previous one, then what the previous one's refund leaves.
+				if (prev === -1)
+					parts.afterLoss = convolve(negL[misses - 1], afterShort(prevStep, lossK(misses)));
+				else parts.afterKnown = convolve(shift(before, prev), afterShort(prevStep, K(prev)));
+			}
+			recCache.set(key, parts);
+			return parts;
+		};
+		/** `recordParts`, split for the end states as `endPartsAt`. */
+		const recordEndParts = (n: number, misses: number, prev: number): EndParts => {
+			const key = `${n}|${misses}|${prev}`;
+			let parts = recEndCache.get(key);
+			if (parts) return parts;
+			parts = { long: recordParts(n, misses, prev).long };
+			if (cache[n].short) {
+				const prevStep = cache[n - 1];
+				const earlier = prev === -1 ? negL[misses - 1] : shift(negL[misses], prev);
+				const split = (s: Dist) => ({
+					spent: convolve(earlier, afterShort(prevStep, s)),
+					pre: convolve(earlier, prevStep.all)
+				});
+				if (prev === -1) parts.afterLoss = { ...split(lossS(misses)), refund: lossRefund(misses) };
+				else parts.afterKnown = { ...split(S(prev)), refund: prev };
+			}
+			recEndCache.set(key, parts);
+			return parts;
+		};
 		/** Adds the completing 5★'s local requirement to an end state, weight w, wl of it after a loss. */
 		const addEnd = (slot: EndSlot, parts: EndParts, w: number, wl: number) => {
 			slot.bulk.add(parts.long, w);
@@ -677,6 +770,13 @@ export function composeSgObjective(
 				}
 			}
 			for (let m = 0; m < count; m++) {
+				if (recs) {
+					for (const r of recs.records[m][n - 1]) {
+						const parts = shiftParts(recordParts(n, r.misses, r.prev), -r.S);
+						add(local[m], parts, r.w, r.prev === -1 ? r.w : 0);
+					}
+					continue;
+				}
 				const w = kernel.milestone[m][n - 1];
 				if (w) add(local[m], partsAt(n, m), w, afterLoss(n, m, w));
 			}
@@ -685,13 +785,23 @@ export function composeSgObjective(
 				const w = e.byN[n - 1];
 				if (!w) continue;
 				if (carryOn) {
-					let slot = ends.get(e.key);
-					if (!slot)
-						ends.set(
-							e.key,
-							(slot = { carry: e.carry, bulk: new DistAccumulator(), pre: new Map() })
-						);
-					addEnd(slot, endPartsAt(n), w, afterLoss(n, last, w, e.carry));
+					/** The end state's slot for a last refund `last`. */
+					const slotOf = (last: number) => {
+						const key = `${e.key}|${last}`;
+						let slot = ends.get(key);
+						if (!slot)
+							ends.set(
+								key,
+								(slot = { carry: e.carry, e: last, bulk: new DistAccumulator(), pre: new Map() })
+							);
+						return slot;
+					};
+					if (recs) {
+						for (const r of recs.ends[n - 1]) {
+							const parts = shiftEndParts(recordEndParts(n, r.misses, r.prev), -r.S);
+							addEnd(slotOf(r.e), parts, r.w, r.prev === -1 ? r.w : 0);
+						}
+					} else addEnd(slotOf(lastRefund), endPartsAt(n), w, afterLoss(n, last, w, e.carry));
 				}
 				if (o.kind === 'character') lossesAcc[n - o.copies] += mass * w;
 				pulls += mass * w * pullSum(kernel, n);
@@ -711,14 +821,14 @@ export function composeSgObjective(
 		}
 		// Each end state's terms: a local requirement L and the headroom e it leaves, with weights. A
 		// short last interval that cost Δ < h leaves e = lastRefund + h − Δ, with probability P(Δ).
-		const endList = [...ends.values()].map(({ carry: end, bulk, pre }) => ({
+		const endList = [...ends.values()].map(({ carry: end, e: last, bulk, pre }) => ({
 			end,
 			terms: [
-				{ L: bulk.toDist(), leaves: [{ e: lastRefund, w: 1 }] },
+				{ L: bulk.toDist(), leaves: [{ e: last, w: 1 }] },
 				...[...pre].map(([h, acc]) => ({
 					L: acc.toDist(),
 					leaves: [...Array(h - cost!.start).keys()]
-						.map((i) => ({ e: lastRefund + h - cost!.start - i, w: cost!.p[i] ?? 0 }))
+						.map((i) => ({ e: last + h - cost!.start - i, w: cost!.p[i] ?? 0 }))
 						.filter((x) => x.w > 0)
 				}))
 			]

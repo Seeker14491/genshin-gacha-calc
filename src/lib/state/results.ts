@@ -20,8 +20,8 @@ import {
 	type MilestoneRef,
 	type MilestoneResult,
 	type PlanResult,
-	type Prob,
-	type WeaponProgressResult
+	type ProgressResult,
+	type Prob
 } from '#lib/engine/index.js';
 import {
 	fourStarColor,
@@ -67,16 +67,16 @@ export function seriesOf(result: PlanResult): Series[] {
 // -- "Furthest milestone reached" -----------------------------------------------------------------
 
 /**
- * The plan's chain of milestones, each implying the one before: every character copy, every copy
- * of a single-weapon objective, and the completion step of a two-weapon objective. Its A and B
- * copies can come in either order, so they are not on the chain: `outcomesAt` puts "only A" and
- * "only B" before the completion step.
+ * The plan's chain of milestones, each implying the one before: every copy of an objective with one
+ * target, and the completion step of one with several (two weapons, a Chronicled card's items).
+ * Their copies can come in any order, so they are not on the chain: `outcomesAt` puts "only A" and
+ * "only B", or how many are finished, before the completion step.
  */
 export function chain(result: PlanResult): MilestoneResult[] {
-	const twoWeapon = new Set(
+	const several = new Set(
 		result.milestones.filter((m) => m.kind === 'complete').map((m) => m.objectiveIndex)
 	);
-	return result.milestones.filter((m) => !twoWeapon.has(m.objectiveIndex) || m.kind === 'complete');
+	return result.milestones.filter((m) => !several.has(m.objectiveIndex) || m.kind === 'complete');
 }
 
 // -- A milestone assumed reached (PLAN.md §2.12) --------------------------------------------------
@@ -94,8 +94,8 @@ export const sameRef = (a: MilestoneRef, b: MilestoneRef) =>
 	a.objectiveId === b.objectiveId && a.level === b.level;
 
 /**
- * The milestones after k on the chain: those it does not imply. Each implies k, and so does each of
- * their two-weapon objectives' copies.
+ * The milestones after k on the chain: those it does not imply. Each implies k, and so does each
+ * copy of their objectives with several targets.
  */
 export function laterThan(result: PlanResult, k: MilestoneResult): MilestoneResult[] {
 	return result.milestones.filter(
@@ -124,14 +124,14 @@ export interface Assumption {
 }
 
 /**
- * The chain as events each inside the one before: its milestones, with a two-weapon objective's
- * "either weapon finished" before its completion.
+ * The chain as events each inside the one before: its milestones, with an objective's "at least
+ * j + 1 targets finished" (with two, either) before its completion.
  */
 function ladder(result: PlanResult): { curve: Curve; m?: MilestoneResult }[] {
 	const progress = new Map(result.progress.map((x) => [x.objectiveIndex, x]));
 	return chain(result).flatMap((m) => {
-		const two = progress.get(m.objectiveIndex);
-		return two ? [{ curve: two.either }, { curve: m, m }] : [{ curve: m, m }];
+		const x = progress.get(m.objectiveIndex);
+		return x ? [...x.finished.map((curve) => ({ curve })), { curve: m, m }] : [{ curve: m, m }];
 	});
 }
 
@@ -149,9 +149,10 @@ const nestings = new WeakMap<PlanResult, Map<string, Nesting>>();
 
 /**
  * Where the steps from k to each later milestone j lie each inside the one before (PLAN.md §2.12).
- * The path runs down the `ladder` to j; a copy of a two-weapon objective's leaves it before the
- * objective, as it need not mean either weapon is finished, and runs through its own weapon's
- * earlier copies. The copy that finishes a weapon is checked against "either weapon finished" too. Pull mode's curves are exact, so it always holds there; Starglitter mode's
+ * The path runs down the `ladder` to j; a copy of an objective with several targets leaves it
+ * before the objective, as it need not mean any target is finished, and runs through its own
+ * target's earlier copies. The copy that finishes a target is checked against "at least one
+ * finished" too. Pull mode's curves are exact, so it always holds there; Starglitter mode's
  * approximations can break it (`exceeds`). Memoized per result and k.
  */
 function nesting(result: PlanResult, k: MilestoneResult): Nesting {
@@ -169,7 +170,7 @@ function nesting(result: PlanResult, k: MilestoneResult): Nesting {
 			before.map((b, N) => b | +exceeds(probAt(x, N), probAt(above, N)));
 		const rungs = ladder(result);
 		const i0 = rungs.findIndex((r) => r.m?.id === k.id);
-		// The rungs from k down to each, then each later two-weapon objective's copies.
+		// The rungs from k down to each, then the copies of each later objective with several targets.
 		const byId = new Map<string, Uint8Array>();
 		let path = new Uint8Array(n);
 		const atRung = [path];
@@ -180,20 +181,21 @@ function nesting(result: PlanResult, k: MilestoneResult): Nesting {
 		}
 		let every = path;
 		for (const x of result.progress) {
-			const e = rungs.findIndex((r) => r.curve === x.either);
+			const e = rungs.findIndex((r) => r.curve === x.finished[0]);
 			if (e <= i0) continue;
-			for (const slot of ['primary', 'secondary'] as const) {
+			const copiesOf = result.milestones.filter(
+				(m) => m.objectiveIndex === x.objectiveIndex && m.kind === 'copy'
+			);
+			for (const t of new Set(copiesOf.map((m) => m.target))) {
 				let above: Curve = rungs[e - 1].curve;
 				let p = atRung[e - 1 - i0];
-				const copies = result.milestones
-					.filter((m) => m.objectiveIndex === x.objectiveIndex && m.weapon === slot)
-					.sort((a, b) => a.copy - b.copy);
+				const copies = copiesOf.filter((m) => m.target === t).sort((a, b) => a.copy - b.copy);
 				copies.forEach((m, i) => {
 					p = broken(m, above, p);
-					// The copy that finishes the weapon is inside "either weapon finished" too.
+					// The copy that finishes the target is inside "at least one finished" too.
 					if (i === copies.length - 1) {
-						const viaEither = broken(m, x.either, atRung[e - i0]);
-						p = p.map((b, N) => b | viaEither[N]);
+						const viaFirst = broken(m, x.finished[0], atRung[e - i0]);
+						p = p.map((b, N) => b | viaFirst[N]);
 					}
 					byId.set(m.id, p);
 					every = every.map((b, N) => b | p[N]);
@@ -248,7 +250,13 @@ export function assumedOutcomeSteps(
 	const rungs = ladder(result);
 	const next = given(probAt(rungs[rungs.findIndex((r) => r.m?.id === a.k.id) + 1].curve, N), kAt);
 	if (!next) return null;
-	const from = new Set([a.k.id, ...later.map((m) => m.id)]);
+	const from = new Set([
+		a.k.id,
+		...later.map((m) => m.id),
+		...result.progress
+			.filter((x) => x.objectiveIndex > a.k.objectiveIndex)
+			.flatMap((x) => x.steps.map((_, j) => countStepId(x, j)))
+	]);
 	const out = [];
 	for (const step of outcomeSteps(result, series, N)) {
 		if (!from.has(step.id)) continue;
@@ -260,18 +268,27 @@ export function assumedOutcomeSteps(
 }
 
 export interface OutcomeStep {
-	/** null = no milestone reached. With only one weapon of two finished, that weapon's last copy. */
+	/**
+	 * null = no milestone reached. With only one of two targets finished, its last copy; null too
+	 * for "j of N finished", which `count` then names.
+	 */
 	m: MilestoneResult | null;
+	/** "j + 1 of N finished" of an objective with three or more targets: its id and color. */
+	count?: { id: string; color: ModeColor };
 	label: string;
 	prob: Prob;
 }
 
+/** The id of step j of an objective's progress counted by targets finished: none is a milestone's. */
+const countStepId = (x: ProgressResult, j: number) => `${x.objectiveId}#finished-${j + 1}`;
+
 /**
  * P(the furthest milestone reached within N pulls is this one), for "nothing" and each chain step,
- * with one weapon finished as two steps of a two-weapon objective. Neighbouring steps are differenced
- * from whichever side is smaller (p − p′ below ½, q′ − q above), and steps that are impossible by
- * the exact support analysis are exactly 0. For the curves after a milestone (PLAN.md §2.12),
- * `base` is that milestone, which takes the place of "nothing".
+ * with an objective's targets finished part of the way as steps of their own: only one of two, or
+ * how many of three or more. Neighbouring steps are differenced from whichever side is smaller
+ * (p − p′ below ½, q′ − q above), and steps that are impossible by the exact support analysis are
+ * exactly 0. For the curves after a milestone (PLAN.md §2.12), `base` is that milestone, which takes
+ * the place of "nothing".
  */
 export function outcomesAt(
 	result: PlanResult,
@@ -281,32 +298,47 @@ export function outcomesAt(
 	const c = chain(result);
 	if (!c.length) return [];
 	const progress = new Map(result.progress.map((x) => [x.objectiveIndex, x]));
-	const copiesOf = (x: WeaponProgressResult) =>
+	const copiesOf = (x: ProgressResult) =>
 		result.milestones.filter((m) => m.objectiveIndex === x.objectiveIndex && m.kind === 'copy');
-	/** A weapon that isn't finished can have some of its copies, which the labels then allow for. */
-	const partial = (x: WeaponProgressResult) => copiesOf(x).length > 2;
+	const targetsOf = (x: ProgressResult) => new Set(copiesOf(x).map((m) => m.target)).size;
+	/** A target that isn't finished can have some of its copies, which the labels then allow for. */
+	const partial = (x: ProgressResult) => copiesOf(x).length > targetsOf(x);
 	const out: OutcomeStep[] = [];
 	[base, ...c].forEach((m, i) => {
-		const two = m && progress.get(m.objectiveIndex);
-		if (two) {
-			for (const slot of ['primary', 'secondary'] as const) {
-				const done = copiesOf(two).findLast((x) => x.weapon === slot)!;
-				const label = `Only ${done.label}${partial(two) ? ' finished' : ''}`;
-				out.push({ m: done, label, prob: betweenAt(two.only[slot], N) });
-			}
+		const x = m && progress.get(m.objectiveIndex);
+		if (x?.by === 'target') {
+			x.steps.forEach((step, t) => {
+				const done = copiesOf(x).findLast((y) => y.target === t)!;
+				const label = `Only ${done.label}${partial(x) ? ' finished' : ''}`;
+				out.push({ m: done, label, prob: betweenAt(step, N) });
+			});
+		} else if (x) {
+			const n = targetsOf(x);
+			const colors = milestoneColors(x.objectiveIndex, n);
+			x.steps.forEach((step, j) =>
+				out.push({
+					m: null,
+					count: { id: countStepId(x, j), color: colors[j] },
+					label: `${j + 1} of ${n} ${x.of}s finished`,
+					prob: betweenAt(step, N)
+				})
+			);
 		}
 		const here = i > 0 ? probAt(m!, N) : GUARANTEED;
 		const next = c.at(i);
 		if (!next) return out.push({ m, label: m!.label, prob: here });
-		// A two-weapon objective's steps start with either weapon finished.
-		const weapons = progress.get(next.objectiveIndex);
-		const neither = weapons && partial(weapons);
-		const label = neither
+		// The steps of an objective with several targets start with at least one finished.
+		const targets = progress.get(next.objectiveIndex);
+		const none =
+			targets && partial(targets)
+				? `${targetsOf(targets) === 2 ? 'neither' : 'no'} ${targets.of} finished`
+				: null;
+		const label = none
 			? m
-				? `${m.label}, neither weapon finished`
-				: 'Neither weapon finished'
+				? `${m.label}, ${none}`
+				: none[0].toUpperCase() + none.slice(1)
 			: (m?.label ?? 'No milestone yet');
-		out.push({ m, label, prob: stopAt(here, probAt(weapons?.either ?? next, N)) });
+		out.push({ m, label, prob: stopAt(here, probAt(targets?.finished[0] ?? next, N)) });
 	});
 	return out;
 }
@@ -320,9 +352,9 @@ export function outcomeSteps(
 ) {
 	const colorOf = new Map(series.map((s) => [s.m.id, s.color]));
 	return outcomesAt(result, N, base).map((o) => ({
-		id: o.m ? o.m.id : 'none',
+		id: o.count?.id ?? (o.m ? o.m.id : 'none'),
 		label: o.label,
-		color: o.m ? colorOf.get(o.m.id)! : NONE_COLOR,
+		color: o.count?.color ?? (o.m ? colorOf.get(o.m.id)! : NONE_COLOR),
 		prob: o.prob
 	}));
 }

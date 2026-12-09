@@ -27,7 +27,12 @@
 		RADIANCE,
 		STARGLITTER
 	} from '#lib/engine/model/params.js';
-	import { chronicledOutcomes } from '#lib/engine/model/chronicled.js';
+	import {
+		chronicledOutcomes,
+		chronicledPolicy,
+		explainChronicled,
+		MAX_CHRONICLED_STATES
+	} from '#lib/engine/model/chronicled.js';
 	import { explainMinE, weaponOutcomes } from '#lib/engine/model/weapon.js';
 
 	const pity = {
@@ -60,11 +65,35 @@
 		return { label, cells: [p('A'), p('B'), p('S')] };
 	});
 
+	// One item wanted: the Designated Item (0), or another 5★ of its type (−1).
 	const chronicledRows = ([0, 1] as const).map((fp) => {
-		const out = chronicledOutcomes(fp);
-		const p = (designated: boolean) => out.find((o) => o.designated === designated)?.p ?? 0;
-		return { label: fp ? '1 Fate Point' : '0 Fate Points', cells: [p(true), p(false)] };
+		const out = chronicledOutcomes(2, 1, { designated: 0, fp });
+		const p = (item: number) => out.find((o) => o.item === item)?.p ?? 0;
+		return { label: fp ? '1 Fate Point' : '0 Fate Points', cells: [p(0), p(-1)] };
 	});
+
+	// Several items on one card: min-E's expected 5★s to finish them, by the wish's 5★ count of
+	// their type, against the same copies wanted one at a time (where misses help no item).
+	const CHRON_WISHES = [2, 5, 6] as const;
+	const chronExpected = (k: number, needs: number[]) => chronicledPolicy(k).value(needs);
+	const chronicledCards = (
+		[
+			{ label: 'Two items, one copy each', needs: [1, 1] },
+			{ label: 'Two copies of one, one of another', needs: [2, 1] },
+			{ label: 'Three items, one copy each', needs: [1, 1, 1] },
+			{ label: 'Two characters from not owned to C6', needs: [7, 7] }
+		] as const
+	).map(({ label, needs }) => ({
+		label,
+		alone: needs.reduce((a, x) => a + chronExpected(2, [x]), 0),
+		cells: CHRON_WISHES.map((k) => (needs.length <= k ? chronExpected(k, [...needs]) : null))
+	}));
+	/** One copy each of A and B on a wish of two, a Fate Point toward A: keep it, or give it up. */
+	const chronQuirk = {
+		keep: +(1 + chronExpected(2, [1])).toFixed(2),
+		giveUp: +chronExpected(2, [1, 1]).toFixed(2)
+	};
+	const chronRules = explainChronicled([7, 7], chronPool.characters5);
 
 	const worstGap = Math.max(...STARGLITTER_VALIDATION.rows.map((r) => r.maxGap));
 	/** A chance that is never certain or impossible, so it can't read 0% or 100%. */
@@ -564,6 +593,82 @@
 				Point. There is no Capturing Radiance and no separate featured guarantee. Pity carries over between
 				Chronicled and Lightrace Wishes, while Fate Points expire when the banner ends.
 			</p>
+
+			<h3>When you want several items from one wish</h3>
+			<p>
+				One card can want several items of the same type from one wish, up to as many as the wish
+				has 5★s of that type. A 5★ that isn't your Designated Item is one of the wish's other 5★s of
+				the type. The game doesn't say which, so the calculator takes each as likely: where the wish
+				has {chronPool.characters5} 5★ characters, each of the other {chronPool.characters5 - 1} comes
+				with a 1-in-{2 * (chronPool.characters5 - 1)} chance. A miss can therefore be a copy of another
+				item you want, for free, and the card needs fewer 5★s than the same items wanted one at a time.
+				On average, by how many 5★s of the items' type the wish has:
+			</p>
+			<ScrollTable label="Expected 5★s to finish several Chronicled items">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Items wanted</th>
+							<th scope="col">One at a time</th>
+							{#each CHRON_WISHES as k (k)}<th scope="col">On a wish of {k}</th>{/each}
+						</tr>
+					</thead>
+					<tbody>
+						{#each chronicledCards as r (r.label)}
+							<tr>
+								<th scope="row">{r.label}</th>
+								<td>{+r.alone.toFixed(2)}</td>
+								{#each r.cells as v, i (i)}<td>{v === null ? '—' : v.toFixed(2)}</td>{/each}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</ScrollTable>
+			<p>
+				The wish of {CHRON_WISHES[0]} can't hold three items, hence the "—". The fewer other 5★s the wish
+				has, the likelier a miss is one of your items, and the more the card saves.
+			</p>
+			<p>
+				The calculator designates as on the Weapon Event Wish: before the first 5★ and after each,
+				it takes the move with the <strong>fewest 5★s on average</strong> to finish every item.
+				Without a Fate Point it designates the item you need the most copies of. With a Fate Point
+				toward an item you still need, it usually keeps it, but not always. On a wish of {CHRON_WISHES[0]}
+				characters, wanting one copy of each with a Fate Point toward A, keeping it takes {chronQuirk.keep}
+				5★s on average (A, then B from scratch). Giving it up and designating again takes {chronQuirk.giveUp}:
+				every 5★ is then one of your two, and a miss is the other one, with a fresh Fate Point
+				toward the first. Where the wish has {chronPool.characters5}, it gives up a Fate Point with
+				two items left only when the other needs many more copies, as below. Each card lists its own
+				rules under "How it designates".
+			</p>
+			<details class="detail-box">
+				<summary>
+					Designating rules for two characters up to C6 on a wish of {chronPool.characters5}
+				</summary>
+				<div class="detail-body">
+					<ul>
+						{#each chronRules as rule (rule)}<li>{rule}</li>{/each}
+					</ul>
+					<p>
+						These are the exact minimum-average-5★ moves, worked out for each combination of copies
+						you still need. As on the Weapon Event Wish, a player who knows how many pulls are left
+						could sometimes do slightly better by changing course near the end; the calculator keeps
+						to this fixed policy.
+					</p>
+				</div>
+			</details>
+			<p>
+				In the results, the card's row is the chance of finishing <em>every</em> item. With two
+				items, the outcome bar also shows the chance that only one of them is finished; with three
+				or more, how many are. In Starglitter mode, a 5★ that is another of your items pays
+				Starglitter by that item's copies so far, like any 5★ (nothing for a character's first copy, {STARGLITTER
+					.char5[1]} up to C6, {STARGLITTER.char5[2]} beyond).
+			</p>
+			<p>
+				One card tracks every combination of its items' copies, so it can follow at most {MAX_CHRONICLED_STATES.toLocaleString(
+					'en-US'
+				)} of them (each item's copies plus one, multiplied): five weapons from none to R5, or four characters
+				from not owned to C6. For more, put an item on a card of its own.
+			</p>
 		</section>
 
 		<section id="plans" aria-labelledby="plans-title">
@@ -649,8 +754,9 @@
 			</ul>
 			<p>
 				Both work for any character, Chronicled or single-weapon copy, and for having both of two
-				weapons. One of two weapons alone can't be assumed: the two can come in either order, so it
-				implies nothing about the other.
+				weapons or every item on a Chronicled card. One of two weapons alone can't be assumed, nor
+				some of a Chronicled card's items: they can come in any order, so one implies nothing about
+				the others.
 			</p>
 		</section>
 
@@ -760,7 +866,8 @@
 					its own three featured 4★s and each Chronicled card is its own wish. If two objectives in your
 					plan share the same phase (same featured 4★s) or the same Chronicled Wish, the curves can be
 					off by several percentage points either way: 0.3 to 7.2 in our tests, and 11 on a Chronicled
-					Wish with only two characters.
+					Wish with only two characters. Characters, or weapons, from one Chronicled Wish belong on one
+					card, which counts them together.
 				</li>
 				<li>
 					<strong>Guaranteed still means guaranteed.</strong> The "Guaranteed" threshold uses the
@@ -1030,7 +1137,8 @@
 				</li>
 				<li>
 					<strong>Lucky off-banner hits for another target:</strong> losing a 50/50 or missing on Chronicled
-					never counts toward another card's copies, even if that character is in the pool.
+					never counts toward another card's copies, even if that character is in the pool. Items of one
+					type from one Chronicled Wish belong on one card, where a miss does count toward the others.
 				</li>
 				<li>
 					<strong>The Standard Banner (Wanderlust Invocation)</strong> and future unannounced changes

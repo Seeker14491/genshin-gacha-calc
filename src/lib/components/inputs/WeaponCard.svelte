@@ -32,7 +32,7 @@
 	/** The strategy, unless it was worked out from another start than the card shows: the result
 	 * for this one is still on its way. While any is, it fades like the results. */
 	const info = $derived.by(() => {
-		const s = o.secondary ? store.strategyFor(o.id) : null;
+		const s = o.secondary ? store.strategyFor(o.id, 'weapon') : null;
 		return s && s.start.fatePoint === start.fatePoint && s.start.charted === start.charted
 			? s
 			: null;
@@ -144,7 +144,7 @@
 		</p>
 	{/if}
 
-	<Chips {o} {index} {names} />
+	<Chips {o} {index} names={[names.primary, names.secondary]} />
 
 	{#if info}
 		<p class="text-sm transition-opacity" class:opacity-70={store.computing}>

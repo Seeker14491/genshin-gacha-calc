@@ -179,6 +179,66 @@ describe('where you will end up', () => {
 		]);
 	});
 
+	it('counts the items finished on a Chronicled card of three or more', () => {
+		const res = singlePlan((p) => {
+			p.objectives = [
+				newCharacter(),
+				{
+					...newChronicled(),
+					targets: [
+						{ name: 'A', current: -1, target: 0 },
+						{ name: 'B', current: -1, target: 1 },
+						{ name: 'C', current: -1, target: 0 }
+					]
+				}
+			];
+		});
+		const [x] = res.progress;
+		expect(x.by).toBe('count');
+		const N = 250;
+		const out = outcomesAt(res, N);
+		expect(out.map((o) => o.label)).toEqual([
+			'No milestone yet',
+			'Character 1 C0, no character finished',
+			'1 of 3 characters finished',
+			'2 of 3 characters finished',
+			'A + B + C'
+		]);
+		const at = (c: { cdf: Float64Array; sf: Float64Array }) => probAt(c as never, N).p;
+		const complete = last(res.milestones);
+		expect(out[2].prob.p).toBeCloseTo(at(x.finished[0]) - at(x.finished[1]), 13);
+		expect(out[3].prob.p).toBeCloseTo(at(x.finished[1]) - at(complete), 13);
+		expect(out.slice(2, 4).map((o) => o.count)).toEqual([
+			{ id: `${x.objectiveId}#finished-1`, color: milestoneColors(1, 3)[0] },
+			{ id: `${x.objectiveId}#finished-2`, color: milestoneColors(1, 3)[1] }
+		]);
+		for (let n = 0; n <= complete.guaranteedFrom + 5; n += 7) {
+			const sum = outcomesAt(res, n).reduce((a, o) => a + o.prob.p, 0);
+			expect(Math.abs(sum - 1), `N=${n}`).toBeLessThan(1e-12);
+		}
+	});
+
+	it('names the order two items of a Chronicled card finish in', () => {
+		const res = singlePlan((p) => {
+			p.objectives = [
+				{
+					...newChronicled(),
+					path: 'weapon',
+					targets: [
+						{ name: 'A', current: 0, target: 2 },
+						{ name: 'B', current: 0, target: 1 }
+					]
+				}
+			];
+		});
+		expect(outcomesAt(res, 100).map((o) => o.label)).toEqual([
+			'Neither weapon finished',
+			'Only A R2 finished',
+			'Only B R1 finished',
+			'A + B'
+		]);
+	});
+
 	it('keeps the Starglitter-mode floor, so unresolved chances show as the floor', () => {
 		// Unowned → C6 at t = 0: at 172 fates P(no copy yet) is below the 10⁻¹² floor.
 		const res = singlePlan((p) => {
@@ -319,11 +379,12 @@ describe('a milestone assumed reached (PLAN.md §2.12)', () => {
 		const res = computePlan(refundPlan());
 		const c1 = res.milestones[0];
 		const [progress] = res.progress;
-		const cdf = progress.either.cdf.slice();
-		const sf = progress.either.sf.slice();
+		const [either] = progress.finished;
+		const cdf = either.cdf.slice();
+		const sf = either.sf.slice();
 		cdf[68] = c1.cdf[68] + 1e-3;
 		sf[68] = 1 - cdf[68];
-		const bent = { ...res, progress: [{ ...progress, either: { ...progress.either, cdf, sf } }] };
+		const bent = { ...res, progress: [{ ...progress, finished: [{ ...either, cdf, sf }] }] };
 		const series = seriesOf(bent);
 		const a = { k: c1, mode: 'same' as const, rest: null };
 		const later = assumedSeries(bent, series, a).filter((s) => !s.assumed);
@@ -359,8 +420,52 @@ describe('a milestone assumed reached (PLAN.md §2.12)', () => {
 			const shown = assumedSeries(res, seriesOf(res), { k, mode: 'same', rest: null });
 			const aR1 = shown.find((s) => s.m.label === 'A R1')!.m;
 			const j = res.milestones.find((m) => m.label === 'A R1')!;
-			expect(probAt(j, 120).p).toBeGreaterThan(probAt(res.progress[0].either, 120).p);
+			expect(probAt(j, 120).p).toBeGreaterThan(probAt(res.progress[0].finished[0], 120).p);
 			expect(readAt(aR1, 120), `Starglitter ${sg}`).toEqual(given(probAt(j, 120), probAt(k, 120)));
+		}
+	});
+
+	it('keeps a later Chronicled card’s counts of items finished, given the milestone', () => {
+		for (const sg of [false, true]) {
+			const p = defaultPlan();
+			p.objectives = [
+				newCharacter(),
+				{
+					...newChronicled(),
+					targets: [
+						{ name: 'A', current: -1, target: 0 },
+						{ name: 'B', current: -1, target: 1 },
+						{ name: 'C', current: -1, target: 0 }
+					]
+				}
+			];
+			p.budget.starglitter.on = sg;
+			const input = toPlanInput(p);
+			const res = computePlan(input);
+			const series = seriesOf(res);
+			const k = res.milestones[0];
+			const counts = [
+				`${res.progress[0].objectiveId}#finished-1`,
+				`${res.progress[0].objectiveId}#finished-2`
+			];
+			const modes = sg
+				? [{ k, mode: 'same' as const, rest: null }]
+				: [
+						{ k, mode: 'same' as const, rest: null },
+						{ k, mode: 'after' as const, rest: computeAfter(input, refOf(k))! }
+					];
+			for (const a of modes) {
+				let read = 0;
+				for (let N = 0; N <= 400; N += 10) {
+					const steps = assumedOutcomeSteps(res, series, a, N);
+					if (!steps) continue;
+					read++;
+					expect(steps.map((x) => x.id).filter((id) => id.includes('#finished'))).toEqual(counts);
+					const sum = steps.reduce((t, x) => t + x.prob.p, 0);
+					expect(Math.abs(sum - 1), `${a.mode}, Starglitter ${sg}, N=${N}`).toBeLessThan(1e-9);
+				}
+				expect(read).toBeGreaterThan(20);
+			}
 		}
 	});
 

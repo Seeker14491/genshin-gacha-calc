@@ -22,6 +22,13 @@ import {
 	type EventPools,
 	type PityBanner
 } from '../model/params';
+import {
+	chronicledMilestones,
+	chronicledStates,
+	MAX_CHRONICLED_STATES,
+	progressCurves,
+	type ChronicledSpec
+} from '../model/chronicled';
 import { MAX_WEAPON_COPIES, ORDER_CURVES, type Decision, type Slot } from '../model/weapon';
 import {
 	NOT_OWNED,
@@ -61,21 +68,30 @@ export interface NormWeaponObjective {
 	start: Decision;
 }
 
-/** One Designated Item on a Chronicled or Lightrace Wish. */
-export interface NormChronicledObjective {
-	kind: 'chronicled';
-	id: string;
-	path: ChronicledPath;
+/** One item a Chronicled card wants. */
+export interface NormChronicledTarget {
 	name: string;
 	/** Constellation (−1 = not owned) or refinement (0 = not owned) before the plan. */
 	current: number;
 	target: number;
 	/** Copies to pull: target − current. */
 	copies: number;
-	/** Fate Points toward the item when the objective starts (from the live wish for the first). */
+}
+
+/** The items wanted from one Chronicled or Lightrace Wish. */
+export interface NormChronicledObjective {
+	kind: 'chronicled';
+	id: string;
+	path: ChronicledPath;
+	targets: NormChronicledTarget[];
+	/** A Fate Point toward target `toward` when the objective starts (the live wish's, for the first). */
 	fp: 0 | 1;
-	/** The wish's 5★ and 4★ characters (Starglitter mode) and 4★ weapons (a tracked 4★ weapon). */
-	pool: { characters5: number; characters4: number; weapons4: number };
+	toward: number;
+	/**
+	 * The wish's 5★ characters and 5★ weapons (the path's count is what a non-designated 5★ draws
+	 * on), its 4★ characters (Starglitter mode) and 4★ weapons (a tracked 4★ weapon).
+	 */
+	pool: { characters5: number; weapons5: number; characters4: number; weapons4: number };
 }
 
 export type NormObjective = NormCharacterObjective | NormWeaponObjective | NormChronicledObjective;
@@ -83,14 +99,59 @@ export type NormObjective = NormCharacterObjective | NormWeaponObjective | NormC
 export const slotOf = (w: WeaponSlot): Slot => (w === 'primary' ? 'A' : 'B');
 export const weaponSlot = (s: Slot): WeaponSlot => (s === 'A' ? 'primary' : 'secondary');
 
-/** Milestone count: copies, plus "complete" for two-weapon objectives. */
+/** Milestone count: copies, plus "complete" for an objective with several targets. */
 export function milestoneCount(o: NormObjective): number {
-	return o.kind === 'weapon' ? o.a + o.b + (o.b > 0 ? 1 : 0) : o.copies;
+	if (o.kind === 'weapon') return o.a + o.b + (o.b > 0 ? 1 : 0);
+	if (o.kind === 'chronicled') return chronicledMilestones(o.targets.map((x) => x.copies));
+	return o.copies;
 }
 
-/** Curves composed for an objective: its milestones, then a two-weapon objective's order curves. */
+/**
+ * Curves composed for an objective: its milestones, then the progress of one with several targets:
+ * the order two finish in (two weapons, two Chronicled targets), or how many of three or more are.
+ */
 export function curveCount(o: NormObjective): number {
-	return milestoneCount(o) + (o.kind === 'weapon' && o.b > 0 ? ORDER_CURVES : 0);
+	if (o.kind === 'weapon') return milestoneCount(o) + (o.b > 0 ? ORDER_CURVES : 0);
+	if (o.kind === 'chronicled') return milestoneCount(o) + progressCurves(o.targets.length);
+	return milestoneCount(o);
+}
+
+/** Targets an objective wants at once: two for a two-weapon objective, a Chronicled card's. */
+export function targetCount(o: NormObjective): number {
+	if (o.kind === 'weapon') return o.b > 0 ? 2 : 1;
+	if (o.kind === 'chronicled') return o.targets.length;
+	return 1;
+}
+
+/** 5★ items of a Chronicled card's path on its wish: what a 5★ other than the Designated Item is. */
+export const chronicledItems = (o: NormChronicledObjective) =>
+	o.path === 'character' ? o.pool.characters5 : o.pool.weapons5;
+
+/**
+ * A Chronicled card's chain. With one target the wish's other items change nothing, so they are
+ * left at 2, which keys every such chain alike.
+ */
+export function chronicledSpec(o: NormChronicledObjective): ChronicledSpec {
+	return {
+		needs: o.targets.map((x) => x.copies),
+		items: o.targets.length > 1 ? chronicledItems(o) : 2,
+		fp: o.fp,
+		toward: o.toward
+	};
+}
+
+/**
+ * A Chronicled target's name when left blank: by the card's place, lettered when the card has
+ * several (Character 3A, Character 3B).
+ */
+export function chronicledTargetName(
+	path: ChronicledPath,
+	objectiveIndex: number,
+	target: number,
+	targets: number
+): string {
+	const letter = targets > 1 ? String.fromCharCode(65 + target) : '';
+	return `${path === 'character' ? 'Character' : 'Weapon'} ${objectiveIndex + 1}${letter}`;
 }
 
 /** A tracked 4★ (PLAN.md §1.8) with its role on each objective, by plan index. */
@@ -417,17 +478,29 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 			return;
 		}
 		if (o.kind === 'chronicled') {
+			const targets = Array.isArray(o.targets) ? o.targets : [];
 			let fp: 0 | 1 = 0;
+			let toward = 0;
 			if (o.banner) {
+				const { fatePoints, toward: at = 0 } = o.banner;
 				if (!firstChronicled) {
 					warn(
 						`${path}.banner`,
 						'banner-not-live',
 						'Only the first Chronicled objective can start with a Fate Point: getting its item, or a new wish, resets it.'
 					);
-				} else if (o.banner.fatePoints !== 0 && o.banner.fatePoints !== 1) {
+				} else if (fatePoints !== 0 && fatePoints !== 1) {
 					error(`${path}.banner.fatePoints`, 'fate-points', 'Fate Points must be 0 or 1.');
-				} else fp = o.banner.fatePoints;
+				} else if (fatePoints === 1 && (!isInt(at) || at < 0 || at >= targets.length)) {
+					error(
+						`${path}.banner.toward`,
+						'fate-point-toward',
+						'The Fate Point must be toward one of the items on the card.'
+					);
+				} else if (fatePoints === 1) {
+					fp = 1;
+					toward = at;
+				}
 			}
 			firstChronicled = false;
 			if (o.path !== 'character' && o.path !== 'weapon') {
@@ -438,20 +511,30 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				);
 				return;
 			}
-			const copies =
+			if (!targets.length) {
+				error(`${path}.targets`, 'chronicled-targets', 'Add the item you want from the wish.');
+				return;
+			}
+			const copies = targets.map((x, j) =>
 				o.path === 'character'
-					? consCopies(path, o.current, o.target)
-					: refineCopies(path, o.current, o.target);
-			// Only what reads a pool reports it: Starglitter mode the characters (a weapon path's misses
-			// are weapons, so only the 4★ ones), a tracked 4★ in the wish's list the 4★s of its type.
+					? consCopies(`${path}.targets.${j}`, x.current, x.target)
+					: refineCopies(`${path}.targets.${j}`, x.current, x.target)
+			);
+			// Only what reads a pool reports it: the 5★ count of the path's type with several targets,
+			// and on a character path in Starglitter mode (a weapon path's misses all pay 10); the 4★
+			// characters in Starglitter mode; a tracked 4★ in the wish's list the 4★s of its type.
+			const items5 = o.path === 'character' ? 'characters5' : 'weapons5';
 			const pool: NormChronicledObjective['pool'] = { ...CHRONICLED_POOL.default };
 			const read = {
-				characters5: !!input.starglitter && o.path === 'character',
+				characters5: o.path === 'character' && (targets.length > 1 || !!input.starglitter),
+				weapons5: o.path === 'weapon' && targets.length > 1,
 				characters4: !!input.starglitter || inList(i, 'character'),
 				weapons4: inList(i, 'weapon')
 			};
+			let poolOk = true;
 			for (const [field, what] of [
 				['characters5', '5★ characters'],
+				['weapons5', '5★ weapons'],
 				['characters4', '4★ characters'],
 				['weapons4', '4★ weapons']
 			] as const) {
@@ -459,23 +542,43 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				const x = o.pool?.[field] ?? pool[field];
 				const [lo, hi] = CHRONICLED_POOL.range[field];
 				if (isInt(x) && x >= lo && x <= hi) pool[field] = x;
-				else
+				else {
+					if (field === items5) poolOk = false;
 					error(
 						`${path}.pool.${field}`,
 						'pool-range',
 						`The wish's ${what} must be a whole number from ${lo} to ${hi}.`
 					);
+				}
 			}
-			if (copies === null) return;
+			if (read[items5] && poolOk && pool[items5] < targets.length) {
+				error(
+					`${path}.pool.${items5}`,
+					'pool-targets',
+					`This card wants ${targets.length} ${o.path === 'character' ? 'characters' : 'weapons'} from the wish: enter at least ${targets.length} 5★ ${o.path === 'character' ? 'characters' : 'weapons'}.`
+				);
+			}
+			if (copies.some((c) => c === null)) return;
+			if (chronicledStates(copies as number[]) > MAX_CHRONICLED_STATES) {
+				error(
+					`${path}.targets`,
+					'chronicled-size',
+					`One card can follow at most ${MAX_CHRONICLED_STATES.toLocaleString('en-US')} combinations of its items' copies (the copies of each plus one, multiplied). Lower some targets, or put an item on a card of its own.`
+				);
+				return;
+			}
 			objectives.push({
 				kind: 'chronicled',
 				id: o.id,
 				path: o.path,
-				name: o.name.trim() || `${o.path === 'character' ? 'Character' : 'Weapon'} ${i + 1}`,
-				current: o.current,
-				target: o.target,
-				copies,
+				targets: targets.map((x, j) => ({
+					name: x.name.trim() || chronicledTargetName(o.path, i, j, targets.length),
+					current: x.current,
+					target: x.target,
+					copies: copies[j]!
+				})),
 				fp,
+				toward,
 				pool
 			});
 			return;

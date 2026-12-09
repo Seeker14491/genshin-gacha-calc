@@ -35,19 +35,29 @@ const pools = { characters5: 5, characters4: 4 };
 const chronC0: OracleObjective = {
 	kind: 'chronicled',
 	path: 'character',
-	current: -1,
-	target: 0,
+	targets: [{ current: -1, target: 0 }],
 	fatePoint: false,
 	...pools
 };
-const chronC1fp: OracleObjective = { ...chronC0, target: 1, fatePoint: true };
+const chronC1fp: OracleObjective = {
+	...chronC0,
+	targets: [{ current: -1, target: 1 }],
+	fatePoint: true
+};
 const chronR1: OracleObjective = {
 	kind: 'chronicled',
 	path: 'weapon',
-	current: 0,
-	target: 1,
+	targets: [{ current: 0, target: 1 }],
 	fatePoint: false,
 	...pools
+};
+/** A card of two C0s, the second's copy also counting toward the first's wish. */
+const chronC0C0: OracleObjective = {
+	...chronC0,
+	targets: [
+		{ current: -1, target: 0 },
+		{ current: -1, target: 0 }
+	]
 };
 
 const CASES: Case[] = [
@@ -66,6 +76,52 @@ const CASES: Case[] = [
 	{ objectives: [chronR1, C0], t: 1, charPity: 70 },
 	{ objectives: [C0, chronC0], t: 0.9 },
 	{ objectives: [chronC0, C0], t: 0.9 },
+	// Cards with several targets: another target is a copy that pays by its level, misses come from
+	// the wish's other characters.
+	...[1, 0.75, 0].map((t) => ({ objectives: [chronC0C0], t })),
+	{ objectives: [{ ...chronC0C0, characters5: 2 }], t: 0.5 },
+	{
+		objectives: [
+			{
+				...chronC0,
+				targets: [
+					{ current: -1, target: 0 },
+					{ current: 5, target: 6 }
+				],
+				fatePoint: true,
+				toward: 1
+			}
+		],
+		t: 0.9,
+		chronicledPity: 70
+	},
+	{
+		objectives: [
+			{
+				...chronR1,
+				targets: [
+					{ current: 0, target: 1 },
+					{ current: 0, target: 1 }
+				]
+			}
+		],
+		t: 0.5
+	},
+	{
+		objectives: [
+			{
+				...chronC0,
+				targets: [
+					{ current: -1, target: 0 },
+					{ current: -1, target: 0 },
+					{ current: -1, target: 0 }
+				],
+				characters5: 3
+			}
+		],
+		t: 1
+	},
+	{ objectives: [C0, chronC0C0], t: 0.9 },
 	// Event pools other than the defaults: the fewest 4★ characters allowed, the most, one standard 5★.
 	{ objectives: [R1], t: 0, pool: { standard5: 8, characters4: 40 } },
 	{
@@ -101,12 +157,14 @@ function engineInput(c: Case): PlanInput {
 		return {
 			kind: 'chronicled',
 			id: `r${i}`,
-			name: `r${i}`,
 			path: o.path,
-			current: o.current,
-			target: o.target,
-			...(o.fatePoint && { banner: { fatePoints: 1 } }),
-			pool: { characters5: o.characters5, characters4: o.characters4 }
+			targets: o.targets.map((x, j) => ({ name: `r${i}${j}`, ...x })),
+			...(o.fatePoint && { banner: { fatePoints: 1, toward: o.toward ?? 0 } }),
+			pool: {
+				characters5: o.characters5,
+				weapons5: o.weapons5 ?? 5,
+				characters4: o.characters4
+			}
 		};
 	});
 	return {
@@ -164,10 +222,8 @@ describe('Starglitter support against a pull-by-pull search', () => {
 		const card = (id: string): Objective => ({
 			kind: 'chronicled',
 			id,
-			name: id,
 			path: 'character',
-			current: -1,
-			target: 0,
+			targets: [{ name: id, current: -1, target: 0 }],
 			pool: { characters5: 5, characters4: 4 }
 		});
 		const input: PlanInput = {
@@ -205,10 +261,8 @@ describe('Starglitter support against a pull-by-pull search', () => {
 		const card = (id: string): Objective => ({
 			kind: 'chronicled',
 			id,
-			name: id,
 			path: 'character',
-			current: -1,
-			target: 0,
+			targets: [{ name: id, current: -1, target: 0 }],
 			pool: { characters5: 5, characters4: 4 }
 		});
 		const input: PlanInput = {

@@ -1,6 +1,7 @@
 // computePlan(input) → PlanResult. Objectives run in plan order; for each one the composer and the
-// exact support analysis advance together. Two-weapon objectives follow the fixed min-E policy
-// (PLAN.md §2.4), whose first move and rules the result describes.
+// exact support analysis advance together. Two-weapon objectives and Chronicled cards with several
+// targets follow the fixed min-E policy (PLAN.md §2.4, §1.7), whose first move and rules the result
+// describes.
 //
 // In Starglitter mode the curves come from the cost-domain composer (cost.ts) and its support walk
 // (support-sg.ts), in fates.
@@ -11,28 +12,34 @@ import { FFT_FLOOR } from '../dist/cost';
 import { cumulative, DistAccumulator, end, total, type Dist } from '../dist/pmf';
 import type { Between } from '../dist/prob';
 import { MODEL_VERSION } from '../model/params';
+import { chronicledMove, explainChronicled } from '../model/chronicled';
 import { explainMinE, minEDecision } from '../model/weapon';
 import { restOfPlan } from './after';
 import { composeObjective, initialOffsets, type PlanCache } from './compose';
 import { composeSgObjective, initialSgContext } from './cost';
 import { initialCarries, objectiveSpecKey, weaponStartState, type ModelSettings } from './kernels';
 import {
+	chronicledSpec,
 	fiveStarStart,
 	milestoneCount,
 	normalizePlan,
+	targetCount,
 	weaponSlot,
 	type NormalizedPlan,
+	type NormChronicledObjective,
 	type NormObjective,
 	type NormWeaponObjective
 } from './normalize';
 import { initialSpans, supportStep } from './support';
 import { fatesFor, starglitterSupport } from './support-sg';
 import type {
+	ChronicledStrategyResult,
 	MilestoneRef,
 	MilestoneResult,
 	PlanInput,
 	PlanResult,
-	WeaponProgressResult,
+	ProgressResult,
+	StrategyResult,
 	WeaponStrategyResult
 } from './types';
 
@@ -70,7 +77,7 @@ export function runPlan(
 			ok: true,
 			issues,
 			milestones,
-			strategies: weaponStrategies(plan),
+			strategies: strategiesOf(plan),
 			progress
 		},
 		plan
@@ -100,7 +107,7 @@ export function computeAfter(
 		ok: true,
 		issues: [],
 		milestones,
-		strategies: weaponStrategies(rest.plan).map((x) => ({
+		strategies: strategiesOf(rest.plan).map((x) => ({
 			...x,
 			objectiveIndex: x.objectiveIndex + rest.first
 		})),
@@ -110,7 +117,7 @@ export function computeAfter(
 
 interface Curves {
 	milestones: MilestoneResult[];
-	progress: WeaponProgressResult[];
+	progress: ProgressResult[];
 }
 
 /**
@@ -132,8 +139,22 @@ interface Composed {
 }
 
 /**
- * Adds objective i's curves to the results: its milestones, then a two-weapon one's progress.
- * `offset` continues the milestone ids of an objective that starts part of the way (after.ts).
+ * A curve no path reaches: an order two targets can't finish in, as when a Fate Point toward the
+ * one needing fewer copies makes it first for sure. Only progress curves can be one.
+ */
+function never(pmf: Dist, label: string): Composed {
+	if (total(pmf) !== 0) throw new Error(`Support mismatch for ${label}`);
+	return {
+		pmf: { start: 0, p: new Float64Array(0) },
+		possibleFrom: Infinity,
+		guaranteedFrom: -Infinity
+	};
+}
+
+/**
+ * Adds objective i's curves to the results: its milestones, then the progress of one with several
+ * targets. `offset` continues the milestone ids of an objective that starts part of the way
+ * (after.ts).
  */
 function addCurves(
 	out: Curves,
@@ -145,6 +166,8 @@ function addCurves(
 ) {
 	const count = milestoneCount(o);
 	const labels = milestoneLabels(o);
+	if (curves.slice(0, count).some((c) => c.possibleFrom === Infinity))
+		throw new Error(`A milestone of ${o.id} is never reached`);
 	curves.slice(0, count).forEach((c, m) => {
 		out.milestones.push({
 			id: `${o.id}#${m + 1 + offset}`,
@@ -159,24 +182,49 @@ function addCurves(
 	if (curves.length === count) return;
 	// Each value below adds or subtracts two curves, whose floors add up.
 	const floors = floor && { floor: 2 * floor };
-	const [firstA, thenB, firstB, thenA] = curves.slice(count);
-	const any = new DistAccumulator();
-	any.add(firstA.pmf, 1);
-	any.add(firstB.pmf, 1);
-	const guaranteedFrom = Math.max(firstA.guaranteedFrom, firstB.guaranteedFrom);
+	const progress = curves.slice(count);
+	const of = o.kind === 'chronicled' ? o.path : 'weapon';
+	if (targetCount(o) === 2) {
+		// The order two targets finish in: A first, B then too, B first, A then too.
+		const [firstA, thenB, firstB, thenA] = progress;
+		const any = new DistAccumulator();
+		any.add(firstA.pmf, 1);
+		any.add(firstB.pmf, 1);
+		const guaranteedFrom = Math.max(firstA.guaranteedFrom, firstB.guaranteedFrom);
+		out.progress.push({
+			objectiveId: o.id,
+			objectiveIndex: i,
+			of,
+			finished: [
+				{
+					possibleFrom: Math.min(firstA.possibleFrom, firstB.possibleFrom),
+					guaranteedFrom,
+					...cumulative(any.toDist(), guaranteedFrom),
+					...floors
+				}
+			],
+			by: 'target',
+			steps: [
+				{ ...between(firstA, thenB, total(firstB.pmf)), ...floors },
+				{ ...between(firstB, thenA, total(firstA.pmf)), ...floors }
+			]
+		});
+		return;
+	}
+	// At least j + 1 finished, each implied by the next, the last by the completion.
+	const nested = [...progress, curves[count - 1]];
 	out.progress.push({
 		objectiveId: o.id,
 		objectiveIndex: i,
-		either: {
-			possibleFrom: Math.min(firstA.possibleFrom, firstB.possibleFrom),
-			guaranteedFrom,
-			...cumulative(any.toDist(), guaranteedFrom),
-			...floors
-		},
-		only: {
-			primary: { ...between(firstA, thenB, total(firstB.pmf)), ...floors },
-			secondary: { ...between(firstB, thenA, total(firstA.pmf)), ...floors }
-		}
+		of,
+		finished: progress.map((c) => ({
+			possibleFrom: c.possibleFrom,
+			guaranteedFrom: c.guaranteedFrom,
+			...cumulative(c.pmf, c.guaranteedFrom),
+			...(floor && { floor })
+		})),
+		by: 'count',
+		steps: progress.map((c, j) => ({ ...between(c, nested[j + 1], 0), ...floors }))
 	});
 }
 
@@ -186,6 +234,9 @@ function addCurves(
  * terms, so each keeps its precision when small.
  */
 function between(first: Composed, then: Composed, never: number): Between {
+	// An order that can't happen: impossible at every budget.
+	if (first.possibleFrom === Infinity)
+		return { from: 0, to: -1, p: new Float64Array(0), q: new Float64Array(0) };
 	const to = then.guaranteedFrom - 1;
 	const a = cumulative(first.pmf, to);
 	const b = cumulative(then.pmf, to);
@@ -214,6 +265,7 @@ function pullCurves(
 		const support = supportStep(o, spans, model);
 		const curves = stage.milestones.map((pmf, m) => {
 			const { possibleFrom, guaranteedFrom } = support.milestones[m];
+			if (possibleFrom === Infinity) return never(pmf, `${o.id} curve ${m + 1}`);
 			if (pmf.start < possibleFrom || end(pmf) > guaranteedFrom) {
 				throw new Error(`Support mismatch for ${o.id} curve ${m + 1}`);
 			}
@@ -260,6 +312,7 @@ function starglitterCurves(
 	const out: Curves = { milestones: [], progress: [] };
 	objectives.forEach((o, i) => {
 		const curves = requirements[i].map((R, m) => {
+			if (support[i][m].rMin === Infinity) return never(R, `${o.id} curve ${m + 1}`);
 			const possibleFrom = fatesFor(support[i][m].rMin, sg.leftover);
 			const guaranteedFrom = Math.max(possibleFrom, fatesFor(support[i][m].rMax, sg.leftover));
 			const pmf = toFates(R, sg.leftover, possibleFrom, guaranteedFrom);
@@ -274,7 +327,7 @@ function starglitterCurves(
 function sgSpecKey(o: NormObjective): string {
 	if (o.kind === 'character') return `@${o.current}`;
 	if (o.kind === 'chronicled')
-		return `@${o.path}${o.current}:${o.pool.characters5},${o.pool.characters4}`;
+		return `@${o.path}${o.targets.map((x) => x.current)}:${o.pool.characters5},${o.pool.characters4}`;
 	return '';
 }
 
@@ -293,13 +346,14 @@ function toFates(R: Dist, leftover: number, lo: number, hi: number): Dist {
 }
 
 /**
- * The min-E policy of each two-weapon objective, for display. Only weapon objectives change the
- * weapon guarantee, and each one ends with it cleared.
+ * The min-E policy of each objective with several targets, for display. Only weapon objectives
+ * change the weapon guarantee, and each one ends with it cleared.
  */
-function weaponStrategies(plan: NormalizedPlan): WeaponStrategyResult[] {
-	const out: WeaponStrategyResult[] = [];
+function strategiesOf(plan: NormalizedPlan): StrategyResult[] {
+	const out: StrategyResult[] = [];
 	let guaranteed = plan.start.weapon.guaranteed;
 	plan.objectives.forEach((o, i) => {
+		if (o.kind === 'chronicled' && o.targets.length > 1) out.push(chronicledStrategy(o, i));
 		if (o.kind !== 'weapon') return;
 		if (o.b > 0) out.push(weaponStrategy(o, i, guaranteed));
 		guaranteed = false;
@@ -314,6 +368,7 @@ function weaponStrategy(
 ): WeaponStrategyResult {
 	const first = minEDecision(weaponStartState(o, guaranteed));
 	return {
+		kind: 'weapon',
 		objectiveId: o.id,
 		objectiveIndex,
 		start: { fatePoint: o.start.fp === 1, charted: weaponSlot(o.start.chart) },
@@ -322,32 +377,71 @@ function weaponStrategy(
 	};
 }
 
-type Label = Pick<MilestoneResult, 'label' | 'kind' | 'weapon' | 'copy' | 'level'>;
+function chronicledStrategy(
+	o: NormChronicledObjective,
+	objectiveIndex: number
+): ChronicledStrategyResult {
+	const spec = chronicledSpec(o);
+	const first = chronicledMove(spec.items, spec.needs, spec.fp, spec.toward);
+	return {
+		kind: 'chronicled',
+		objectiveId: o.id,
+		objectiveIndex,
+		start: { fatePoint: o.fp === 1, toward: o.toward },
+		first: { fatePoint: first.fp === 1, designated: first.designated },
+		rules: explainChronicled(spec.needs, spec.items)
+	};
+}
+
+type Label = Pick<MilestoneResult, 'label' | 'kind' | 'target' | 'copy' | 'level'>;
 
 function milestoneLabels(o: NormObjective): Label[] {
-	if (o.kind !== 'weapon') {
-		const prefix = o.kind === 'chronicled' && o.path === 'weapon' ? 'R' : 'C';
+	if (o.kind === 'character') {
 		return Array.from({ length: o.copies }, (_, m) => {
 			const level = o.current + m + 1;
-			return { label: `${o.name} ${prefix}${level}`, kind: 'copy', copy: m + 1, level };
+			return { label: `${o.name} C${level}`, kind: 'copy', copy: m + 1, level };
 		});
 	}
+	if (o.kind === 'chronicled') {
+		const prefix = o.path === 'weapon' ? 'R' : 'C';
+		const several = o.targets.length > 1;
+		const out: Label[] = o.targets.flatMap((x, t) =>
+			Array.from({ length: x.copies }, (_, m) => {
+				const level = x.current + m + 1;
+				return {
+					label: `${x.name} ${prefix}${level}`,
+					kind: 'copy' as const,
+					...(several && { target: t }),
+					copy: m + 1,
+					level
+				};
+			})
+		);
+		if (several)
+			out.push({
+				label: o.targets.map((x) => x.name).join(' + '),
+				kind: 'complete',
+				copy: 0,
+				level: -1
+			});
+		return out;
+	}
 	const out: Label[] = [];
+	const two = o.b > 0;
 	for (let m = 1; m <= o.a; m++) {
 		const level = o.current.A + m;
-		out.push({ label: `${o.names.A} R${level}`, kind: 'copy', weapon: 'primary', copy: m, level });
-	}
-	for (let m = 1; m <= o.b; m++) {
-		const level = o.current.B + m;
 		out.push({
-			label: `${o.names.B} R${level}`,
+			label: `${o.names.A} R${level}`,
 			kind: 'copy',
-			weapon: 'secondary',
+			...(two && { target: 0 }),
 			copy: m,
 			level
 		});
 	}
-	if (o.b > 0)
-		out.push({ label: `${o.names.A} + ${o.names.B}`, kind: 'complete', copy: 0, level: -1 });
+	for (let m = 1; m <= o.b; m++) {
+		const level = o.current.B + m;
+		out.push({ label: `${o.names.B} R${level}`, kind: 'copy', target: 1, copy: m, level });
+	}
+	if (two) out.push({ label: `${o.names.A} + ${o.names.B}`, kind: 'complete', copy: 0, level: -1 });
 	return out;
 }

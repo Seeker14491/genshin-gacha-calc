@@ -136,7 +136,8 @@ describe('two weapons part of the way, vs pull-by-pull brute force (PLAN.md §2.
 				bf.parts.map((x) => x.objectiveIndex)
 			);
 			res.progress.forEach((x, j) => {
-				const { neither, onlyA, onlyB } = bf.parts[j];
+				const { neither, steps } = bf.parts[j];
+				const [onlyA, onlyB] = steps;
 				const complete = res.milestones.findIndex(
 					(m) => m.objectiveIndex === x.objectiveIndex && m.kind === 'complete'
 				);
@@ -149,8 +150,9 @@ describe('two weapons part of the way, vs pull-by-pull brute force (PLAN.md §2.
 						expectRelClose(pr.p, p, 1e-12, `${what} N=${N} p`);
 						expectRelClose(pr.q, q, 1e-12, `${what} N=${N} q`);
 					};
-					check(probAt(x.either, N), onlyA[N] + onlyB[N] + both, neither[N], 'either');
-					const { primary, secondary } = x.only;
+					expect(x.by).toBe('target');
+					check(probAt(x.finished[0], N), onlyA[N] + onlyB[N] + both, neither[N], 'either');
+					const [primary, secondary] = x.steps;
 					check(betweenAt(primary, N), onlyA[N], neither[N] + onlyB[N] + both, 'only A');
 					check(betweenAt(secondary, N), onlyB[N], neither[N] + onlyA[N] + both, 'only B');
 				}
@@ -167,13 +169,13 @@ describe('two weapons part of the way, vs pull-by-pull brute force (PLAN.md §2.
 				...plan([character('c', -1, 0), weapon('w', spec)]),
 				starglitter: { maxedShare: 0.25 }
 			});
-			const [{ either, only }] = res.progress;
+			const [{ finished, steps }] = res.progress;
 			const complete = res.milestones.at(-1)!;
 			for (let N = 0; N <= complete.guaranteedFrom; N++) {
-				const parts = [betweenAt(only.primary, N), betweenAt(only.secondary, N)];
+				const parts = steps.map((x) => betweenAt(x, N));
 				for (const x of parts) expect(x.p).toBeGreaterThanOrEqual(0);
 				const sum = parts[0].p + parts[1].p + probAt(complete, N).p;
-				expect(Math.abs(sum - probAt(either, N).p), `N=${N}`).toBeLessThan(1e-11);
+				expect(Math.abs(sum - probAt(finished[0], N).p), `N=${N}`).toBeLessThan(1e-11);
 			}
 		}
 	});
@@ -210,6 +212,7 @@ describe('min-E for two-weapon objectives (PLAN.md §2.4, §6.5)', () => {
 	it('describes the first move and the rules', () => {
 		expect(strategies(plan([weapon('w', A1B1_FP)]))).toEqual([
 			{
+				kind: 'weapon',
 				objectiveId: 'w',
 				objectiveIndex: 0,
 				start: { fatePoint: true, charted: 'primary' },

@@ -8,7 +8,11 @@
 // 5★.
 import type { Dist } from '../dist/pmf';
 import { radianceRates, runCharacterChain, type Counter } from '../model/character';
-import { runChronicledChain, type ChronicledChainResult } from '../model/chronicled';
+import {
+	runChronicledChain,
+	type ChronicledChainResult,
+	type ChronicledSpec
+} from '../model/chronicled';
 import { firstIntervalPmf, intervalMax, intervalPmf } from '../model/pity';
 import {
 	runWeaponChain,
@@ -16,11 +20,12 @@ import {
 	type WeaponChainResult,
 	type WeaponState
 } from '../model/weapon';
-import type {
-	NormChronicledObjective,
-	NormObjective,
-	NormWeaponObjective,
-	NormalizedPlan
+import {
+	chronicledSpec,
+	type NormChronicledObjective,
+	type NormObjective,
+	type NormWeaponObjective,
+	type NormalizedPlan
 } from './normalize';
 
 /** State carried from one objective to the next. */
@@ -60,8 +65,8 @@ export interface ObjectiveKernel {
 	/** Number of 5★ steps to evaluate. */
 	nMax: number;
 	/**
-	 * milestone[m][n − 1] = P(milestone m first reached at the n-th 5★). A two-weapon objective's
-	 * order curves follow its milestones (`curveCount`).
+	 * milestone[m][n − 1] = P(milestone m first reached at the n-th 5★). The progress curves of an
+	 * objective with several targets follow its milestones (`curveCount`).
 	 */
 	milestone: Float64Array[];
 	/** Fewest and most 5★s with which milestone m can be reached. */
@@ -75,7 +80,7 @@ export interface ModelSettings {
 
 export function objectiveSpecKey(o: NormObjective): string {
 	if (o.kind === 'character') return `char:${o.copies}`;
-	if (o.kind === 'chronicled') return `chron:${o.copies}:${o.fp}`;
+	if (o.kind === 'chronicled') return `chron:${chronicledKey(chronicledSpec(o))}`;
 	return `weapon:${o.a},${o.b}:${o.start.fp}${o.start.chart}`;
 }
 
@@ -181,13 +186,21 @@ function weaponKernel(o: NormWeaponObjective, carry: Carry): ObjectiveKernel {
 	};
 }
 
+const chronicledKey = (s: ChronicledSpec) => `${s.needs.join(',')}:${s.items}:${s.fp}${s.toward}`;
+
 const chronicledCache = new Map<string, ChronicledChainResult>();
 
-/** The Chronicled chain for an objective's copies and starting Fate Point, memoized. */
+/** The Chronicled chain for an objective's targets, wish and starting Fate Point, memoized. */
 export function chronicledChain(o: NormChronicledObjective): ChronicledChainResult {
-	const chainKey = `${o.copies}:${o.fp}`;
-	let chain = chronicledCache.get(chainKey);
-	if (!chain) chronicledCache.set(chainKey, (chain = runChronicledChain(o.copies, o.fp)));
+	const spec = chronicledSpec(o);
+	const key = chronicledKey(spec);
+	let chain = chronicledCache.get(key);
+	if (!chain) {
+		chain = runChronicledChain(spec);
+		if (chronicledCache.size >= KERNEL_CACHE_MAX)
+			chronicledCache.delete(chronicledCache.keys().next().value!);
+		chronicledCache.set(key, chain);
+	}
 	return chain;
 }
 
@@ -201,8 +214,8 @@ function chronicledKernel(o: NormChronicledObjective, carry: Carry): ObjectiveKe
 		firstMax: first.p.length,
 		intervalMax: intervalMax('chronicled'),
 		nMax: chain.nMax,
-		milestone: chain.milestone,
-		milestoneN: chain.milestoneN,
+		milestone: chain.curve,
+		milestoneN: chain.curveN,
 		ends: [{ carry: next, key: carryKey(next), byN: chain.end, n: chain.endN }]
 	};
 }

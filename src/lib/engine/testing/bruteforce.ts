@@ -2,8 +2,9 @@
 // banners' pity and guarantee, Radiance counter, Fate Points and chart, the Chronicled Wish's pity
 // and Fate Point) with no timing/outcome decomposition
 // (PLAN.md §6.2). It re-implements the rates and the outcome tables from the raw constants. It
-// shares only `params.ts`, the starting counter odds and the min-E policy table with the engine; the
-// policy table is checked separately against a brute-force minimization.
+// shares only `params.ts`, the starting counter odds and the min-E policy tables (the Weapon Event's
+// and the Chronicled Wish's moves) with the engine; the policy tables are checked separately
+// against a brute-force minimization.
 //
 // After a milestone (PLAN.md §2.12) it walks twice: until every path has reached the milestone,
 // keeping each path's full state at the pull that reached it, then afresh from those states, so
@@ -22,9 +23,14 @@ import {
 	WEAPON_BANNER_STANDARD_4W,
 	type PityBanner
 } from '../model/params';
+import { chronicledMove } from '../model/chronicled';
 import { minEDecision, type Slot } from '../model/weapon';
 import { fourStarPrior } from '../plan/fourstar';
 import type { NormalizedPlan } from '../plan/normalize';
+
+/** A Chronicled card's copies to pull, per target. */
+const needsOf = (o: Extract<NormalizedPlan['objectives'][number], { kind: 'chronicled' }>) =>
+	o.targets.map((x) => x.copies);
 
 function rate(banner: PityBanner, k: number): number {
 	const c = PITY[banner];
@@ -93,9 +99,12 @@ interface S {
 	w4: number;
 	w4g: number;
 	r4: number;
-	// Progress in objective i: character or Chronicled copies (with the Fate Point toward the
-	// Designated Item), or weapon copies left and min-E's decision for the next 5★ (Fate Point, chart).
+	// Progress in objective i: character copies; Chronicled copies left per target (with the Fate
+	// Point toward target tw); or weapon copies left and min-E's decision for the next 5★ (Fate Point,
+	// chart).
 	k: number;
+	r: readonly number[];
+	tw: number;
 	a: number;
 	b: number;
 	fp: 0 | 1;
@@ -105,7 +114,7 @@ interface S {
 }
 
 const keyOf = (s: S) =>
-	`${s.i},${s.cp},${s.cg},${s.c},${s.wp},${s.wg},${s.rp},${s.k},${s.a},${s.b},${s.fp},${s.chart},${s.c4},${s.c4g},${s.w4},${s.w4g},${s.r4},${s.x}`;
+	`${s.i},${s.cp},${s.cg},${s.c},${s.wp},${s.wg},${s.rp},${s.k},${s.r.join('.')},${s.tw},${s.a},${s.b},${s.fp},${s.chart},${s.c4},${s.c4g},${s.w4},${s.w4g},${s.r4},${s.x}`;
 
 const FIELDS4 = {
 	character: ['c4', 'c4g'],
@@ -127,8 +136,8 @@ const withFour = (s: S, b: PityBanner, p4: number, g4: number): S => {
 };
 
 /**
- * P and 1 − P of every milestone (plan order: per objective, its copies, then "complete" for
- * two-weapon objectives) for N = 0 … maxN, each summed from its own side.
+ * P and 1 − P of every milestone (plan order: per objective, its copies, then "complete" for one
+ * with several targets) for N = 0 … maxN, each summed from its own side.
  */
 export function bruteForcePlan(
 	plan: NormalizedPlan,
@@ -137,14 +146,18 @@ export function bruteForcePlan(
 	return walk(plan, maxN, false);
 }
 
-/** A two-weapon objective before both weapons are finished, for N = 0 … maxN. */
+/**
+ * An objective with several targets before all are finished, for N = 0 … maxN: two weapons, or a
+ * Chronicled card's targets.
+ */
 export interface Parts {
 	objectiveIndex: number;
-	/** P(neither weapon is finished). */
+	/** P(none of its targets is finished). */
 	neither: Float64Array;
-	/** P(only A is finished) and P(only B is). */
-	onlyA: Float64Array;
-	onlyB: Float64Array;
+	/**
+	 * With two targets, P(only target t is finished) (A, then B); with more, P(exactly j + 1 are).
+	 */
+	steps: Float64Array[];
 }
 
 /**
@@ -234,7 +247,11 @@ function walk(
 	const rc = [RADIANCE.baseRate, RADIANCE.baseRate, r2, 1];
 
 	const countOf = (o: NormalizedPlan['objectives'][number]) =>
-		o.kind === 'weapon' ? o.a + o.b + (o.b > 0 ? 1 : 0) : o.copies;
+		o.kind === 'weapon'
+			? o.a + o.b + (o.b > 0 ? 1 : 0)
+			: o.kind === 'chronicled'
+				? needsOf(o).reduce((a, c) => a + c, 0) + (o.targets.length > 1 ? 1 : 0)
+				: o.copies;
 	const flat: number[] = [];
 	let count = 0;
 	for (const o of objs) {
@@ -245,24 +262,26 @@ function walk(
 	const p = Array.from({ length: count }, () => new Float64Array(rows));
 	const q = Array.from({ length: count }, () => new Float64Array(rows));
 
-	const parts: Parts[] = objs.flatMap((o, i) =>
-		o.kind === 'weapon' && o.b > 0
-			? [
-					{
-						objectiveIndex: i,
-						neither: new Float64Array(rows),
-						onlyA: new Float64Array(rows),
-						onlyB: new Float64Array(rows)
-					}
-				]
-			: []
-	);
+	/** Targets of objective i: two weapons, or a Chronicled card's. */
+	const targetsOf = (o: NormalizedPlan['objectives'][number]) =>
+		o.kind === 'weapon' ? (o.b > 0 ? 2 : 1) : o.kind === 'chronicled' ? o.targets.length : 1;
+	const parts: Parts[] = objs.flatMap((o, i) => {
+		const n = targetsOf(o);
+		if (n < 2) return [];
+		return [
+			{
+				objectiveIndex: i,
+				neither: new Float64Array(rows),
+				steps: Array.from({ length: n === 2 ? 2 : n - 1 }, () => new Float64Array(rows))
+			}
+		];
+	});
 
 	/** Enter objective i, or finish the plan (i past the last). */
 	const enter = (s: S, i: number): S => {
 		if (i === objs.length) return { ...s, i };
 		const o = objs[i];
-		const t: S = { ...s, i, k: 0, a: 0, b: 0, fp: 0, chart: 'A' };
+		const t: S = { ...s, i, k: 0, r: [], tw: 0, a: 0, b: 0, fp: 0, chart: 'A' };
 		if (o.kind === 'weapon') {
 			const d = minEDecision({ a: o.a, b: o.b, fp: o.start.fp, chart: o.start.chart, g: !!s.wg });
 			t.a = o.a;
@@ -270,7 +289,11 @@ function walk(
 			t.fp = d.fp;
 			t.chart = d.chart;
 		}
-		if (o.kind === 'chronicled') t.fp = o.fp;
+		if (o.kind === 'chronicled') {
+			t.r = needsOf(o);
+			t.fp = o.fp;
+			t.tw = o.toward;
+		}
 		return t;
 	};
 
@@ -313,6 +336,8 @@ function walk(
 								w4g,
 								r4,
 								k: 0,
+								r: [],
+								tw: 0,
 								a: 0,
 								b: 0,
 								fp: 0,
@@ -329,6 +354,16 @@ function walk(
 	const reachedIn = (s: S, m: number): boolean => {
 		const o = objs[s.i];
 		const local = m - flat[s.i];
+		if (o.kind === 'chronicled') {
+			// Target j's copies, then the completion, which ends the objective.
+			let at = 0;
+			for (let j = 0; j < s.r.length; j++) {
+				const c = o.targets[j].copies;
+				if (local < at + c) return local - at < c - s.r[j];
+				at += c;
+			}
+			return false;
+		}
 		if (o.kind !== 'weapon') return local < s.k;
 		if (local < o.a) return local < o.a - s.a;
 		if (local < o.a + o.b) return local - o.a < o.b - s.b;
@@ -353,15 +388,21 @@ function walk(
 			q[x][N] = below[x];
 		}
 		for (const x of parts) {
-			const sums = new Sums(3);
+			const o = objs[x.objectiveIndex];
+			const sums = new Sums(1 + x.steps.length);
 			for (const { s, m } of states.values()) {
 				if (s.i > x.objectiveIndex) continue;
-				const here = s.i === x.objectiveIndex;
-				sums.add(here && s.a === 0 ? 1 : here && s.b === 0 ? 2 : 0, m);
+				if (s.i < x.objectiveIndex) {
+					sums.add(0, m);
+					continue;
+				}
+				// Finished targets: which of two, or how many of more.
+				const done = o.kind === 'weapon' ? [s.a === 0, s.b === 0] : s.r.map((left) => left === 0);
+				const count = done.filter(Boolean).length;
+				sums.add(count === 0 ? 0 : done.length === 2 ? 1 + done.indexOf(true) : count, m);
 			}
 			x.neither[N] = sums.get(0);
-			x.onlyA[N] = sums.get(1);
-			x.onlyB[N] = sums.get(2);
+			x.steps.forEach((step, j) => (step[N] = sums.get(1 + j)));
 		}
 		const at = new Sums(C);
 		for (const { s, m } of states.values()) at.add(s.x, m);
@@ -440,12 +481,40 @@ function walk(
 				const r = rate('chronicled', s.rp + 1);
 				if (r < 1) miss({ ...s, rp: s.rp + 1 }, m * (1 - r));
 				const hit = m * r;
-				// The Designated Item: certain with the Fate Point, ½ without; anything else gives one.
-				const got = s.fp === 1 ? hit : hit * 0.5;
-				reached[flat[s.i] + s.k] += got;
-				const t: S = { ...s5, rp: 0, fp: 0, k: s.k + 1 };
-				add(t.k === o.copies ? enter(t, s.i + 1) : t, got);
-				if (s.fp === 0) add({ ...s5, rp: 0, fp: 1 }, hit * 0.5);
+				const n = s.r.length;
+				// One target needs no policy; with more, min-E's move before this 5★.
+				const items = n > 1 ? (o.path === 'character' ? o.pool.characters5 : o.pool.weapons5) : 2;
+				const mv = n > 1 ? chronicledMove(items, s.r, s.fp, s.tw) : { designated: 0, fp: s.fp };
+				// The Designated Item: certain with the Fate Point, ½ without; otherwise each other item
+				// of the path's type alike, and anything but the Designated Item gives a Fate Point.
+				const got: [number, number][] =
+					mv.fp === 1
+						? [[mv.designated, 1]]
+						: [
+								[mv.designated, 0.5],
+								...Array.from(
+									{ length: n },
+									(_, j) => [j, 0.5 / (items - 1)] as [number, number]
+								).filter(([j]) => j !== mv.designated),
+								[-1, n === 1 ? 0.5 : (0.5 * (items - n)) / (items - 1)]
+							];
+				let at = flat[s.i];
+				const offset = s.r.map((_, j) => (j ? (at += o.targets[j - 1].copies) : at));
+				for (const [item, pr] of got) {
+					const w = hit * pr;
+					if (w === 0) continue;
+					const left = s.r.slice();
+					if (item >= 0 && left[item] > 0) {
+						reached[offset[item] + o.targets[item].copies - left[item]] += w;
+						left[item]--;
+					}
+					const fp: 0 | 1 = item === mv.designated ? 0 : 1;
+					const t: S = { ...s5, rp: 0, r: left, fp, tw: fp ? mv.designated : 0 };
+					if (left.every((x) => x === 0)) {
+						if (n > 1) reached[flat[s.i] + countOf(o) - 1] += w;
+						add(enter(t, s.i + 1), w);
+					} else add(t, w);
+				}
 				continue;
 			}
 			// Weapon objective: the decision min-E took after the previous 5★ (or before the first).

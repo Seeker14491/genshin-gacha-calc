@@ -21,6 +21,7 @@ import {
 	uiIssues,
 	MAX_OBJECTIVES,
 	type UiBudgetPart,
+	type UiChronicled,
 	type UiPlan,
 	type UiWeapon
 } from './schema';
@@ -62,8 +63,13 @@ describe('plan state → engine input', () => {
 		expect(toPlanInput(p).start).not.toHaveProperty('chronicled');
 		expect(validatePlan(toPlanInput(p))).toEqual([]);
 		p.objectives.push(
-			{ ...newChronicled(), banner: { fatePoints: 1 } },
-			{ ...newChronicled(), path: 'weapon', current: 0, target: 1, banner: { fatePoints: 1 } }
+			{ ...newChronicled(), banner: { fatePoints: 1, toward: 0 } },
+			{
+				...newChronicled(),
+				path: 'weapon',
+				targets: [{ name: '', current: 0, target: 1 }],
+				banner: { fatePoints: 1, toward: 0 }
+			}
 		);
 		const input = toPlanInput(p);
 		expect(input.objectives[1]).toMatchObject({ kind: 'chronicled', banner: { fatePoints: 1 } });
@@ -80,7 +86,10 @@ describe('plan state → engine input', () => {
 	it("sends a wish's pools only in Starglitter mode, empty fields as range errors", () => {
 		const p = defaultPlan();
 		p.objectives = [
-			{ ...newChronicled(), pool: { characters5: null, characters4: 13, weapons4: null } }
+			{
+				...newChronicled(),
+				pool: { characters5: null, weapons5: null, characters4: 13, weapons4: null }
+			}
 		];
 		expect(toPlanInput(p).objectives[0]).not.toHaveProperty('pool');
 		expect(validatePlan(toPlanInput(p))).toEqual([]);
@@ -92,8 +101,54 @@ describe('plan state → engine input', () => {
 			'objectives.0.pool.characters5:pool-range'
 		]);
 		// A weapon path reads only the 4★ characters.
-		p.objectives[0] = { ...p.objectives[0], path: 'weapon', current: 0, target: 1 } as never;
+		p.objectives[0] = {
+			...p.objectives[0],
+			path: 'weapon',
+			targets: [{ name: '', current: 0, target: 1 }]
+		} as never;
 		expect(validatePlan(toPlanInput(p))).toEqual([]);
+	});
+
+	it("sends a card's several targets, the 5★ count of their path, and the Fate Point's target", () => {
+		const p = defaultPlan();
+		const card = {
+			...newChronicled(),
+			targets: [
+				{ name: 'Navia', current: -1, target: 0 },
+				{ name: 'Clorinde', current: 0, target: 2 }
+			],
+			banner: { fatePoints: 1 as const, toward: 1 },
+			pool: { characters5: 6, weapons5: null, characters4: 4, weapons4: 22 }
+		};
+		p.objectives = [card];
+		expect(toPlanInput(p).objectives[0]).toEqual({
+			kind: 'chronicled',
+			id: card.id,
+			path: 'character',
+			targets: card.targets,
+			banner: { fatePoints: 1, toward: 1 },
+			pool: { characters5: 6 }
+		});
+		expect(validatePlan(toPlanInput(p))).toEqual([]);
+		// A weapon path reads its 5★ weapons; an empty field is a range error.
+		p.objectives = [
+			{
+				...card,
+				path: 'weapon',
+				targets: [
+					{ name: '', current: 0, target: 1 },
+					{ name: '', current: 0, target: 1 }
+				]
+			}
+		];
+		expect(toPlanInput(p).objectives[0]).toMatchObject({ pool: { weapons5: NaN } });
+		expect(validatePlan(toPlanInput(p)).map((i) => `${i.path}:${i.code}`)).toEqual([
+			'objectives.0.pool.weapons5:pool-range'
+		]);
+		// One target: no Fate Point target, and no 5★ count outside Starglitter mode.
+		p.objectives = [{ ...card, targets: card.targets.slice(0, 1) }];
+		expect(toPlanInput(p).objectives[0]).toMatchObject({ banner: { fatePoints: 1, toward: 0 } });
+		expect(toPlanInput(p).objectives[0]).not.toHaveProperty('pool');
 	});
 
 	it('empty number fields become engine range errors on the right path', () => {
@@ -287,7 +342,7 @@ describe('budget from currency', () => {
 		const got = sanitizePlan({
 			objectives: [
 				{ kind: 'character', id: 'c', current: -1, target: 0 },
-				{ kind: 'chronicled', id: 'r', path: 'character', current: -1, target: 0 }
+				{ kind: 'chronicled', id: 'r', path: 'character', targets: [{ current: -1, target: 0 }] }
 			],
 			fourStars: [
 				{
@@ -535,22 +590,37 @@ describe('cards', () => {
 		expect(milestoneChips(w).map((c) => c.label)).toEqual(['R1', 'R2']);
 		const both = { ...w, secondary: { name: 'B', current: 1, target: 2 } };
 		expect(milestoneChips(both).map((c) => `${c.group}:${c.label}`)).toEqual([
-			'primary:R1',
-			'primary:R2',
-			'secondary:R2',
-			'both:Both'
+			'0:R1',
+			'0:R2',
+			'1:R2',
+			'all:Both'
 		]);
 	});
 
-	it('lists a Chronicled card’s milestones by its path', () => {
-		expect(milestoneChips({ ...newChronicled(), target: 1 }).map((c) => c.label)).toEqual([
-			'C0',
-			'C1'
-		]);
-		const weapon = { ...newChronicled(), path: 'weapon' as const, current: 0, target: 2 };
+	it('lists a Chronicled card’s milestones by its path, target by target', () => {
+		const one = (current: number, target: number) => [{ name: '', current, target }];
+		expect(milestoneChips({ ...newChronicled(), targets: one(-1, 1) }).map((c) => c.label)).toEqual(
+			['C0', 'C1']
+		);
+		const weapon = { ...newChronicled(), path: 'weapon' as const, targets: one(0, 2) };
 		expect(milestoneChips(weapon).map((c) => c.label)).toEqual(['R1', 'R2']);
-		expect(milestoneChips({ ...weapon, current: -1 })).toEqual([]);
-		expect(milestoneChips({ ...weapon, target: 6 })).toEqual([]);
+		expect(milestoneChips({ ...weapon, targets: one(-1, 2) })).toEqual([]);
+		expect(milestoneChips({ ...weapon, targets: one(0, 6) })).toEqual([]);
+		const three = {
+			...newChronicled(),
+			targets: [...one(-1, 0), ...one(0, 2), ...one(5, 6)]
+		};
+		expect(milestoneChips(three).map((c) => `${c.group}:${c.label}`)).toEqual([
+			'0:C0',
+			'1:C1',
+			'1:C2',
+			'2:C6',
+			'all:All'
+		]);
+		// No completion while a target has no milestones.
+		expect(milestoneChips({ ...three, targets: [...one(-1, 0), ...one(3, 3)] })).toEqual([
+			{ label: 'C0', group: 0 }
+		]);
 	});
 
 	it('lists no milestones for values outside the game (shared or saved plans keep them)', () => {
@@ -581,10 +651,12 @@ describe('sanitizing saved and shared JSON', () => {
 		const p = withWeapons({ secondary: { name: 'B', current: 0, target: 1 } });
 		p.objectives.push({
 			...newChronicled(),
-			name: 'Albedo',
-			target: 2,
-			banner: { fatePoints: 1 },
-			pool: { characters5: 6, characters4: null, weapons4: 30 }
+			targets: [
+				{ name: 'Albedo', current: -1, target: 2 },
+				{ name: 'Eula', current: 1, target: 2 }
+			],
+			banner: { fatePoints: 1, toward: 1 },
+			pool: { characters5: 6, weapons5: 4, characters4: null, weapons4: 30 }
 		});
 		p.start.chronicled.pity = 61;
 		p.start.weapon.fourStar = { known: true, pity: 8, guaranteed: true };
@@ -633,22 +705,31 @@ describe('sanitizing saved and shared JSON', () => {
 			sanitizePlan({ objectives: [{ kind: 'chronicled', ...x }] }).objectives[0];
 		expect(card({ path: 'weapon', banner: { fatePoints: 3 } })).toMatchObject({
 			path: 'weapon',
-			current: 0,
-			target: 1,
-			banner: { fatePoints: 0 }
+			targets: [{ name: '', current: 0, target: 1 }],
+			banner: { fatePoints: 0, toward: 0 }
 		});
-		expect(card({ path: 'polearm', current: 2, target: 4 })).toMatchObject({
+		expect(card({ path: 'polearm', targets: [{ current: 2, target: 4 }, 'x'] })).toMatchObject({
 			path: 'character',
-			current: 2,
-			target: 4
+			targets: [{ name: '', current: 2, target: 4 }]
 		});
 		expect(card({})).toMatchObject({
-			banner: { fatePoints: 0 },
-			pool: { characters5: 5, characters4: 4 }
+			targets: [{ name: '', current: -1, target: 0 }],
+			banner: { fatePoints: 0, toward: 0 },
+			pool: { characters5: 5, weapons5: 5, characters4: 4 }
 		});
 		expect(card({ pool: { characters5: 'six', characters4: 120 } })).toMatchObject({
 			pool: { characters5: 5, characters4: 120 }
 		});
+		// The Fate Point's target is one of the card's; a wish holds at most 20 of a path.
+		const two = [{ name: 'A' }, { name: 'B' }];
+		expect(card({ targets: two, banner: { fatePoints: 1, toward: 1 } })).toMatchObject({
+			banner: { fatePoints: 1, toward: 1 }
+		});
+		expect(card({ targets: two, banner: { fatePoints: 1, toward: 2 } })).toMatchObject({
+			banner: { fatePoints: 1, toward: 0 }
+		});
+		const many = Array.from({ length: 30 }, () => ({}));
+		expect((card({ targets: many }) as UiChronicled).targets).toHaveLength(20);
 	});
 
 	it('garbage gives the default plan; an explicit empty list stays empty', () => {

@@ -93,14 +93,19 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await page.getByRole('button', { name: '+ Chronicled' }).click();
 			await page.getByRole('button', { name: '+ Chronicled' }).click();
 			await page
-				.getByRole('group', { name: 'Designated Item' })
+				.getByRole('group', { name: 'Designated Items' })
 				.last()
-				.getByText('Weapon', { exact: true })
+				.getByText('Weapons', { exact: true })
 				.click();
 			await page
 				.getByRole('group', { name: 'Fate Points toward this item' })
 				.getByText('1')
 				.click();
+			// The first card wants two items, the Fate Point toward the second.
+			await page.getByRole('button', { name: '+ Another character from this wish' }).click();
+			await page.getByRole('group', { name: 'Fate Points' }).getByText('1').click();
+			await page.getByRole('combobox', { name: 'Toward' }).selectOption({ index: 1 });
+			await page.getByText('How it designates').click();
 			await page.getByRole('switch', { name: 'Count Starglitter from these pulls' }).check({
 				force: true
 			});

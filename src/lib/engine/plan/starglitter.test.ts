@@ -203,14 +203,21 @@ const weapons = (a: number, b: number, id = 'w', fatePoints?: 1): Objective => (
 	secondary: { name: `${id}B`, current: 0, target: b },
 	...(fatePoints && { banner: { fatePoints, charted: 'primary' as const } })
 });
-const chron = (path: ChronicledPath, current: number, target: number, id = 'r'): Objective => ({
+const chron = (path: ChronicledPath, current: number, target: number, id = 'r'): Objective =>
+	chronMany(path, [[current, target]], id);
+/** A Chronicled card with several targets, [current, target] each. */
+const chronMany = (
+	path: ChronicledPath,
+	targets: [number, number][],
+	id = 'r',
+	banner?: { fatePoints: 1; toward: number }
+): Objective => ({
 	kind: 'chronicled',
 	id,
 	path,
-	name: id,
-	current,
-	target,
-	pool: { characters5: 5, characters4: 4 }
+	targets: targets.map(([current, target], j) => ({ name: `${id}${j}`, current, target })),
+	...(banner && { banner }),
+	pool: { characters5: 5, weapons5: 5, characters4: 4 }
 });
 
 /** Plans whose objectives end on a refund the next one's first pulls can spend. */
@@ -262,14 +269,46 @@ const ACROSS: [string, Objective[], number, Start][] = [
 		[weapons(2, 1, 'w', 1), char(-1, 0)],
 		0.5,
 		{ wp: 75, wg: true }
+	],
+	[
+		'Chronicled C0 + C1 from pity 80 with a Fate Point toward the second, then C0',
+		[
+			chronMany(
+				'character',
+				[
+					[-1, 0],
+					[0, 1]
+				],
+				'r',
+				{ fatePoints: 1, toward: 1 }
+			),
+			char(-1, 0)
+		],
+		0.5,
+		{ rp: 80 }
+	],
+	[
+		'C0 from pity 85 guaranteed, Chronicled R1 + R1 + R2, Chronicled C0',
+		[
+			char(-1, 0),
+			chronMany('weapon', [
+				[0, 1],
+				[0, 1],
+				[0, 2]
+			]),
+			chron('character', -1, 0, 's')
+		],
+		0.25,
+		{ pity: 85, g: true }
 	]
 ];
 
 /**
  * Each step of a plan with the one before it, which it lies inside: copy after copy, and an
- * objective's first step after the last step of the one before. A two-weapon objective's weapons
- * finish in either order (PLAN.md §2.2): each weapon's copies follow the step before the objective,
- * its last copy follows "either", and the whole objective follows both.
+ * objective's first step after the last step of the one before. The targets of an objective with
+ * several finish in any order (PLAN.md §2.2): each target's copies follow the step before the
+ * objective, its last copy follows "at least one finished", each count of finished targets the one
+ * before, and the whole objective follows the last copies and the last count.
  */
 function steps(r: PlanResult): { before: Curve; after: Curve; label: string }[] {
 	type Step = { curve: Curve; label: string };
@@ -288,22 +327,26 @@ function steps(r: PlanResult): { before: Curve; after: Curve; label: string }[] 
 			}
 			continue;
 		}
-		const either = { curve: progress.either, label: 'either' };
+		const finished = progress.finished.map((curve, j) => ({
+			curve,
+			label: `${j + 1} finished`
+		}));
 		const complete = ms.find((m) => m.kind === 'complete')!;
 		const all = { curve: complete, label: complete.label };
-		if (prev) add(prev, either);
-		for (const slot of ['primary', 'secondary'] as const) {
+		if (prev) add(prev, finished[0]);
+		for (let j = 1; j < finished.length; j++) add(finished[j - 1], finished[j]);
+		const copies = ms.filter((m) => m.kind === 'copy');
+		for (const t of new Set(copies.map((m) => m.target))) {
 			let before = prev;
-			const copies = ms.filter((m) => m.kind === 'copy' && m.weapon === slot);
-			for (const m of copies.sort((a, b) => a.copy - b.copy)) {
+			for (const m of copies.filter((x) => x.target === t).sort((a, b) => a.copy - b.copy)) {
 				const cur = { curve: m, label: m.label };
 				if (before) add(before, cur);
 				before = cur;
 			}
-			add(either, before!);
+			add(finished[0], before!);
 			add(before!, all);
 		}
-		add(either, all);
+		add(finished.at(-1)!, all);
 		prev = all;
 	}
 	return out;

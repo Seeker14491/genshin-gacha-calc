@@ -235,8 +235,8 @@ test('a Chronicled objective pulls on its own pity, with Fate Points on the live
 	// pulls for a second (52.38%). It is certain only after one more 5★ in 90.
 	const fatePoints = page.getByRole('group', { name: 'Fate Points toward this item' });
 	await page
-		.getByRole('group', { name: 'Designated Item' })
-		.getByText('Weapon', { exact: true })
+		.getByRole('group', { name: 'Designated Items' })
+		.getByText('Weapons', { exact: true })
 		.click();
 	await expect(fatePoints.getByRole('radio', { name: '0' })).toBeChecked();
 	await page.getByRole('textbox', { name: 'Weapon', exact: true }).fill('Absolution');
@@ -265,10 +265,73 @@ test('a Chronicled objective pulls on its own pity, with Fate Points on the live
 	await fates.fill('98');
 	await expect(row(page, 'Absolution R1')).toContainText('Guaranteed');
 	await page
-		.getByRole('group', { name: 'Designated Item' })
-		.getByText('Character', { exact: true })
+		.getByRole('group', { name: 'Designated Items' })
+		.getByText('Characters', { exact: true })
 		.click();
 	await expect(fiveStars).toHaveValue('5');
+});
+
+test('a Chronicled card wants several items, designating them by min-E', async ({ page }) => {
+	await open(page);
+	await page.getByRole('button', { name: /^Remove / }).click();
+	await page.getByRole('button', { name: '+ Chronicled' }).click();
+	await page.getByRole('textbox', { name: 'Character', exact: true }).fill('Navia');
+	const fiveStars = page.getByRole('spinbutton', { name: '5★ characters' });
+	await expect(fiveStars).toHaveCount(0);
+	const another = page.getByRole('button', { name: '+ Another character from this wish' });
+	await another.click();
+	// The new item's name field takes the focus; the wish's 5★ count is now read.
+	const second = page.getByRole('textbox', { name: 'Character B', exact: true });
+	await expect(second).toBeFocused();
+	await second.fill('Clorinde');
+	await expect(page.getByRole('textbox', { name: 'Character A', exact: true })).toHaveValue(
+		'Navia'
+	);
+	await expect(fiveStars).toHaveValue('5');
+	await page.getByRole('combobox', { name: 'Target' }).nth(1).selectOption('C1');
+	await pulls(page).fill('300');
+	await expect(row(page, 'Navia \\+ Clorinde')).toBeVisible();
+	await expect(page.locator('p', { hasText: 'Strategy:' })).toContainText(
+		'Designate Clorinde, then designate for the fewest 5★s on average.'
+	);
+	const bar = page.getByRole('region', { name: /^At / });
+	await expect(bar).toContainText('Only Navia C0 finished');
+	await expect(bar).toContainText('Only Clorinde C1 finished');
+
+	// A Fate Point toward Navia, who needs one copy against Clorinde's two: kept.
+	await page.getByRole('group', { name: 'Fate Points' }).getByText('1').click();
+	await page.getByRole('combobox', { name: 'Toward' }).selectOption({ label: 'Navia' });
+	await expect(page.locator('p', { hasText: 'Strategy:' })).toContainText(
+		'Keep the Fate Point toward Navia'
+	);
+	await page.getByText('How it designates').click();
+	await expect(
+		page.getByText('Without a Fate Point, designate the item you need the most')
+	).toBeVisible();
+
+	// A third: counts of items finished. A wish of two can't hold three.
+	await another.click();
+	await expect(bar).toContainText('2 of 3 characters finished');
+	await fiveStars.fill('2');
+	await expect(
+		page
+			.getByRole('group', { name: 'On this wish' })
+			.getByText('This card wants 3 characters from the wish')
+	).toBeVisible();
+	await expect(another).toBeDisabled();
+	await fiveStars.fill('5');
+
+	// Removing Navia loses the Fate Point toward her; one item left needs no 5★ count.
+	await page.getByRole('button', { name: 'Remove Navia from this wish' }).click();
+	await expect(
+		page.getByRole('group', { name: 'Fate Points' }).getByRole('radio', { name: '0' })
+	).toBeChecked();
+	await page.getByRole('button', { name: 'Remove Character 1B from this wish' }).click();
+	await expect(fiveStars).toHaveCount(0);
+	await expect(page.getByRole('textbox', { name: 'Character', exact: true })).toHaveValue(
+		'Clorinde'
+	);
+	await expect(row(page, 'Clorinde C1')).toBeVisible();
 });
 
 test('the plan autosaves and survives a reload', async ({ page }) => {

@@ -162,7 +162,8 @@ export function fourStarFacts(banner: PityBanner): FourStarFacts {
  * `npm run validate` (PLAN.md §6): in each Starglitter scenario, the largest gap between the curves
  * and the pull-by-pull simulator, in percentage points, and the simulator's standard error there.
  * `t` is the share of other characters at C6. Updated from each release run; `scale` is its
- * VALIDATE_SCALE (each scenario runs scale × 1–2 million times).
+ * VALIDATE_SCALE (each scenario runs scale × 1–2 million times). The rows of one card with several
+ * targets come from a release run of those scenarios alone (2026-12-09), the rest from 2026-12-05.
  */
 export const STARGLITTER_VALIDATION: {
 	scale: number;
@@ -206,6 +207,25 @@ export const STARGLITTER_VALIDATION: {
 		{ plan: 'Chronicled R5', t: 0, maxGap: 0.069, sigma: 0.016 },
 		{ plan: 'Chronicled C0, then a Chronicled R1', t: 0, maxGap: 0.074, sigma: 0.015 },
 		{ plan: 'C1, then Chronicled C0, then R1', t: 0.25, maxGap: 0.052, sigma: 0.013 },
+		{ plan: 'Chronicled C0 + C0 on one card', t: 0, maxGap: 0.059, sigma: 0.008 },
+		{ plan: 'Chronicled C0 + C0 on one card', t: 0.5, maxGap: 0.042, sigma: 0.008 },
+		{ plan: 'Chronicled C0 + C0 on one card', t: 1, maxGap: 0.027, sigma: 0.007 },
+		{ plan: 'Chronicled C0 + C0 on one card, 2 5★ characters', t: 0, maxGap: 0.073, sigma: 0.011 },
+		{
+			plan: 'Chronicled C6 from C5 + C1 from C0 on one card, a Fate Point toward the second, from pity 70',
+			t: 0.5,
+			maxGap: 0.045,
+			sigma: 0.016
+		},
+		{
+			plan: 'Chronicled C2 + C0 + C1 on one card, 3 5★ characters',
+			t: 0,
+			maxGap: 0.079,
+			sigma: 0.016
+		},
+		{ plan: 'Chronicled C1 + C0 + C0 on one card, then C0', t: 1, maxGap: 0.052, sigma: 0.015 },
+		{ plan: 'Chronicled R1 + R2 on one card', t: 0.5, maxGap: 0.056, sigma: 0.016 },
+		{ plan: 'Chronicled C6 + C6 on one card', t: 0, maxGap: 0.072, sigma: 0.016 },
 		{
 			plan: 'C0 → C1 (Unknown counter), then both featured weapons at R1 from weapon pity 67, guaranteed',
 			t: 0.5,

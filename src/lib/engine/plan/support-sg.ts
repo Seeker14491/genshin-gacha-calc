@@ -10,8 +10,9 @@
 //
 // - Impossible below `rMin`: every pull a 5★ with the best outcomes and refunds. A pull that is not a
 //   5★ costs 5 and refunds at most 5, so it never lowers R. Lost 50/50s and Chronicled misses all
-//   land on one character, which may be in both pools and may be another objective's target. A
-//   pool with no target in it has the most maxed members, the slider's share of all of them.
+//   land on one character, which may be in both pools and may be another objective's target (on a
+//   Chronicled card with several, any one of them). A pool with no target in it has the most maxed
+//   members, the slider's share of all of them.
 // - Guaranteed from `rMax`, a conservative bound: every 5★ interval at its longest, every outcome
 //   path with the cheapest refunds, and the fewest, cheapest 4★s the hard pity and the pigeonhole
 //   limits allow. A loss or miss gives a new unmaxed character first: each other character target
@@ -23,7 +24,13 @@
 //   Chronicled lists are pooled across objectives and kept apart from the other pools, and the 4★
 //   stabilization rule is ignored. Each relaxation can only raise rMax.
 import { characterOutcomes, radianceRates, type CharState } from '../model/character';
-import { chronicledOutcomes } from '../model/chronicled';
+import {
+	chronicledMove,
+	chronicledOutcomes,
+	copyRefund as chronicledCopyRefund,
+	curvesReached,
+	offsetsOf
+} from '../model/chronicled';
 import {
 	COPIES_TO_C6,
 	FEATURED_4,
@@ -43,6 +50,7 @@ import {
 } from '../model/weapon';
 import { weaponStartState, type Carry } from './kernels';
 import {
+	chronicledSpec,
 	curveCount,
 	milestoneCount,
 	type NormChronicledObjective,
@@ -59,12 +67,14 @@ export interface SgSupport {
 
 /**
  * Progress inside the current objective. `c` (best case only): copies of the target that losses and
- * misses before the objective may have given, which its own copies then pay on top of.
+ * misses before the objective may have given, which its own copies then pay on top of; on a
+ * Chronicled card, of its target `at`. A Chronicled card's targets are at `level` (constellation or
+ * refinement), which can pass the target when a finished one comes again.
  */
 type Inner =
 	| { kind: 'character'; k: number; s: CharState; c: number }
 	| { kind: 'weapon'; s: WeaponState }
-	| { kind: 'chronicled'; k: number; fp: 0 | 1; c: number };
+	| { kind: 'chronicled'; level: number[]; fp: 0 | 1; toward: number; c: number; at: number };
 
 interface PathState {
 	i: number;
@@ -102,7 +112,7 @@ const innerKey = (x: Inner) =>
 		? `c${x.k}.${+x.s.guaranteed}.${x.s.counter}.${x.c}`
 		: x.kind === 'weapon'
 			? `w${x.s.a}.${x.s.b}.${x.s.fp}${x.s.chart}.${+x.s.g}`
-			: `r${x.k}.${x.fp}.${x.c}`;
+			: `r${x.level}.${x.fp}${x.toward}.${x.c}@${x.at}`;
 
 /** The state without the loss counts, which the walks compare instead (refunds per loss only grow). */
 const stateKey = (st: PathState) =>
@@ -138,13 +148,25 @@ export function starglitterSupport(
 	);
 	if (!objectives.length) return out;
 
-	const startInner = (o: NormObjective, st: Omit<PathState, 'inner' | 'i'>): Inner => {
+	/**
+	 * The objective's start. On a Chronicled card the copies `c` may be any one target's, one start
+	 * each.
+	 */
+	const startInners = (o: NormObjective, st: Omit<PathState, 'inner' | 'i'>): Inner[] => {
 		const c = Math.min(st.low, COPIES_TO_C6);
-		return o.kind === 'character'
-			? { kind: 'character', k: 0, s: st.char, c }
-			: o.kind === 'weapon'
-				? { kind: 'weapon', s: weaponStartState(o, st.weaponGuaranteed) }
-				: { kind: 'chronicled', k: 0, fp: o.fp, c };
+		if (o.kind === 'character') return [{ kind: 'character', k: 0, s: st.char, c }];
+		if (o.kind === 'weapon')
+			return [{ kind: 'weapon', s: weaponStartState(o, st.weaponGuaranteed) }];
+		const level = o.targets.map((x) => x.current);
+		const at = c > 0 && o.path === 'character' ? o.targets.map((_, j) => j) : [-1];
+		return at.map((j) => ({
+			kind: 'chronicled',
+			level,
+			fp: o.fp,
+			toward: o.toward,
+			c: j < 0 ? 0 : c,
+			at: j
+		}));
 	};
 	/** A copy of the target bringing it to `level` (C0 = 0), on top of `c` copies from losses. */
 	const copyRefund = (level: number, c: number) => STARGLITTER.char5[copyTier(level + c)];
@@ -185,19 +207,34 @@ export function starglitterSupport(
 			});
 		}
 		if (inner.kind === 'chronicled' && o.kind === 'chronicled') {
-			return chronicledOutcomes(inner.fp).map((x) => {
-				const k = x.designated ? inner.k + 1 : inner.k;
+			const spec = chronicledSpec(o);
+			const target = o.targets.map((x) => x.target);
+			const r = inner.level.map((lv, j) => Math.max(0, target[j] - lv));
+			const m = chronicledMove(spec.items, r, inner.fp, inner.toward);
+			return chronicledOutcomes(spec.items, r.length, m).map((x) => {
+				const level = inner.level.slice();
+				if (x.item >= 0) level[x.item]++;
+				const t = level.map((lv, j) => Math.max(0, target[j] - lv));
+				const c = (j: number) => (j === inner.at ? inner.c : 0);
 				return {
 					p: x.p,
-					reached: x.designated ? [k - 1] : [],
+					reached: curvesReached(spec.needs, offsetsOf(spec.needs), r, t, x.item),
 					refund:
 						o.path === 'weapon'
 							? STARGLITTER.weapon5
-							: x.designated
-								? copyRefund(o.current + k, inner.c)
+							: x.item >= 0
+								? chronicledCopyRefund(level[x.item] + c(x.item))
 								: 'miss',
-					inner: { kind: 'chronicled', k, fp: x.designated ? 0 : 1, c: inner.c },
-					done: k === o.copies
+					inner: {
+						kind: 'chronicled',
+						level,
+						...(x.item === m.designated
+							? { fp: 0 as const, toward: 0 }
+							: { fp: 1 as const, toward: m.designated }),
+						c: inner.c,
+						at: inner.at
+					},
+					done: t.every((v) => v === 0)
 				};
 			});
 		}
@@ -211,7 +248,8 @@ export function starglitterSupport(
 			o.kind === 'character' ? st.charPity : o.kind === 'weapon' ? st.weaponPity : st.chronPity
 		);
 
-	const advance = (st: PathState, o: NormObjective, x: Step, best: boolean): PathState => {
+	/** The states after a 5★: one, or one per start of the objective it leads into. */
+	const advance = (st: PathState, o: NormObjective, x: Step, best: boolean): PathState[] => {
 		const lost = x.refund === 'loss' || x.refund === 'miss';
 		const next: PathState = {
 			...st,
@@ -226,17 +264,20 @@ export function starglitterSupport(
 			pulled: st.pulled + (lost ? 1 : 0),
 			low: st.low + (best && lost && poolMaxed(o) === 0 ? 1 : 0)
 		};
-		if (!x.done) return next;
+		if (!x.done) return [next];
 		next.i = st.i + 1;
 		next.misses = 0;
-		if (next.i < objectives.length) next.inner = startInner(objectives[next.i], next);
-		return next;
+		if (next.i === objectives.length) return [next];
+		return startInners(objectives[next.i], next).map((inner) => ({ ...next, inner }));
 	};
 
 	const maxedStd = maxedCount(pools.standard5, t);
-	/** A Chronicled Wish's other 5★ characters: how many there are, and how many start maxed. */
+	/**
+	 * A Chronicled Wish's 5★ characters the card doesn't want: how many there are, and how many start
+	 * maxed.
+	 */
 	const others = (o: NormChronicledObjective) => {
-		const size = o.pool.characters5 - 1;
+		const size = o.pool.characters5 - o.targets.length;
 		return { size, maxed: maxedCount(size, t) };
 	};
 	/** Maxed members of the pool a loss or miss in objective o draws on, with no target in it. */
@@ -250,6 +291,8 @@ export function starglitterSupport(
 	const targetCopies = (j: number, i: number): number => {
 		const o = objectives[j];
 		if (o.kind === 'weapon' || (o.kind === 'chronicled' && o.path === 'weapon')) return 0;
+		if (o.kind === 'chronicled')
+			return Math.max(...o.targets.map((x) => (j < i ? x.target : x.current) + 1));
 		return (j < i ? o.current + o.copies : o.current) + 1;
 	};
 	/**
@@ -291,7 +334,7 @@ export function starglitterSupport(
 		for (const x of stepsOf(st.i, st.inner).slice().reverse()) {
 			const refund = typeof x.refund === 'number' ? x.refund : bestLoss(o, st.i, st.pulled);
 			for (const m of x.reached) out[st.i][m].rMin = Math.min(out[st.i][m].rMin, R2);
-			walkMin(advance(st, o, x, true), d + 5 - refund, R2);
+			for (const next of advance(st, o, x, true)) walkMin(next, d + 5 - refund, R2);
 		}
 	};
 
@@ -306,24 +349,30 @@ export function starglitterSupport(
 			: maxed < size
 				? STARGLITTER.char5[1]
 				: STARGLITTER.char5[2];
+	/** Character targets of an objective: its own, which its losses or misses never give. */
+	const ownTargets = (o: NormObjective) =>
+		o.kind === 'character'
+			? 1
+			: o.kind === 'chronicled' && o.path === 'character'
+				? o.targets.length
+				: 0;
+	const targets = objectives.reduce((a, o) => a + ownTargets(o), 0);
 	/**
-	 * Maxed members of a 5★ pool of `size` that holds every other character target, unowned. The
-	 * targets other than the objective's own are the same for every objective with losses or misses.
+	 * Maxed members of a 5★ pool of `size` that holds every character target but objective o's own,
+	 * unowned.
 	 */
-	const targets = objectives.filter(
-		(o) => o.kind === 'character' || (o.kind === 'chronicled' && o.path === 'character')
-	).length;
-	const worstMaxed = (size: number) => maxedCount(Math.max(0, size - (targets - 1)), t);
-	const maxedStdWorst = worstMaxed(pools.standard5);
+	const worstMaxed = (size: number, o: NormObjective) =>
+		maxedCount(Math.max(0, size - (targets - ownTargets(o))), t);
 	/**
-	 * A lost 50/50 from the standard 5★s, or a miss from the wish's other characters, fresh for
-	 * each Chronicled objective. A character path misses at most once per copy, at most 7 times, so
-	 * an unmaxed character never goes past C6 here.
+	 * A lost 50/50 from the standard 5★s, or a miss from the wish's characters the card doesn't want,
+	 * fresh for each Chronicled objective. Past the new ones a member pays 10 here, and 25 only when
+	 * all are maxed: a member pulled past C6 would pay 25, so this is never more.
 	 */
 	const worstLoss = (o: NormObjective, st: PathState) => {
-		if (o.kind !== 'chronicled') return worstOf(st.losses, pools.standard5, maxedStdWorst);
+		if (o.kind !== 'chronicled')
+			return worstOf(st.losses, pools.standard5, worstMaxed(pools.standard5, o));
 		const { size } = others(o);
-		return worstOf(st.misses, size, worstMaxed(size));
+		return worstOf(st.misses, size, worstMaxed(size, o));
 	};
 	/** New 4★ characters on a Chronicled objective's list. */
 	const newChronicled4 = (o: NormObjective | undefined) =>
@@ -436,23 +485,24 @@ export function starglitterSupport(
 		for (const x of stepsOf(st.i, st.inner).slice().reverse()) {
 			const refund = typeof x.refund === 'number' ? x.refund : worstLoss(o, st);
 			for (const m of x.reached) out[st.i][m].rMax = Math.max(out[st.i][m].rMax, R2);
-			const next = advance(st, o, x, false);
-			const entered = next.i !== st.i ? objectives[next.i] : undefined;
-			walkMax(
-				next,
-				{
-					pc,
-					pw,
-					pr,
-					nc: w.nc + on('character'),
-					nw: w.nw + on('weapon'),
-					nr: w.nr + on('chronicled'),
-					trios: w.trios + (entered?.kind === 'character' ? 1 : 0),
-					fresh: w.fresh + newChronicled4(entered),
-					G: w.G + refund
-				},
-				R2
-			);
+			for (const next of advance(st, o, x, false)) {
+				const entered = next.i !== st.i ? objectives[next.i] : undefined;
+				walkMax(
+					next,
+					{
+						pc,
+						pw,
+						pr,
+						nc: w.nc + on('character'),
+						nw: w.nw + on('weapon'),
+						nr: w.nr + on('chronicled'),
+						trios: w.trios + (entered?.kind === 'character' ? 1 : 0),
+						fresh: w.fresh + newChronicled4(entered),
+						G: w.G + refund
+					},
+					R2
+				);
+			}
 		}
 	};
 
@@ -468,11 +518,13 @@ export function starglitterSupport(
 			pulled: 0,
 			low: 0
 		};
-		const st: PathState = { ...base, i: 0, inner: startInner(objectives[0], base) };
-		walkMin(st, 0, 0);
 		const trios = objectives[0].kind === 'character' ? 1 : 0;
 		const fresh = newChronicled4(objectives[0]);
-		walkMax(st, { pc: 0, nc: 0, pw: 0, nw: 0, pr: 0, nr: 0, trios, fresh, G: 0 }, 0);
+		for (const inner of startInners(objectives[0], base)) {
+			const st: PathState = { ...base, i: 0, inner };
+			walkMin(st, 0, 0);
+			walkMax(st, { pc: 0, nc: 0, pw: 0, nw: 0, pr: 0, nr: 0, trios, fresh, G: 0 }, 0);
+		}
 	}
 	return out;
 }

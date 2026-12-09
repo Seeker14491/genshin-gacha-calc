@@ -55,6 +55,8 @@ export function supportStep(
 		const lo = (n: number) => s.min + n;
 		const hi = (n: number) => s.max + k.firstMax + (n - 1) * k.intervalMax;
 		k.milestoneN.forEach((r, m) => {
+			// Never reached from this state (an order two targets can't finish in).
+			if (!r.min) return;
 			ms[m].possibleFrom = Math.min(ms[m].possibleFrom, lo(r.min));
 			ms[m].guaranteedFrom = Math.max(ms[m].guaranteedFrom, hi(r.max));
 		});

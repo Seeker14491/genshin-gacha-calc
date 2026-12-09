@@ -8,12 +8,17 @@
 		o,
 		index,
 		names
-	}: { o: UiObjective; index: number; names?: Record<'primary' | 'secondary', string> } = $props();
+	}: {
+		o: UiObjective;
+		index: number;
+		/** The targets' names, in order, on a card with several. */
+		names?: string[];
+	} = $props();
 
 	const chips = $derived(milestoneChips(o));
 	const colors = $derived(milestoneColors(index, chips.length));
 	const label = (c: (typeof chips)[number]) =>
-		c.group === 'primary' || c.group === 'secondary' ? `${names?.[c.group]} ${c.label}` : c.label;
+		typeof c.group === 'number' ? `${names?.[c.group]} ${c.label}` : c.label;
 	/** The engine's id for the i-th milestone (chips list them in the same order). */
 	const idOf = (i: number) => `${o.id}#${i + 1}`;
 </script>

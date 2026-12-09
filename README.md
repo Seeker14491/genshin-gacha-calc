@@ -2,7 +2,8 @@
 
 Exact odds of reaching each milestone of a Genshin Impact wish plan (every character copy and weapon
 copy) as a function of pulls, for the Character Event and Weapon Event banners and the Chronicled Wish
-(one Designated Item per objective; the Lightrace Wish shares its rules and pity). An optional
+(any number of items of one type from one wish per objective, designated for the fewest 5★s on
+average; the Lightrace Wish shares its rules and pity). An optional
 Starglitter mode counts the Masterless Starglitter the plan's own pulls refund, on every banner; it
 works in fates and is approximate, validated against a simulation to 0.2 percentage points for
 objectives that share no characters (PLAN.md §1.7). The plan can also track chosen 4★ characters
@@ -16,18 +17,20 @@ SvelteKit + Svelte 5 + Tailwind CSS v4 + TypeScript, built as a static site (`ad
 
 ## Status
 
-| Phase                     | Scope                                                                                  | State |
-| ------------------------- | -------------------------------------------------------------------------------------- | ----- |
-| 0. Scaffold               | SvelteKit, Tailwind, Vitest, Playwright, adapter-static, CI                            | done  |
-| 1. Engine core            | pity, character chain, composition, exact support, `Prob` and formatting, test oracles | done  |
-| 2. Weapon objectives      | weapon chain, both-weapon objectives, min-E policy, Fate Point switch timing           | done  |
-| 3. Inputs and state       | starting state, objective cards, counter helper, currency, autosave, share links       | done  |
-| 4. Visualizations         | milestone curves, budget panel, outcome bar, pulls-needed chart, table                 | done  |
-| 5. Starglitter            | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation   | done  |
-| 6. Polish                 | methodology page, accessibility pass, performance, error and empty states              | done  |
-| 7. Chronicled Wish        | Chronicled pity and chain, one target per card, card and pity field                    | done  |
-| 8. Chronicled Starglitter | the wish's 5★ and 4★ character counts, exact Chronicled 4★ refunds, support, simulator | done  |
-| 9. 4★ copies              | tracked 4★s' expected copies and exact copy counts (C0–C6, R1–R5), the "4★ copies" tab | done  |
+| Phase                          | Scope                                                                                  | State |
+| ------------------------------ | -------------------------------------------------------------------------------------- | ----- |
+| 0. Scaffold                    | SvelteKit, Tailwind, Vitest, Playwright, adapter-static, CI                            | done  |
+| 1. Engine core                 | pity, character chain, composition, exact support, `Prob` and formatting, test oracles | done  |
+| 2. Weapon objectives           | weapon chain, both-weapon objectives, min-E policy, Fate Point switch timing           | done  |
+| 3. Inputs and state            | starting state, objective cards, counter helper, currency, autosave, share links       | done  |
+| 4. Visualizations              | milestone curves, budget panel, outcome bar, pulls-needed chart, table                 | done  |
+| 5. Starglitter                 | cost-domain kernels, Starglitter support analysis, slider UI, Monte Carlo validation   | done  |
+| 6. Polish                      | methodology page, accessibility pass, performance, error and empty states              | done  |
+| 7. Chronicled Wish             | Chronicled pity and chain, one target per card, card and pity field                    | done  |
+| 8. Chronicled Starglitter      | the wish's 5★ and 4★ character counts, exact Chronicled 4★ refunds, support, simulator | done  |
+| 9. 4★ copies                   | tracked 4★s' expected copies and exact copy counts (C0–C6, R1–R5), the "4★ copies" tab | done  |
+| 10. Assumed milestones         | a milestone assumed reached: chances given it, and the pulls after it                  | done  |
+| 11. Several Chronicled targets | any number of items of one type per Chronicled card, min-E designation, outcome steps  | done  |
 
 ## Engine
 

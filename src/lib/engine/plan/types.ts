@@ -89,27 +89,38 @@ export interface ChronicledStart {
 /** The Designated Item's type: a character path gives only 5★ characters, a weapon path weapons. */
 export type ChronicledPath = 'character' | 'weapon';
 
-/** One Designated Item on a Chronicled Wish or a Lightrace Wish (PLAN.md §1.7). */
-export interface ChronicledObjective {
-	kind: 'chronicled';
-	id: string;
-	path: ChronicledPath;
+/** One item a Chronicled card wants. */
+export interface ChronicledTarget {
 	name: string;
 	/** Character path: −1 = not owned, 0–6 = C0–C6. Weapon path: 0 = not owned, 1–5 = R1–R5. */
 	current: number;
 	/** C0–C6 or R1–R5, above `current`. */
 	target: number;
+}
+
+/**
+ * The items wanted from one Chronicled Wish or Lightrace Wish, all on one path (PLAN.md §1.7). With
+ * two or more, the card designates them by min-E: the fewest 5★s on average to finish it.
+ */
+export interface ChronicledObjective {
+	kind: 'chronicled';
+	id: string;
+	path: ChronicledPath;
+	/** In the card's order, which breaks min-E's ties. */
+	targets: ChronicledTarget[];
 	/**
-	 * Only on the first Chronicled objective, the live wish: Fate Points toward this item. One toward
-	 * another item is lost when this one is designated.
+	 * Only on the first Chronicled objective, the live wish: a Fate Point toward target `toward`
+	 * (default 0). One toward an item the card doesn't want is lost on designating, as 0 is.
 	 */
-	banner?: { fatePoints: 0 | 1 };
+	banner?: { fatePoints: 0 | 1; toward?: number };
 	/**
-	 * The wish's pools: its 5★ characters (the Designated Item among them on a character path) and
-	 * its 4★ characters, which Starglitter mode reads, and its 4★ weapons. A tracked 4★ in its list
-	 * reads the 4★ count of its type. Each defaults to the latest Chronicled Wish's (`CHRONICLED_POOL`).
+	 * The wish's pools: its 5★ characters and 5★ weapons (the targets among them), its 4★ characters
+	 * and its 4★ weapons. The 5★ count of the path's type decides what a non-designated 5★ gives:
+	 * read with two or more targets, and on a character path in Starglitter mode. Starglitter mode
+	 * reads the 4★ characters, and a tracked 4★ in its list the 4★ count of its type. Each defaults
+	 * to the latest Chronicled Wish's (`CHRONICLED_POOL`).
 	 */
-	pool?: { characters5?: number; characters4?: number; weapons4?: number };
+	pool?: { characters5?: number; weapons5?: number; characters4?: number; weapons4?: number };
 }
 
 export type Objective = CharacterObjective | WeaponObjective | ChronicledObjective;
@@ -167,8 +178,8 @@ export interface PlanInput {
 
 /**
  * A milestone on the plan's chain, assumed reached (PLAN.md §2.12): the copy that brings a
- * character, Chronicled or single-weapon objective to `level` (C0–C6 or R1–R5), or a two-weapon
- * objective's completion (`level` left out).
+ * character, single-target Chronicled or single-weapon objective to `level` (C0–C6 or R1–R5), or
+ * the completion of an objective with several targets (`level` left out).
  */
 export interface MilestoneRef {
 	objectiveId: string;
@@ -188,10 +199,13 @@ export interface MilestoneResult extends Curve {
 	objectiveId: string;
 	objectiveIndex: number;
 	label: string;
-	/** 'copy' of one character or weapon, or 'complete' for a two-weapon objective. */
+	/** 'copy' of one character or weapon, or 'complete' for an objective with several targets. */
 	kind: 'copy' | 'complete';
-	/** Weapon objectives: which weapon this copy is of. */
-	weapon?: WeaponSlot;
+	/**
+	 * Objectives with several targets: which one this copy is of, in the card's order (a two-weapon
+	 * objective's primary weapon is 0).
+	 */
+	target?: number;
 	/** 1-based copy within its character or weapon (0 for 'complete'). */
 	copy: number;
 	/** Constellation or refinement reached (−1 for 'complete'). */
@@ -216,6 +230,7 @@ export interface CopyPulls {
  * are 'primary' (A) and 'secondary' (B).
  */
 export interface WeaponStrategyResult {
+	kind: 'weapon';
 	objectiveId: string;
 	objectiveIndex: number;
 	/** The Fate Point and chart the objective starts with. */
@@ -227,16 +242,45 @@ export interface WeaponStrategyResult {
 }
 
 /**
- * A two-weapon objective part of the way: its weapons can finish in either order, so one finished
- * weapon is not a step of the plan's milestone order (PLAN.md §2.2).
+ * How a Chronicled card with several targets designates them: min-E (PLAN.md §1.7), for display.
+ * Targets are indices in the card's order.
  */
-export interface WeaponProgressResult {
+export interface ChronicledStrategyResult {
+	kind: 'chronicled';
 	objectiveId: string;
 	objectiveIndex: number;
-	/** At least one of the weapons is finished. */
-	either: Curve;
-	/** This weapon is finished and the other is not. */
-	only: Record<WeaponSlot, Between>;
+	/** The Fate Point the card starts with, toward `toward` when there is one. */
+	start: { fatePoint: boolean; toward: number };
+	/** Min-E's move before the first pull; `fatePoint` is false when it gives one up. */
+	first: { fatePoint: boolean; designated: number };
+	/** The policy in words. */
+	rules: string[];
+}
+
+export type StrategyResult = WeaponStrategyResult | ChronicledStrategyResult;
+
+/**
+ * An objective with several targets part of the way (two weapons, or a Chronicled card's targets):
+ * they can finish in any order, so one finished target is not a step of the plan's milestone order
+ * (PLAN.md §2.2).
+ */
+export interface ProgressResult {
+	objectiveId: string;
+	objectiveIndex: number;
+	/** What its targets are. */
+	of: 'character' | 'weapon';
+	/**
+	 * finished[j]: at least j + 1 of its targets finished, j = 0 … targets − 2. Each lies inside the
+	 * one before, and the objective's completion inside the last.
+	 */
+	finished: Curve[];
+	/**
+	 * The steps before completion, partitioning "at least one finished, not all": with two targets by
+	 * target, `steps[t]` = target t finished and the other not; with more by count, `steps[j]` =
+	 * exactly j + 1 finished.
+	 */
+	by: 'target' | 'count';
+	steps: Between[];
 }
 
 /** Expected copies of one tracked 4★ from the plan's pulls (PLAN.md §2.10). */
@@ -279,8 +323,8 @@ export interface PlanResult {
 	ok: boolean;
 	issues: Issue[];
 	milestones: MilestoneResult[];
-	/** One entry per two-weapon objective. */
-	strategies: WeaponStrategyResult[];
-	/** One entry per two-weapon objective. */
-	progress: WeaponProgressResult[];
+	/** One entry per objective with several targets. */
+	strategies: StrategyResult[];
+	/** One entry per objective with several targets. */
+	progress: ProgressResult[];
 }

@@ -1,16 +1,24 @@
 <script lang="ts">
-	// One Designated Item on a Chronicled or Lightrace Wish (PLAN.md §1.7, §4.2): a character or a
-	// weapon, its levels, on the first such card the live wish's Fate Points, and what the wish holds,
-	// as far as Starglitter mode or a tracked 4★ in its list reads it.
+	// The items wanted from one Chronicled or Lightrace Wish (PLAN.md §1.7, §4.2): characters or
+	// weapons, each with its levels; on the first such card the live wish's Fate Points and the item
+	// they are toward; and what the wish holds, as far as several items, Starglitter mode or a tracked
+	// 4★ in its list read it. With several items the card designates by min-E, which it describes.
+	import { tick } from 'svelte';
 	import { CHRONICLED_POOL, fourStarRefundShare, type ChronicledPath } from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
 	import {
+		chronicledItemsField,
 		chronicledLevels,
-		chronicledName,
+		chronicledNames,
+		defaultChronicledName,
 		inWishList,
 		MAX_NAME_LENGTH,
-		type UiChronicled
+		maxChronicledTargets,
+		newChronicledTarget,
+		type UiChronicled,
+		type UiChronicledTarget
 	} from '#lib/state/schema.js';
+	import { firstDesignation } from '#lib/state/strategy.js';
 	import Chips from './Chips.svelte';
 	import FieldIssues from './FieldIssues.svelte';
 	import NumberField from './NumberField.svelte';
@@ -21,6 +29,9 @@
 	const uid = $props.id();
 	const o = $derived(store.plan.objectives[index] as UiChronicled);
 	const path = $derived(`objectives.${index}`);
+	const many = $derived(o.targets.length > 1);
+	const names = $derived(chronicledNames(o, index));
+	const noun = $derived(o.path === 'character' ? 'character' : 'weapon');
 	const LEVELS = {
 		character: { current: [-1, 0, 1, 2, 3, 4, 5, 6], target: [0, 1, 2, 3, 4, 5, 6] },
 		weapon: { current: [0, 1, 2, 3, 4, 5], target: [1, 2, 3, 4, 5] }
@@ -28,20 +39,29 @@
 	const levels = $derived(LEVELS[o.path]);
 	const levelLabel = (v: number) =>
 		o.path === 'character' ? (v < 0 ? 'Not owned' : `C${v}`) : v === 0 ? 'None' : `R${v}`;
-	const levelIssues = $derived([
-		...store.issuesAt(`${path}.current`),
-		...store.issuesAt(`${path}.target`)
-	]);
+	const levelIssues = (j: number) => [
+		...store.issuesAt(`${path}.targets.${j}.current`),
+		...store.issuesAt(`${path}.targets.${j}.target`)
+	];
 	const sg = $derived(store.plan.budget.starglitter);
 	const RANGE = CHRONICLED_POOL.range;
-	/** The fields shown: what Starglitter mode and the tracked 4★s in its list read. */
+	const items5 = $derived(chronicledItemsField(o.path));
+	const most = $derived(maxChronicledTargets(o));
+	/** The fields shown: what several items, Starglitter mode and the tracked 4★s in its list read. */
 	const shows = $derived({
-		characters5: sg.on && o.path === 'character',
+		items5: many || (sg.on && o.path === 'character'),
 		characters4: sg.on || inWishList(store.plan, index, 'character'),
 		weapons4: inWishList(store.plan, index, 'weapon')
 	});
 	const poolNote = $derived(
-		`From the wish's details. Starglitter from ${o.path === 'character' ? 'a 5★ that misses your item or ' : ''}a 4★ character depends on how many there are to collect.`
+		[
+			many &&
+				`A 5★ that isn't the Designated Item is one of the wish's other 5★ ${noun}s, each as likely.`,
+			sg.on &&
+				`Starglitter from ${o.path === 'character' ? 'a 5★ that misses your items or ' : ''}a 4★ character depends on how many there are to collect.`
+		]
+			.filter(Boolean)
+			.join(' ')
 	);
 	/** 4★ Starglitter's share of 90 pulls' cost on this wish, once its 4★ count and t are valid. */
 	const payback = $derived.by(() => {
@@ -52,107 +72,191 @@
 		if (!(t >= 0 && t <= 1)) return null;
 		return fourStarRefundShare('chronicled', t, n);
 	});
+	/** The Fate Point the engine starts this card from: a later card's is none. */
+	const start = $derived(
+		firstChronicled && o.banner.fatePoints === 1
+			? { fatePoint: true, toward: many ? o.banner.toward : 0 }
+			: { fatePoint: false, toward: 0 }
+	);
+	/** The strategy, unless it was worked out from another start than the card shows: the result
+	 * for this one is still on its way. While any is, it fades like the results. */
+	const info = $derived.by(() => {
+		const s = many ? store.strategyFor(o.id, 'chronicled') : null;
+		return s && s.start.fatePoint === start.fatePoint && s.start.toward === start.toward ? s : null;
+	});
 
-	// Another path is another item: its levels start over, and a Fate Point toward the old one is
-	// lost, as in the game. A milestone of the old item assumed reached goes too: its level would
-	// name one of the new item's (C1 and R1 are both level 1).
+	// A milestone assumed reached can name one that changes with the items: forget it.
+	const forgetAssumed = () => {
+		if (store.assumed?.objectiveId === o.id) store.assumed = null;
+	};
+	// Another path is other items: their levels start over, and a Fate Point toward one is lost, as
+	// in the game.
 	function setPath(p: ChronicledPath) {
 		if (p === o.path) return;
 		o.path = p;
-		Object.assign(o, chronicledLevels(p));
+		for (const t of o.targets) Object.assign(t, chronicledLevels(p));
 		o.banner.fatePoints = 0;
-		if (store.assumed?.objectiveId === o.id) store.assumed = null;
+		o.banner.toward = 0;
+		forgetAssumed();
 	}
 	// Keep the target above the current level when the current one moves past it.
-	function setCurrent(v: number) {
-		o.current = v;
+	function setCurrent(t: UiChronicledTarget, v: number) {
+		t.current = v;
 		const top = levels.target.at(-1)!;
-		if (o.target <= v && v < top) o.target = v + 1;
+		if (t.target <= v && v < top) t.target = v + 1;
+	}
+	async function addTarget() {
+		o.targets.push(newChronicledTarget(o.path));
+		forgetAssumed();
+		await tick();
+		document.getElementById(`name-${uid}-${o.targets.length - 1}`)?.focus();
+	}
+	// The Fate Point stays toward its item; one toward the item removed is lost.
+	async function removeTarget(j: number) {
+		o.targets.splice(j, 1);
+		if (o.banner.toward === j) {
+			o.banner.toward = 0;
+			o.banner.fatePoints = 0;
+		} else if (o.banner.toward > j) o.banner.toward--;
+		forgetAssumed();
+		await tick();
+		document.getElementById(`name-${uid}-${Math.max(0, j - 1)}`)?.focus();
 	}
 </script>
 
 <div class="space-y-3">
 	<Segmented
-		legend="Designated Item"
+		legend="Designated Items"
 		size="sm"
 		bind:value={() => o.path, setPath}
 		options={[
-			{ value: 'character', label: 'Character' },
-			{ value: 'weapon', label: 'Weapon' }
+			{ value: 'character', label: 'Characters' },
+			{ value: 'weapon', label: 'Weapons' }
 		]}
 	/>
 	<FieldIssues issues={store.issuesAt(`${path}.path`)} />
-	<div>
-		<label for="name-{uid}" class="block text-sm font-medium">
-			{o.path === 'character' ? 'Character' : 'Weapon'}
-		</label>
-		<input
-			id="name-{uid}"
-			class="mt-1 w-full field"
-			bind:value={o.name}
-			maxlength={MAX_NAME_LENGTH}
-			placeholder={chronicledName({ ...o, name: '' }, index)}
-			autocomplete="off"
-		/>
-	</div>
-	<div class="flex flex-wrap gap-4">
-		<div>
-			<label for="cur-{uid}" class="block text-sm font-medium">Current</label>
-			<select
-				id="cur-{uid}"
-				class="mt-1 field"
-				bind:value={() => o.current, setCurrent}
-				aria-invalid={store.issuesAt(`${path}.current`).length > 0 || undefined}
-			>
-				{#each levels.current as v (v)}
-					<option value={v}>{levelLabel(v)}</option>
-				{/each}
-			</select>
+
+	{#each o.targets as t, j (j)}
+		<div class="space-y-2 {many ? 'border-l-2 border-line pl-3' : ''}">
+			<div class="flex items-end gap-2">
+				<div class="min-w-0 grow">
+					<label for="name-{uid}-{j}" class="block text-sm font-medium">
+						{o.path === 'character' ? 'Character' : 'Weapon'}{many
+							? ` ${String.fromCharCode(65 + j)}`
+							: ''}
+					</label>
+					<input
+						id="name-{uid}-{j}"
+						class="mt-1 w-full field"
+						bind:value={t.name}
+						maxlength={MAX_NAME_LENGTH}
+						placeholder={defaultChronicledName(o, index, j)}
+						autocomplete="off"
+					/>
+				</div>
+				{#if many}
+					<button
+						type="button"
+						class="mb-1 btn-icon hover:text-danger"
+						aria-label="Remove {names[j]} from this wish"
+						onclick={() => removeTarget(j)}
+					>
+						✕
+					</button>
+				{/if}
+			</div>
+			<div class="flex flex-wrap gap-4">
+				<div>
+					<label for="cur-{uid}-{j}" class="block text-sm font-medium">Current</label>
+					<select
+						id="cur-{uid}-{j}"
+						class="mt-1 field"
+						bind:value={() => t.current, (v) => setCurrent(t, v)}
+						aria-invalid={store.issuesAt(`${path}.targets.${j}.current`).length > 0 || undefined}
+					>
+						{#each levels.current as v (v)}
+							<option value={v}>{levelLabel(v)}</option>
+						{/each}
+					</select>
+				</div>
+				<div>
+					<label for="tgt-{uid}-{j}" class="block text-sm font-medium">Target</label>
+					<select
+						id="tgt-{uid}-{j}"
+						class="mt-1 field"
+						bind:value={t.target}
+						aria-invalid={store.issuesAt(`${path}.targets.${j}.target`).length > 0 || undefined}
+					>
+						{#each levels.target as v (v)}
+							<option value={v} disabled={v <= t.current}>{levelLabel(v)}</option>
+						{/each}
+					</select>
+				</div>
+			</div>
+			<FieldIssues issues={levelIssues(j)} />
 		</div>
-		<div>
-			<label for="tgt-{uid}" class="block text-sm font-medium">Target</label>
-			<select
-				id="tgt-{uid}"
-				class="mt-1 field"
-				bind:value={o.target}
-				aria-invalid={store.issuesAt(`${path}.target`).length > 0 || undefined}
-			>
-				{#each levels.target as v (v)}
-					<option value={v} disabled={v <= o.current}>{levelLabel(v)}</option>
-				{/each}
-			</select>
-		</div>
+	{/each}
+
+	<div class="space-y-1">
+		<button
+			type="button"
+			class="btn"
+			disabled={o.targets.length >= most}
+			title={o.targets.length >= most
+				? `The wish has ${most} 5★ ${noun}s; raise its count below to want more`
+				: undefined}
+			onclick={addTarget}
+		>
+			+ Another {noun} from this wish
+		</button>
+		<FieldIssues issues={store.issuesAt(`${path}.targets`)} />
 	</div>
-	<FieldIssues issues={levelIssues} />
 
 	{#if firstChronicled}
 		<div class="space-y-2">
-			<Segmented
-				legend="Fate Points toward this item"
-				size="sm"
-				bind:value={o.banner.fatePoints}
-				options={[
-					{ value: 0, label: '0' },
-					{ value: 1, label: '1' }
+			<div class="flex flex-wrap gap-4">
+				<Segmented
+					legend={many ? 'Fate Points' : 'Fate Points toward this item'}
+					size="sm"
+					bind:value={o.banner.fatePoints}
+					options={[
+						{ value: 0, label: '0' },
+						{ value: 1, label: '1' }
+					]}
+				/>
+				{#if many && o.banner.fatePoints === 1}
+					<div>
+						<label for="toward-{uid}" class="block text-sm font-medium">Toward</label>
+						<select id="toward-{uid}" class="mt-1 field" bind:value={o.banner.toward}>
+							{#each names as name, j (j)}
+								<option value={j}>{name}</option>
+							{/each}
+						</select>
+					</div>
+				{/if}
+			</div>
+			<FieldIssues
+				issues={[
+					...store.issuesAt(`${path}.banner.fatePoints`),
+					...store.issuesAt(`${path}.banner.toward`)
 				]}
 			/>
-			<FieldIssues issues={store.issuesAt(`${path}.banner.fatePoints`)} />
 		</div>
 	{/if}
 
-	{#if shows.characters4 || shows.weapons4}
+	{#if shows.items5 || shows.characters4 || shows.weapons4}
 		<fieldset class="space-y-2 rounded-lg border border-line p-3">
 			<legend class="px-1 text-sm font-medium">On this wish</legend>
-			{#if sg.on}<p class="text-xs text-muted">{poolNote}</p>{/if}
+			{#if poolNote}<p class="text-xs text-muted">{poolNote}</p>{/if}
 			<div class="flex flex-wrap gap-4">
-				{#if shows.characters5}
+				{#if shows.items5}
 					<NumberField
-						label="5★ characters"
-						bind:value={o.pool.characters5}
-						min={RANGE.characters5[0]}
-						max={RANGE.characters5[1]}
-						hint="Your item included"
-						issues={store.issuesAt(`${path}.pool.characters5`)}
+						label="5★ {noun}s"
+						bind:value={o.pool[items5]}
+						min={RANGE[items5][0]}
+						max={RANGE[items5][1]}
+						hint={many ? 'Your items included' : 'Your item included'}
+						issues={store.issuesAt(`${path}.pool.${items5}`)}
 					/>
 				{/if}
 				{#if shows.characters4}
@@ -175,8 +279,10 @@
 				{/if}
 			</div>
 			<p class="text-xs text-muted">
-				{#if shows.characters4}Dewlit Tranquility has 5 and 4 characters, Ode to the Dawn Breeze 6
-					and 13, the Lightrace Wish Heavenlit Prophecy 5 and 50.{/if}
+				{#if shows.items5 && o.path === 'weapon'}Dewlit Tranquility has 5 5★ weapons.{/if}
+				{#if shows.characters4 || (shows.items5 && o.path === 'character')}Dewlit Tranquility has 5
+					and 4 characters, Ode to the Dawn Breeze 6 and 13, the Lightrace Wish Heavenlit Prophecy 5
+					and 50.{/if}
 				{#if shows.weapons4}Past wishes had 20 to 22 4★ weapons; count them in the wish's Details.{/if}
 			</p>
 			{#if payback !== null}
@@ -188,5 +294,18 @@
 		</fieldset>
 	{/if}
 
-	<Chips {o} {index} />
+	<Chips {o} {index} {names} />
+
+	{#if info}
+		<p class="text-sm transition-opacity" class:opacity-70={store.computing}>
+			<span class="font-medium">Strategy:</span>
+			{firstDesignation(info, names)}, then designate for the fewest 5★s on average.
+		</p>
+		<details class="text-sm transition-opacity" class:opacity-70={store.computing}>
+			<summary class="cursor-pointer text-muted select-none">How it designates</summary>
+			<ul class="mt-1 list-disc space-y-0.5 pl-5 text-xs text-muted">
+				{#each info.rules as line, i (i)}<li>{line}</li>{/each}
+			</ul>
+		</details>
+	{/if}
 </div>
