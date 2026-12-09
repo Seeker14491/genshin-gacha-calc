@@ -69,7 +69,7 @@ describe('a Chronicled card’s first designation in words', () => {
 	const designation = (p: UiPlan) => {
 		const [s] = computePlan(toPlanInput(p)).strategies;
 		if (s.kind !== 'chronicled') throw new Error('Not a Chronicled strategy');
-		return firstDesignation(s, ['A', 'B', 'C', 'D']);
+		return firstDesignation(s);
 	};
 
 	it('designates the item needing the most copies, the first listed on a tie', () => {

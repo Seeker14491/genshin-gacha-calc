@@ -249,6 +249,11 @@ export interface ChronicledStrategyResult {
 	kind: 'chronicled';
 	objectiveId: string;
 	objectiveIndex: number;
+	/**
+	 * The targets' names in the input it was worked out from: while a newer result is on its way,
+	 * the card's own may have moved (a target removed before them).
+	 */
+	names: string[];
 	/** The Fate Point the card starts with, toward `toward` when there is one. */
 	start: { fatePoint: boolean; toward: number };
 	/** Min-E's move before the first pull; `fatePoint` is false when it gives one up. */

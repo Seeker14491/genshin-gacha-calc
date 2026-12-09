@@ -150,12 +150,17 @@ function weaponMilestones(
 	return out;
 }
 
+/**
+ * Each objective's curves' support (`curveCount`). `stats`, for tests, receives the distinct states
+ * the two walks explored.
+ */
 export function starglitterSupport(
 	objectives: NormObjective[],
 	starts: Carry[],
 	counter2Win: number,
 	t: number,
-	pools: EventPools
+	pools: EventPools,
+	stats?: { states: number }
 ): SgSupport[][] {
 	const r2 = radianceRates(counter2Win);
 	const out: SgSupport[][] = objectives.map((o) =>
@@ -541,6 +546,7 @@ export function starglitterSupport(
 			walkMax(st, { pc: 0, nc: 0, pw: 0, nw: 0, pr: 0, nr: 0, trios, fresh, G: 0 }, 0);
 		}
 	}
+	if (stats) stats.states = seenMin.size + seenMax.size;
 	return out;
 }
 

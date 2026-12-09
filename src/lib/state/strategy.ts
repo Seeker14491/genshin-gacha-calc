@@ -17,10 +17,10 @@ export function firstMove(info: WeaponStrategyResult, names: Record<WeaponSlot, 
 
 /**
  * A Chronicled card's move before the first pull, e.g. "Give up the Fate Point toward A and
- * designate B"; `names` in the card's order.
+ * designate B", named as in the input it was worked out from.
  */
-export function firstDesignation(info: ChronicledStrategyResult, names: string[]): string {
-	const { start, first } = info;
+export function firstDesignation(info: ChronicledStrategyResult): string {
+	const { start, first, names } = info;
 	if (!start.fatePoint) return `Designate ${names[first.designated]}`;
 	if (first.fatePoint) return `Keep the Fate Point toward ${names[start.toward]}`;
 	const again = first.designated === start.toward ? ' again' : '';

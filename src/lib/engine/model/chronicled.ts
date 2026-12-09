@@ -370,6 +370,8 @@ export interface ChronicledRefunds {
 	ends: (RefundRecord & { e: number })[][];
 	/** Most misses before any record: at most one a copy, as a copy takes at most two 5★s. */
 	maxMisses: number;
+	/** States stepped from, summed over the 5★s (for tests). */
+	states: number;
 }
 
 /** A character copy bringing it to constellation `level`: new, C1–C6, or beyond C6 (7 and up). */
@@ -429,6 +431,7 @@ export function chronicledRefunds(
 	);
 	const ends = Array.from({ length: bound }, () => new Map<string, RefundRecord & { e: number }>());
 	let maxMisses = 0;
+	let stepped = 0;
 	const put = <R extends RefundRecord>(at: Map<string, R>, rec: R, key: string) => {
 		maxMisses = Math.max(maxMisses, rec.misses);
 		const cur = at.get(key);
@@ -437,6 +440,7 @@ export function chronicledRefunds(
 	};
 	for (let n = 1; states.size; n++) {
 		if (n > bound) throw new Error('Chronicled chain exceeded its 5★ bound');
+		stepped += states.size;
 		const next = new Map<string, St>();
 		for (const s of states.values()) {
 			const r = s.level.map((lv, j) => Math.max(0, target[j] - lv));
@@ -483,7 +487,8 @@ export function chronicledRefunds(
 	return {
 		records: records.map((byN) => byN.map((x) => [...x.values()])),
 		ends: ends.map((x) => [...x.values()]),
-		maxMisses
+		maxMisses,
+		states: stepped
 	};
 }
 

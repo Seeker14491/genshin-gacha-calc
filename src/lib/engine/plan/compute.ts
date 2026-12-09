@@ -387,6 +387,7 @@ function chronicledStrategy(
 		kind: 'chronicled',
 		objectiveId: o.id,
 		objectiveIndex,
+		names: o.targets.map((x) => x.name),
 		start: { fatePoint: o.fp === 1, toward: o.toward },
 		first: { fatePoint: first.fp === 1, designated: first.designated },
 		rules: explainChronicled(spec.needs, spec.items)

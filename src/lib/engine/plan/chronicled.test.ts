@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { end, total, type Dist } from '../dist/pmf';
 import { betweenAt, probAt, type Prob } from '../dist/prob';
 import { simulate } from '../../sim/reference';
+import { chronicledRefunds } from '../model/chronicled';
 import { bruteForcePlan } from '../testing/bruteforce';
 import { PlanCache } from './compose';
 import { computePlan } from './compute';
-import { normalizePlan } from './normalize';
+import { initialCarries } from './kernels';
+import { chronicledSpec, normalizePlan, type NormChronicledObjective } from './normalize';
+import { starglitterSupport } from './support-sg';
 import type { ChronicledObjective, ChronicledPath, Objective, PlanInput } from './types';
 
 const chronicled = (
@@ -525,6 +528,8 @@ describe('Chronicled cards with several targets', () => {
 		const [st] = res.strategies;
 		expect(st.kind).toBe('chronicled');
 		if (st.kind !== 'chronicled') return;
+		// Named as in its input, so a stale one still reads right after the card's items move.
+		expect(st.names).toEqual(['rA', 'rB']);
 		expect(st.start).toEqual({ fatePoint: true, toward: 0 });
 		expect(st.first).toEqual({ fatePoint: true, designated: 0 });
 		const fresh = computePlan(
@@ -689,22 +694,31 @@ describe('Chronicled cards with several targets', () => {
 	});
 
 	it('Starglitter mode: follows finished targets as a multiset of levels', () => {
-		// Twelve characters to C0 on a wish of twelve: 4,096 combinations of copies, and many more of
-		// finished targets' levels, which only matter as a multiset. Keyed by target, the walks took
-		// over 20 s and 3 GB.
-		const res = computePlan(
+		// Finished targets are alike to min-E and reach no curves, so their levels only matter as a
+		// multiset. Keyed by target, ten characters to C0 on a wish of ten stepped through 111,077
+		// refund states and walked 199,182 support states; twelve took over 20 s and 3 GB.
+		const many = (n: number) =>
 			sg(
 				plan([
 					card(
 						'r',
 						'character',
-						Array.from({ length: 12 }, () => [-1, 0]),
-						{ items: 12 }
+						Array.from({ length: n }, () => [-1, 0]),
+						{ items: n }
 					)
 				]),
 				0.5
-			)
-		);
+			);
+		const p = normalizePlan(many(10)).plan!;
+		const o = p.objectives[0] as NormChronicledObjective;
+		const current = o.targets.map((x) => x.current);
+		expect(chronicledRefunds(chronicledSpec(o), current).states).toBeLessThan(4000);
+		const stats = { states: 0 };
+		const starts = initialCarries(p).map((c) => c.carry);
+		starglitterSupport(p.objectives, starts, p.counter2Win, 0.5, p.pools, stats);
+		expect(stats.states).toBeLessThan(6000);
+		// The widest such card the cap allows, end to end: 4,096 combinations of copies.
+		const res = computePlan(many(12));
 		expect(res.issues).toEqual([]);
 		for (const m of res.milestones) {
 			expect(total(m.pmf), m.label).toBeCloseTo(1, 12);
