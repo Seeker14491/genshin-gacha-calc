@@ -10,7 +10,6 @@
 	// given it: within the same count, or in pulls after it once those curves are in (until then,
 	// dimmed, within the same count).
 	import { store } from '#lib/state/plan.svelte.js';
-	import { FFT_FLOOR, sci } from '#lib/engine/index.js';
 	import {
 		assumedIn,
 		assumedSeries,
@@ -213,14 +212,7 @@
 			/>
 		</div>
 		{#if result.unit === 'fates' && !copiesTab}
-			<p class="text-xs text-muted @min-[68rem]:col-span-2">
-				Starglitter mode is approximate: checked against a pull-by-pull simulation, its chances stay
-				within 0.2 percentage points when the objectives share no characters (a phase's featured
-				4★s, a Chronicled Wish), several points otherwise, and it does not resolve chances within
-				{sci(FFT_FLOOR * 100, 1)}&#8239;% of 0% or 100%. Impossible and Guaranteed stay certain
-				whichever wishes and banners your targets share, so a chance can still be 0% at "Possible
-				from"; Guaranteed assumes the least Starglitter the pulls could give.
-			</p>
+			<p class="text-xs text-muted @min-[68rem]:col-span-2">Starglitter mode is approximate.</p>
 		{/if}
 		<p class="text-xs text-muted @min-[68rem]:col-span-2">
 			Computed in {store.engine?.ms.toFixed(0)} ms · model {result.modelVersion}

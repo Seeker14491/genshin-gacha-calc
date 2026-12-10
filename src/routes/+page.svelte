@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { resolve } from '$app/paths';
 	import AdvancedSettings from '#lib/components/AdvancedSettings.svelte';
 	import BudgetPanel from '#lib/components/inputs/BudgetPanel.svelte';
 	import FourStarList from '#lib/components/inputs/FourStarList.svelte';
@@ -43,12 +42,7 @@
 				Genshin Gacha Calc <span class="text-accent" aria-hidden="true">★</span>
 			</h1>
 			<p class="mt-1 text-sm text-muted">
-				Calculate the odds of reaching each milestone on your wish plan. <a
-					class="link"
-					href={resolve('/methodology')}
-				>
-					How it works
-				</a>
+				Calculate the odds of reaching each milestone on your wish plan.
 			</p>
 		</div>
 		<div class="flex flex-wrap items-center justify-end gap-2">

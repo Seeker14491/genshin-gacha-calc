@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('the methodology page renders the model and is linked from the planner', async ({ page }) => {
 	await page.goto('/');
-	await page.getByRole('link', { name: 'How it works' }).click();
+	await page.getByRole('link', { name: 'How the odds are computed' }).click();
 	await expect(page).toHaveURL(/\/methodology$/);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('How the odds are computed');
 

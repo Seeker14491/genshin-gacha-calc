@@ -812,12 +812,12 @@ test('the planner keeps its plan across pages when storage refuses writes', asyn
 	await page.goto(link);
 	await expect(pulls(page)).toHaveValue('120');
 	// To the methodology and back, in the app: the shared plan is still the one shown.
-	await page.getByRole('link', { name: 'How it works' }).click();
+	await page.getByRole('link', { name: 'How the odds are computed' }).click();
 	await page.getByRole('link', { name: '← Back to the planner' }).click();
 	await expect(pulls(page)).toHaveValue('120');
 	await page.getByRole('button', { name: 'Restore my plan' }).click();
 	await expect(pulls(page)).toHaveValue('150');
-	await page.getByRole('link', { name: 'How it works' }).click();
+	await page.getByRole('link', { name: 'How the odds are computed' }).click();
 	await expect(page.getByRole('heading', { name: 'How the odds are computed' })).toBeVisible();
 	await page.goBack();
 	await expect(pulls(page)).toHaveValue('150');
