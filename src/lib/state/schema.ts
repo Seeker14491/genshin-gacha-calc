@@ -407,13 +407,59 @@ function setPhases(list: UiObjective[], phase: number[]): void {
 }
 
 /**
+ * A phase's tracked 4★ roles are those of its first character card (`fourStarRole`). After cards in
+ * `before`, on phases `old`, moved or went, giving `list` with `phase` each card's phase before (−1
+ * for a new one of its own), a character card that now comes first on its phase takes the roles the phase's first
+ * one had set, or none where it had none, as copied before any changed. So the phase reads as it
+ * did, never by a role left on a card from while it followed another; unset roles still follow
+ * position. A phase moved whole, or split in two (a new phase), keeps its cards' own.
+ */
+function carryRoles(
+	before: readonly UiObjective[],
+	old: readonly number[],
+	list: readonly UiObjective[],
+	phase: readonly number[],
+	fourStars: readonly UiFourStar[]
+): void {
+	if (!fourStars.length) return;
+	/** Each phase's first character card before, by phase. */
+	const first = new Map<number, string>();
+	before.forEach((o, i) => {
+		if (o.kind === 'character' && !first.has(old[i])) first.set(old[i], o.id);
+	});
+	// A card moved into another phase can come first there and still be read for its own.
+	const roles = fourStars.map((f) => ({ ...f.roles }));
+	const done = new Set<number>();
+	list.forEach((o, i) => {
+		const p = phase[i];
+		if (o.kind !== 'character' || p < 0 || done.has(p)) return;
+		done.add(p);
+		const holder = first.get(p);
+		if (holder === undefined || holder === o.id) return;
+		fourStars.forEach((f, j) => {
+			// Own entries only: an id like `constructor` must not read Object's.
+			if (Object.hasOwn(roles[j], holder)) f.roles[o.id] = roles[j][holder];
+			else delete f.roles[o.id];
+		});
+	});
+}
+
+/**
  * Moves the card at `from` to `to` (PLAN.md §4.2). It stays on its phase while it lands next to
  * another of its cards, joins the phase it lands inside, and is on a phase of its own anywhere else.
- * So the ↑/↓ buttons reorder a phase's cards, and take a card out past its first or last.
+ * So the ↑/↓ buttons reorder a phase's cards, and take a card out past its first or last. The
+ * tracked 4★s' roles on each phase stay as they were (`carryRoles`).
  */
-export function moveObjective(list: UiObjective[], from: number, to: number): void {
+export function moveObjective(
+	list: UiObjective[],
+	from: number,
+	to: number,
+	fourStars: readonly UiFourStar[] = []
+): void {
 	if (to < 0 || to >= list.length || from === to) return;
-	const phase = phaseOf(list);
+	const cards = [...list];
+	const old = phaseOf(list);
+	const phase = [...old];
 	const own = phase[from];
 	list.splice(to, 0, ...list.splice(from, 1));
 	phase.splice(from, 1);
@@ -422,6 +468,7 @@ export function moveObjective(list: UiObjective[], from: number, to: number): vo
 	const after = phase[to];
 	phase.splice(to, 0, before === own || after === own ? own : before === after ? before : -1);
 	setPhases(list, phase);
+	carryRoles(cards, old, list, phase, fourStars);
 }
 
 /** Moves phase `from` to `to`, by their places in `phaseRuns`, past the phases between. */
@@ -433,12 +480,22 @@ export function movePhase(list: UiObjective[], from: number, to: number): void {
 	list.splice(to < from ? runs[to].start : runs[to].end + 1 - cards.length, 0, ...cards);
 }
 
-/** Removes the card at `index`; the cards on either side stay joined only if it was joined to both. */
-export function removeObjective(list: UiObjective[], index: number): UiObjective {
-	const phase = phaseOf(list);
+/**
+ * Removes the card at `index`; the cards on either side stay joined only if it was joined to both.
+ * The tracked 4★s' roles on its phase stay as they were (`carryRoles`); its own are left to drop.
+ */
+export function removeObjective(
+	list: UiObjective[],
+	index: number,
+	fourStars: readonly UiFourStar[] = []
+): UiObjective {
+	const cards = [...list];
+	const old = phaseOf(list);
+	const phase = [...old];
 	phase.splice(index, 1);
 	const [o] = list.splice(index, 1);
 	setPhases(list, phase);
+	carryRoles(cards, old, list, phase, fourStars);
 	return o;
 }
 

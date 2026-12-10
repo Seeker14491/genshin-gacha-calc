@@ -264,12 +264,12 @@ export class PlanStore {
 	}
 
 	remove(index: number): void {
-		const o = removeObjective(this.plan.objectives, index);
+		const o = removeObjective(this.plan.objectives, index, this.plan.fourStars);
 		for (const f of this.plan.fourStars) delete f.roles[o.id];
 	}
 
 	move(from: number, to: number): void {
-		moveObjective(this.plan.objectives, from, to);
+		moveObjective(this.plan.objectives, from, to, this.plan.fourStars);
 	}
 
 	/** Card `index` joins the phase of the card above it, or starts a phase of its own (PLAN.md §1.7). */

@@ -27,6 +27,7 @@ import {
 	MAX_OBJECTIVES,
 	type UiBudgetPart,
 	type UiChronicled,
+	type UiFourStar,
 	type UiObjective,
 	type UiPlan,
 	type UiWeapon
@@ -759,6 +760,52 @@ describe('phases', () => {
 		expect(removed('a b-c', 1)).toBe('b: a c');
 		expect(removed('a-b c', 0)).toBe('a: b c');
 		expect(removed('a b-c', 2)).toBe('c: a b');
+	});
+
+	it("keeps a phase's tracked 4★ roles when another card comes first on it", () => {
+		/**
+		 * Each card with the role a tracked 4★ reads on it after `edit`, the roles in `set` by card;
+		 * `w` is a weapon card.
+		 */
+		const roles = (
+			spec: string,
+			set: Record<string, 'featured' | 'off-banner' | 'none'>,
+			edit: (list: UiObjective[], fourStars: UiFourStar[]) => unknown
+		) => {
+			const list = cards(spec).map((o) =>
+				o.id === 'w' ? { ...newWeapon(), id: 'w', phaseJoined: o.phaseJoined } : o
+			);
+			const plan = { ...defaultPlan(), objectives: list };
+			plan.fourStars = [{ ...newFourStar(), roles: { ...set } }];
+			edit(list, plan.fourStars);
+			const f = plan.fourStars[0];
+			return `${spell(list)} = ${list.map((_, i) => fourStarRole(plan, f, i)).join(' ')}`;
+		};
+		// The phase's role is a's; b's own is left from before it was joined.
+		const set = { x: 'none', a: 'featured', b: 'none' } as const;
+		expect(roles('x a-b', set, () => {})).toBe('x a-b = none featured featured');
+		// b moved to the top of the phase, or a removed: b reads the phase's role.
+		const up = (l: UiObjective[], f: UiFourStar[]) => moveObjective(l, 2, 1, f);
+		expect(roles('x a-b', set, up)).toBe('x b-a = none featured featured');
+		const gone = (l: UiObjective[], f: UiFourStar[]) => removeObjective(l, 1, f);
+		expect(roles('x a-b', set, gone)).toBe('x b = none featured');
+		// With none set on the phase, b reads the default for its place, as a did.
+		expect(roles('x a-b', { x: 'none', b: 'none' }, up)).toBe('x b-a = none off-banner off-banner');
+
+		// a taken out past the top keeps its role, and so does the phase it left.
+		const out = (l: UiObjective[], f: UiFourStar[]) => moveObjective(l, 1, 0, f);
+		expect(roles('x a-b-c', { x: 'featured', a: 'none', b: 'featured' }, out)).toBe(
+			'a x b-c = none featured none none'
+		);
+		// a dropped into a phase ahead of its first character card reads that phase's role, and b,
+		// left first on a's, reads a's as it was.
+		const into = (l: UiObjective[], f: UiFourStar[]) => moveObjective(l, 2, 1, f);
+		expect(roles('w-c a-b', { c: 'featured', a: 'none', b: 'off-banner' }, into)).toBe(
+			'w-a-c b = off-banner featured featured none'
+		);
+		// A phase moved whole keeps its first card.
+		const whole = (l: UiObjective[]) => movePhase(l, 1, 0);
+		expect(roles('x a-b', set, whole)).toBe('a-b x = featured featured none');
 	});
 });
 
