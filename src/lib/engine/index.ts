@@ -5,7 +5,6 @@ export {
 	FEATURED_COUNT,
 	FOUR_STAR_ROLES,
 	fourStarName,
-	phaseLinks,
 	validatePlan
 } from './plan/normalize';
 export { computeFourStars, finish, fourStarTask, type FourStarTask } from './plan/fourstar';

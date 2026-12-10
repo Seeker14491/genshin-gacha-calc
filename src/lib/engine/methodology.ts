@@ -164,7 +164,7 @@ export function fourStarFacts(banner: PityBanner): FourStarFacts {
  * `t` is the share of other characters at C6. Updated from each release run; `scale` is its
  * VALIDATE_SCALE (each scenario runs scale × 1–2 million times). The rows of one card with several
  * targets come from a release run of those scenarios alone (2026-12-09), and so do those of cards
- * linked to one phase (2026-12-10); the rest from 2026-12-05.
+ * on one phase (2026-12-10); the rest from 2026-12-05.
  */
 export const STARGLITTER_VALIDATION: {
 	scale: number;
@@ -189,9 +189,9 @@ export const STARGLITTER_VALIDATION: {
 		{ plan: 'C6', t: 0.5, maxGap: 0.035, sigma: 0.015 },
 		{ plan: 'C6', t: 1, maxGap: 0.036, sigma: 0.012 },
 		{ plan: 'C6, then R5', t: 0, maxGap: 0.081, sigma: 0.016 },
-		{ plan: 'C0, then C0 linked to its phase', t: 0, maxGap: 0.041, sigma: 0.016 },
-		{ plan: 'C0, then C0 linked to its phase', t: 0.5, maxGap: 0.02, sigma: 0.013 },
-		{ plan: 'C6, then C6 linked to its phase, counter 0', t: 0, maxGap: 0.067, sigma: 0.022 },
+		{ plan: 'C0, then C0 on one phase', t: 0, maxGap: 0.041, sigma: 0.016 },
+		{ plan: 'C0, then C0 on one phase', t: 0.5, maxGap: 0.02, sigma: 0.013 },
+		{ plan: 'C6, then C6 on one phase, counter 0', t: 0, maxGap: 0.067, sigma: 0.022 },
 		{ plan: 'C6, then R5, 40 4★ characters', t: 0, maxGap: 0.081, sigma: 0.016 },
 		{
 			plan: 'C2, then R1, 20 standard 5★s and 99 4★ characters',

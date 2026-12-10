@@ -3,6 +3,15 @@
 	// too) or with the ↑/↓ buttons. While dragging, the card follows the pointer and the cards it
 	// passes slide out of its way; the list itself only reorders on release, so the handle keeps its
 	// pointer capture throughout.
+	//
+	// While anything reads them (PLAN.md §1.7), the cards show their phases. A card alone is a phase
+	// of its own, unframed; cards on one phase sit in one frame, close together, under a header with
+	// the phase's number (counting every phase) and its own drag handle and ↑/↓, which move the whole
+	// phase past the phases around it.
+	// Between phases a wider gap holds "Same phase"; between two cards of a phase a button on the
+	// narrow gap splits it there. The list stays one flat list of cards, so a frame is drawn in
+	// pieces (each card's part of it, and the gap above a card joined to the one before), and a
+	// dragged phase is its cards moving together.
 	import { untrack } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { store } from '#lib/state/plan.svelte.js';
@@ -11,6 +20,8 @@
 		firstWeaponIndex,
 		MAX_OBJECTIVES,
 		objectiveTitle,
+		phaseRuns,
+		phasesRead,
 		sameBannerHints
 	} from '#lib/state/schema.js';
 	import { objectiveColor } from '../charts/palette';
@@ -28,16 +39,22 @@
 	/** Auto-scroll when the pointer is this close to the top or bottom of the window. */
 	const EDGE_PX = 56;
 
+	/**
+	 * A drag moves one unit among the others: a card among the cards, or a phase among the phases.
+	 * Units are counted by their place, and each card's unit is `unitOf`.
+	 */
 	interface Drag {
-		id: string;
+		/** A phase and its cards, not one card. */
+		phase: boolean;
 		pointer: number;
+		unitOf: number[];
 		from: number;
-		/** Where the card would land on release. */
+		/** Where the unit would land on release. */
 		to: number;
-		/** Card tops and bottoms at the start, in page coordinates. */
+		/** Unit tops and bottoms at the start, in page coordinates. */
 		tops: number[];
 		bottoms: number[];
-		/** How far the cards it passes slide: its height plus the gap. */
+		/** How far the units it passes slide: its height plus the gap. */
 		shift: number;
 		/** Pointer at the start and now, in page coordinates. */
 		startY: number;
@@ -46,10 +63,10 @@
 	}
 	let drag = $state<Drag | null>(null);
 	/**
-	 * The card just released, kept above the others while it lands. `slide`: it was dropped where it
-	 * started, so a CSS transition takes it back (a moved card lands through `flip` instead).
+	 * The cards just released, kept above the others while they land. `slide`: dropped where they
+	 * started, so a CSS transition takes them back (moved cards land through `flip` instead).
 	 */
-	let landing = $state<{ id: string; slide: boolean } | null>(null);
+	let landing = $state<{ ids: string[]; slide: boolean } | null>(null);
 	let landTimer: ReturnType<typeof setTimeout> | undefined;
 	let scrollFrame = 0;
 
@@ -57,15 +74,26 @@
 	const firstWeapon = $derived(firstWeaponIndex(store.plan));
 	const firstChronicled = $derived(firstChronicledIndex(store.plan));
 	const hints = $derived(sameBannerHints(store.plan));
-	/** Each card's previous character card, or −1. */
-	const previousCharacter = $derived.by(() => {
-		let last = -1;
-		return objectives.map((o, i) => {
-			const prev = last;
-			if (o.kind === 'character') last = i;
-			return prev;
-		});
-	});
+	const showPhases = $derived(phasesRead(store.plan));
+	const runs = $derived(phaseRuns(objectives));
+	/**
+	 * Each card's place in its phase's frame, while shown: `joined` to the card above, the frame's
+	 * `first` and `last` card, and its phase's place in `runs`. A card alone on its phase has no frame.
+	 */
+	const frames = $derived(
+		runs.flatMap(({ start, end }, phase) => {
+			const framed = showPhases && end > start;
+			return Array.from({ length: end - start + 1 }, (_, k) => ({
+				joined: framed && k > 0,
+				framed,
+				first: framed && k === 0,
+				last: framed && start + k === end,
+				phase
+			}));
+		})
+	);
+	/** A phase's frame, outset so its cards line up with those on phases of their own. */
+	const FRAME = '-mx-2.5 border-x border-muted/30 bg-sunken px-[9px]';
 	const WISH = {
 		character: 'Character Event',
 		weapon: 'Weapon Event',
@@ -74,23 +102,25 @@
 
 	const title = (i: number) => objectiveTitle(objectives[i], i);
 
-	/** The dragged card's offset, kept within the list. */
+	/** The dragged unit's offset, kept within the list. */
 	function dragOffset(d: Drag): number {
 		const n = d.tops.length;
 		const dy = d.y - d.startY;
 		return Math.min(d.bottoms[n - 1] - d.bottoms[d.from], Math.max(d.tops[0] - d.tops[d.from], dy));
 	}
 
-	function offsetOf(i: number, id: string): number {
+	/** Card `i`'s offset while dragging: with its unit, or out of the dragged one's way. */
+	function offsetOf(i: number): number {
 		const d = drag;
 		if (!d) return 0;
-		if (id === d.id) return dragOffset(d);
-		if (d.from < i && i <= d.to) return -d.shift;
-		if (d.to <= i && i < d.from) return d.shift;
+		const u = d.unitOf[i];
+		if (u === d.from) return dragOffset(d);
+		if (d.from < u && u <= d.to) return -d.shift;
+		if (d.to <= u && u < d.from) return d.shift;
 		return 0;
 	}
 
-	/** A card moves past a neighbor once its leading edge crosses the neighbor's middle. */
+	/** A unit moves past a neighbor once its leading edge crosses the neighbor's middle. */
 	function update(d: Drag) {
 		const dy = dragOffset(d);
 		const mid = (j: number) => (d.tops[j] + d.bottoms[j]) / 2;
@@ -100,26 +130,32 @@
 		d.to = to;
 	}
 
-	function onDown(e: PointerEvent, id: string) {
+	/** Starts dragging card `index`, or with `phase` the phase that card starts. */
+	function onDown(e: PointerEvent, index: number, phase: boolean) {
 		if (e.button !== 0 || drag || !list) return;
 		e.preventDefault();
 		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 		const rects = [...list.querySelectorAll<HTMLElement>(':scope > li')].map((el) =>
 			el.getBoundingClientRect()
 		);
-		const from = objectives.findIndex((o) => o.id === id);
-		const gap = rects.length > 1 ? rects[1].top - rects[0].bottom : 0;
+		const units = phase ? runs : objectives.map((_, i) => ({ start: i, end: i }));
+		const unitOf = units.flatMap(({ start, end }, u) => Array(end - start + 1).fill(u));
+		const tops = units.map((u) => rects[u.start].top + scrollY);
+		const bottoms = units.map((u) => rects[u.end].bottom + scrollY);
+		const from = unitOf[index];
+		const gap = units.length > 1 ? tops[1] - bottoms[0] : 0;
 		const y = e.clientY + scrollY;
 		clearTimeout(landTimer);
 		landing = null;
 		drag = {
-			id,
+			phase,
 			pointer: e.pointerId,
+			unitOf,
 			from,
 			to: from,
-			tops: rects.map((r) => r.top + scrollY),
-			bottoms: rects.map((r) => r.bottom + scrollY),
-			shift: rects[from].height + gap,
+			tops,
+			bottoms,
+			shift: bottoms[from] - tops[from] + gap,
 			startY: y,
 			y,
 			clientY: e.clientY
@@ -164,18 +200,22 @@
 	}
 
 	/**
-	 * Ends the drag, moving the card when `drop`. The new order and the cleared offsets land in one
-	 * update, so the `flip` animation takes the dropped card from under the pointer to its place and
-	 * leaves the others where they already slid to.
+	 * Ends the drag, moving the unit when `drop`. The new order and the cleared offsets land in one
+	 * update, so the `flip` animation takes the dropped cards from under the pointer to their place
+	 * and leaves the others where they already slid to.
 	 */
 	function end(drop: boolean) {
 		const d = drag;
 		if (!d) return;
 		stopListening();
 		drag = null;
+		const ids = objectives.filter((_, i) => d.unitOf[i] === d.from).map((o) => o.id);
 		const moved = drop && d.to !== d.from;
-		if (moved) store.move(d.from, d.to);
-		landing = { id: d.id, slide: !moved };
+		if (moved) {
+			if (d.phase) store.movePhase(d.from, d.to);
+			else store.move(d.from, d.to);
+		}
+		landing = { ids, slide: !moved };
 		landTimer = setTimeout(() => (landing = null), SLIDE_MS);
 	}
 
@@ -197,18 +237,48 @@
 		void order;
 		untrack(() => end(false));
 	});
-	function moveBy(i: number, d: number) {
-		store.move(i, i + d);
-		// Moving the card's DOM node drops focus: put it back on the same button, or on the other
-		// one when the card reached the end of the list.
-		const dirs = d < 0 ? ['up', 'down'] : ['down', 'up'];
+
+	/**
+	 * Moving a card's DOM node drops focus, and a button can change for another: once the list has
+	 * updated, focus the first enabled one of `selectors` on card `id`.
+	 */
+	function refocus(id: string, selectors: string[]) {
 		requestAnimationFrame(() => {
-			const card = list?.querySelectorAll<HTMLElement>(':scope > li')[i + d];
-			for (const dir of dirs) {
-				const b = card?.querySelector<HTMLButtonElement>(`[data-dir="${dir}"]`);
+			const li = list?.querySelector(`:scope > li[data-objective="${CSS.escape(id)}"]`);
+			for (const s of selectors) {
+				const b = li?.querySelector<HTMLButtonElement>(s);
 				if (b && !b.disabled) return b.focus();
 			}
 		});
+	}
+
+	/** The focus stays on the same button, or on the other one when the card reached the end. */
+	function moveBy(i: number, d: number) {
+		const id = objectives[i].id;
+		store.move(i, i + d);
+		const dirs = d < 0 ? ['up', 'down'] : ['down', 'up'];
+		refocus(
+			id,
+			dirs.map((dir) => `[data-dir="${dir}"]`)
+		);
+	}
+
+	/** As `moveBy`, for phase `phase`, whose header is on its first card. */
+	function movePhaseBy(phase: number, d: number) {
+		const id = objectives[runs[phase].start].id;
+		store.movePhase(phase, phase + d);
+		const dirs = d < 0 ? ['up', 'down'] : ['down', 'up'];
+		refocus(
+			id,
+			dirs.map((dir) => `[data-phase-dir="${dir}"]`)
+		);
+	}
+
+	/** Joined or split, the gap above the card has the other button: the focus goes to it. */
+	function setJoined(i: number, joined: boolean) {
+		const id = objectives[i].id;
+		store.setPhaseJoined(i, joined);
+		refocus(id, ['[data-gap]']);
 	}
 
 	/** The focus stays in the list: on the remove button in the card's place, or "+ Character". */
@@ -222,20 +292,63 @@
 	}
 </script>
 
+{#snippet handle(label: string, index: number, phase: boolean)}
+	<button
+		type="button"
+		class="btn-icon shrink-0 cursor-grab touch-none active:cursor-grabbing"
+		aria-label={label}
+		onpointerdown={(e) => onDown(e, index, phase)}
+		onpointermove={onMove}
+		onpointerup={(e) => e.pointerId === drag?.pointer && end(true)}
+		onpointercancel={(e) => e.pointerId === drag?.pointer && end(false)}
+		onlostpointercapture={(e) => e.pointerId === drag?.pointer && end(false)}
+	>
+		<svg viewBox="0 0 16 16" class="size-4" fill="currentColor" aria-hidden="true">
+			<circle cx="5.5" cy="4" r="1.3" /><circle cx="10.5" cy="4" r="1.3" /><circle
+				cx="5.5"
+				cy="8"
+				r="1.3"
+			/><circle cx="10.5" cy="8" r="1.3" /><circle cx="5.5" cy="12" r="1.3" /><circle
+				cx="10.5"
+				cy="12"
+				r="1.3"
+			/>
+		</svg>
+	</button>
+{/snippet}
+
+{#snippet chain(broken: boolean, cls: string)}
+	<svg
+		viewBox="0 0 24 24"
+		class={cls}
+		fill="none"
+		stroke="currentColor"
+		stroke-width="2"
+		stroke-linecap="round"
+		aria-hidden="true"
+	>
+		{#if broken}
+			<path d="M15 7h2a5 5 0 0 1 0 10h-2m-6 0H7A5 5 0 0 1 7 7h2" />
+		{:else}
+			<path d="M9 17H7A5 5 0 0 1 7 7h2m6 0h2a5 5 0 1 1 0 10h-2M8 12h8" />
+		{/if}
+	</svg>
+{/snippet}
+
 <section class="space-y-3" aria-labelledby="objectives-title">
 	<h2 id="objectives-title" class="text-base font-semibold">Objectives</h2>
 
-	<ol bind:this={list} class="space-y-3">
+	<ol bind:this={list} class={[!showPhases && 'space-y-3']}>
 		{#each objectives as o, i (o.id)}
-			{@const offset = offsetOf(i, o.id)}
-			{@const held = drag?.id === o.id}
+			{@const offset = offsetOf(i)}
+			{@const held = drag !== null && drag.unitOf[i] === drag.from}
+			{@const lands = landing?.ids.includes(o.id)}
+			{@const frame = frames[i]}
 			<li
 				animate:flip={{ duration: SLIDE_MS }}
 				class={[
-					'series card border-l-4 border-l-(--s) p-0',
-					held && 'shadow-lg ring-2 ring-accent',
-					(held || landing?.id === o.id) && 'relative z-10',
-					((drag && !held) || (landing?.id === o.id && landing.slide)) &&
+					(held || lands) && 'relative z-10',
+					((drag && !held) || (lands && landing?.slide)) &&
 						'transition-transform duration-150 motion-reduce:transition-none'
 				]}
 				style:transform={offset ? `translateY(${offset}px)` : undefined}
@@ -243,73 +356,129 @@
 				style:--sd={objectiveColor(i).dark}
 				data-objective={o.id}
 			>
-				<div class="flex items-center gap-1 border-b border-line px-2 py-1.5">
-					<button
-						type="button"
-						class="btn-icon cursor-grab touch-none active:cursor-grabbing"
-						aria-label="Drag to reorder {title(i)}"
-						onpointerdown={(e) => onDown(e, o.id)}
-						onpointermove={onMove}
-						onpointerup={(e) => e.pointerId === drag?.pointer && end(true)}
-						onpointercancel={(e) => e.pointerId === drag?.pointer && end(false)}
-						onlostpointercapture={(e) => e.pointerId === drag?.pointer && end(false)}
-					>
-						<svg viewBox="0 0 16 16" class="size-4" fill="currentColor" aria-hidden="true">
-							<circle cx="5.5" cy="4" r="1.3" /><circle cx="10.5" cy="4" r="1.3" /><circle
-								cx="5.5"
-								cy="8"
-								r="1.3"
-							/><circle cx="10.5" cy="8" r="1.3" /><circle cx="5.5" cy="12" r="1.3" /><circle
-								cx="10.5"
-								cy="12"
-								r="1.3"
-							/>
-						</svg>
-					</button>
-					<span class="text-xs font-semibold text-muted tabular-nums">{i + 1}</span>
-					<span class="min-w-0 flex-1 truncate text-sm font-medium">
-						<span class="sr-only">{`Objective ${i + 1}: `}</span>{title(i)}
-						<span class="ml-1 text-xs font-normal text-muted">{WISH[o.kind]}</span>
-					</span>
-					<button
-						type="button"
-						class="btn-icon"
-						data-dir="up"
-						aria-label="Move {title(i)} up"
-						disabled={i === 0}
-						onclick={() => moveBy(i, -1)}
-					>
-						↑
-					</button>
-					<button
-						type="button"
-						class="btn-icon"
-						data-dir="down"
-						aria-label="Move {title(i)} down"
-						disabled={i === objectives.length - 1}
-						onclick={() => moveBy(i, 1)}
-					>
-						↓
-					</button>
-					<button
-						type="button"
-						class="btn-icon hover:text-danger"
-						aria-label="Remove {title(i)}"
-						data-remove
-						onclick={() => remove(i)}
-					>
-						✕
-					</button>
-				</div>
-				<div class="p-4">
-					{#if o.kind === 'character'}
-						<CharacterCard index={i} previous={previousCharacter[i]} />
-					{:else if o.kind === 'chronicled'}
-						<ChronicledCard index={i} firstChronicled={i === firstChronicled} />
-					{:else}
-						<WeaponCard index={i} firstWeapon={i === firstWeapon} sameBanner={hints.has(i)} />
+				{#if frame.joined}
+					<!-- Within a phase: a narrow gap, the button that splits the phase there across it. A
+					     card dragged on its own leaves its gap behind. -->
+					<div class={['relative h-2', FRAME, held && !drag?.phase && 'invisible']}>
+						<button
+							type="button"
+							class="group absolute top-1/2 left-1/2 z-10 inline-flex size-6 -translate-1/2 items-center justify-center rounded-full border border-line bg-surface text-muted shadow-xs hover:text-ink"
+							aria-label="Split phase between {title(i - 1)} and {title(i)}"
+							title="Split phase"
+							data-gap
+							onclick={() => setJoined(i, false)}
+						>
+							{@render chain(false, 'size-3.5 group-hover:hidden group-focus-visible:hidden')}
+							{@render chain(true, 'hidden size-3.5 group-hover:block group-focus-visible:block')}
+						</button>
+					</div>
+				{:else if showPhases && i > 0}
+					<!-- Between phases. -->
+					<div class={['flex h-10 items-center justify-center', held && 'invisible']}>
+						<button
+							type="button"
+							class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-muted hover:bg-line hover:text-ink"
+							aria-label="Same phase: {title(i - 1)} and {title(i)}"
+							data-gap
+							onclick={() => setJoined(i, true)}
+						>
+							{@render chain(false, 'size-3.5')}
+							Same phase
+						</button>
+					</div>
+				{/if}
+				<div
+					class={[
+						frame.framed && FRAME,
+						frame.first && 'rounded-t-xl border-t',
+						frame.last && 'rounded-b-xl border-b pb-2.5'
+					]}
+				>
+					{#if frame.first}
+						{@const { start, end } = runs[frame.phase]}
+						<div class="flex items-center gap-1 py-1">
+							{@render handle(`Drag to reorder phase ${frame.phase + 1}`, i, true)}
+							<span class="min-w-0 flex-1 text-sm font-medium">
+								{`Phase ${frame.phase + 1}`}<span class="sr-only">
+									{`: objectives ${start + 1} to ${end + 1}`}
+								</span>
+							</span>
+							<button
+								type="button"
+								class="btn-icon shrink-0"
+								data-phase-dir="up"
+								aria-label="Move phase {frame.phase + 1} up"
+								disabled={frame.phase === 0}
+								onclick={() => movePhaseBy(frame.phase, -1)}
+							>
+								↑
+							</button>
+							<button
+								type="button"
+								class="btn-icon shrink-0"
+								data-phase-dir="down"
+								aria-label="Move phase {frame.phase + 1} down"
+								disabled={frame.phase === runs.length - 1}
+								onclick={() => movePhaseBy(frame.phase, 1)}
+							>
+								↓
+							</button>
+						</div>
 					{/if}
-					<FieldIssues issues={store.issuesAt(`objectives.${i}.id`)} />
+					<div
+						class={[
+							'series card border-l-4 border-l-(--s) p-0',
+							held && !drag?.phase && 'shadow-lg ring-2 ring-accent'
+						]}
+					>
+						<div class="flex items-center gap-1 border-b border-line px-2 py-1.5">
+							{@render handle(`Drag to reorder ${title(i)}`, i, false)}
+							<span class="text-xs font-semibold text-muted tabular-nums">{i + 1}</span>
+							<span class="min-w-0 flex-1 truncate text-sm font-medium">
+								<span class="sr-only">{`Objective ${i + 1}: `}</span>{title(i)}
+								<span class="ml-1 text-xs font-normal text-muted">{WISH[o.kind]}</span>
+							</span>
+							<button
+								type="button"
+								class="btn-icon"
+								data-dir="up"
+								aria-label="Move {title(i)} up"
+								disabled={i === 0}
+								onclick={() => moveBy(i, -1)}
+							>
+								↑
+							</button>
+							<button
+								type="button"
+								class="btn-icon"
+								data-dir="down"
+								aria-label="Move {title(i)} down"
+								disabled={i === objectives.length - 1}
+								onclick={() => moveBy(i, 1)}
+							>
+								↓
+							</button>
+							<button
+								type="button"
+								class="btn-icon hover:text-danger"
+								aria-label="Remove {title(i)}"
+								data-remove
+								onclick={() => remove(i)}
+							>
+								✕
+							</button>
+						</div>
+						<div class="p-4">
+							{#if o.kind === 'character'}
+								<CharacterCard index={i} />
+							{:else if o.kind === 'chronicled'}
+								<ChronicledCard index={i} firstChronicled={i === firstChronicled} />
+							{:else}
+								<WeaponCard index={i} firstWeapon={i === firstWeapon} sameBanner={hints.has(i)} />
+							{/if}
+							<FieldIssues issues={store.issuesAt(`objectives.${i}.id`)} />
+						</div>
+					</div>
 				</div>
 			</li>
 		{/each}

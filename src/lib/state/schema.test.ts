@@ -5,17 +5,21 @@ import {
 	counter2Setting,
 	defaultPlan,
 	fourStarRole,
-	keepingPhases,
 	MAX_BUDGET_AMOUNT,
 	MAX_BUDGET_PARTS,
 	MAX_FOUR_STARS,
 	milestoneChips,
+	moveObjective,
+	movePhase,
 	newBudgetPart,
 	newCharacter,
 	newChronicled,
 	newFourStar,
 	newWeapon,
 	partFor,
+	phaseOf,
+	phaseRuns,
+	removeObjective,
 	sameBannerHints,
 	sanitizePlan,
 	toPlanInput,
@@ -23,7 +27,6 @@ import {
 	MAX_OBJECTIVES,
 	type UiBudgetPart,
 	type UiChronicled,
-	type UiFourStar,
 	type UiObjective,
 	type UiPlan,
 	type UiWeapon
@@ -341,19 +344,23 @@ describe('budget from currency', () => {
 		expect(uiIssues(p).map((i) => i.code)).toEqual(['too-many-four-stars']);
 	});
 
-	it('sends a phase link from the second character card on, while Starglitter mode or a 4★ reads it', () => {
+	it('links a character card to the previous one on its phase, while Starglitter mode or a 4★ reads it', () => {
 		const p = defaultPlan();
-		const a = { ...newCharacter(), samePhase: true };
-		const w = newWeapon([a.id]);
-		const b = { ...newCharacter([a.id, w.id]), samePhase: true };
+		const a = newCharacter();
+		const w = { ...newWeapon([a.id]), phaseJoined: true };
+		const b = { ...newCharacter([a.id, w.id]), phaseJoined: true };
 		const c = newCharacter([a.id, w.id, b.id]);
 		p.objectives = [a, w, b, c];
 		const sent = () => toPlanInput(p).objectives.map((o) => 'samePhase' in o && o.samePhase);
 		expect(sent()).toEqual([false, false, false, false]);
 		p.budget.starglitter.on = true;
-		// The first card has no earlier one, and a weapon card in between doesn't break the link.
+		// A weapon card on the phase doesn't break the link; a card on a phase of its own has none.
 		expect(sent()).toEqual([false, false, true, false]);
 		expect(validatePlan(toPlanInput(p))).toEqual([]);
+		// The weapon card on a phase of its own splits the two.
+		w.phaseJoined = false;
+		expect(sent()).toEqual([false, false, false, false]);
+		w.phaseJoined = true;
 
 		// A linked card features the same 4★s: it takes the role of the card it links to.
 		p.budget.starglitter.on = false;
@@ -367,74 +374,10 @@ describe('budget from currency', () => {
 		]);
 		expect(toPlanInput(p).fourStars![0].roles?.[b.id]).toBe('none');
 		expect(validatePlan(toPlanInput(p))).toEqual([]);
-		// Linked to a linked card, it follows the chain.
-		c.samePhase = true;
+		// Three on one phase: each links to the one before, back to the first.
+		c.phaseJoined = true;
+		expect(sent()).toEqual([false, false, true, true]);
 		expect(fourStarRole(p, p.fourStars[0], 3)).toBe('none');
-	});
-
-	it('keeps each character card on its phase as cards move or go', () => {
-		const ids: string[] = [];
-		const card = (samePhase = false) => {
-			const c = { ...newCharacter(ids), samePhase };
-			ids.push(c.id);
-			return c;
-		};
-		/** Each card's link after `edit` runs on `list` through `keepingPhases`. */
-		const links = (list: UiObjective[], edit: (l: UiObjective[]) => unknown) => {
-			keepingPhases({ ...defaultPlan(), objectives: list }, () => edit(list));
-			return list.map((o) => (o.kind === 'character' ? o.samePhase : null));
-		};
-		const [a, b, c, d] = [card(), card(), card(true), card(true)];
-		const w = newWeapon(ids);
-		const abcd = () => [{ ...a }, { ...b }, { ...c }, { ...d }];
-
-		// A | B, C: removing B leaves C on its own phase, not A's.
-		expect(links([a, b, { ...c }], (l) => l.splice(1, 1))).toEqual([false, false]);
-		// A, B, C on one phase: C stays on it, linked to A now.
-		const ab = [a, { ...b, samePhase: true }, { ...c }];
-		expect(links(ab, (l) => l.splice(1, 1))).toEqual([false, true]);
-
-		// A | B, C, D. B moved first: A comes between B and C, so C can't link to B; D still links to C.
-		expect(links(abcd(), (l) => l.unshift(l.splice(1, 1)[0]))).toEqual([false, false, false, true]);
-		// C moved first: B follows A now, and D links to B.
-		expect(links(abcd(), (l) => l.unshift(l.splice(2, 1)[0]))).toEqual([false, false, false, true]);
-		// A moved last: B, C, D stay linked.
-		expect(links(abcd(), (l) => l.push(l.splice(0, 1)[0]))).toEqual([false, true, true, false]);
-
-		// A weapon card moving between linked cards changes nothing, and the first card's unread
-		// link is cleared.
-		const awb = [{ ...a, samePhase: true }, w, { ...b, samePhase: true }];
-		expect(links(awb, (l) => l.push(l.splice(1, 1)[0]))).toEqual([false, true, null]);
-	});
-
-	it("keeps a phase's tracked 4★ roles when its first card moves or goes", () => {
-		const p = defaultPlan();
-		const [x] = p.objectives;
-		const a = newCharacter([x.id]);
-		const b = { ...newCharacter([x.id, a.id]), samePhase: true };
-		const roles = () => p.objectives.map((_, i) => fourStarRole(p, p.fourStars[0], i));
-		const f = (roles: UiFourStar['roles']) => ({ ...newFourStar(), id: 'f', roles });
-		// B reads A's role; its own is left from before it was linked.
-		p.objectives = [x, { ...a }, { ...b }];
-		p.fourStars = [f({ [x.id]: 'none', [a.id]: 'featured', [b.id]: 'none' })];
-		expect(roles()).toEqual(['none', 'featured', 'featured']);
-
-		// B moved before A takes the phase's role.
-		keepingPhases(p, () => p.objectives.splice(1, 0, p.objectives.splice(2, 1)[0]));
-		expect(p.objectives.map((o) => o.id)).toEqual([x.id, b.id, a.id]);
-		expect(roles()).toEqual(['none', 'featured', 'featured']);
-		// B removed: A takes it back, whatever it had set while linked.
-		p.fourStars[0].roles[a.id] = 'none';
-		keepingPhases(p, () => p.objectives.splice(1, 1));
-		expect(roles()).toEqual(['none', 'featured']);
-
-		// With no role set on the phase, the card that comes first takes the default too.
-		p.objectives = [x, { ...a }, { ...b }];
-		p.fourStars = [f({ [x.id]: 'none', [b.id]: 'none' })];
-		expect(roles()).toEqual(['none', 'off-banner', 'off-banner']);
-		keepingPhases(p, () => p.objectives.splice(1, 0, p.objectives.splice(2, 1)[0]));
-		expect(roles()).toEqual(['none', 'off-banner', 'off-banner']);
-		expect(Object.hasOwn(p.fourStars[0].roles, b.id)).toBe(false);
 	});
 
 	it('keeps tracked 4★s, their roles only on objectives they can take', () => {
@@ -745,6 +688,80 @@ describe('cards', () => {
 	});
 });
 
+describe('phases', () => {
+	/** Cards named by letter, a `-` joining a card to the one before: 'a-b c' is a and b on one phase. */
+	function cards(spec: string): UiObjective[] {
+		const out: UiObjective[] = [];
+		for (const m of spec.matchAll(/(-?)(\w)/g))
+			out.push({ ...newCharacter(), id: m[2], phaseJoined: m[1] === '-' });
+		return out;
+	}
+	const spell = (list: UiObjective[]) =>
+		list.map((o, i) => (i === 0 ? '' : o.phaseJoined ? '-' : ' ') + o.id).join('');
+	const moved = (spec: string, from: number, to: number) => {
+		const list = cards(spec);
+		moveObjective(list, from, to);
+		return spell(list);
+	};
+
+	it('numbers the phases in plan order, and lists each by its first and last card', () => {
+		expect(phaseOf(cards('a-b c d-e-f'))).toEqual([0, 0, 1, 2, 2, 2]);
+		expect(phaseRuns(cards('a-b c d-e-f'))).toEqual([
+			{ start: 0, end: 1 },
+			{ start: 2, end: 2 },
+			{ start: 3, end: 5 }
+		]);
+	});
+
+	it('moves a phase past the phases around it, a card alone being one', () => {
+		const movedPhase = (spec: string, from: number, to: number) => {
+			const list = cards(spec);
+			movePhase(list, from, to);
+			return spell(list);
+		};
+		expect(movedPhase('a-b c d-e', 0, 1)).toBe('c a-b d-e');
+		expect(movedPhase('a-b c d-e', 0, 2)).toBe('c d-e a-b');
+		expect(movedPhase('a-b c d-e', 2, 1)).toBe('a-b d-e c');
+		expect(movedPhase('a-b c d-e', 2, 0)).toBe('d-e a-b c');
+		expect(movedPhase('a-b c d-e', 1, 3)).toBe('a-b c d-e');
+	});
+
+	it('moves a card within its phase, and takes it out past either end', () => {
+		expect(moved('a-b-c d', 2, 1)).toBe('a-c-b d');
+		expect(moved('a-b-c d', 2, 0)).toBe('c-a-b d');
+		expect(moved('x a-b-c', 1, 0)).toBe('a x b-c');
+		expect(moved('a-b-c x', 2, 3)).toBe('a-b x c');
+		// The ↑ button, step by step: to the top of its phase, then out past the card above.
+		expect(moved('x a-b', 2, 1)).toBe('x b-a');
+		expect(moved('x b-a', 1, 0)).toBe('b x a');
+	});
+
+	it('joins the phase a card lands inside, and is on its own between two phases', () => {
+		expect(moved('a-b x', 2, 1)).toBe('a-x-b');
+		expect(moved('x a-b', 0, 1)).toBe('a-x-b');
+		expect(moved('a-b c-d x', 4, 2)).toBe('a-b x c-d');
+		// Dropped from one phase into another, or past its end.
+		expect(moved('a-b c-d', 1, 2)).toBe('a c-b-d');
+		expect(moved('a-b c-d', 0, 2)).toBe('b c-a-d');
+		expect(moved('a-b c-d', 1, 3)).toBe('a c-d b');
+		// Two cards, each alone: they swap, still apart.
+		expect(moved('a b', 0, 1)).toBe('b a');
+	});
+
+	it('keeps the cards on either side of a removed one joined only if it was joined to both', () => {
+		const removed = (spec: string, i: number) => {
+			const list = cards(spec);
+			const o = removeObjective(list, i);
+			return `${o.id}: ${spell(list)}`;
+		};
+		expect(removed('a-b-c', 1)).toBe('b: a-c');
+		expect(removed('a-b c', 1)).toBe('b: a c');
+		expect(removed('a b-c', 1)).toBe('b: a c');
+		expect(removed('a-b c', 0)).toBe('a: b c');
+		expect(removed('a b-c', 2)).toBe('c: a b');
+	});
+});
+
 describe('sanitizing saved and shared JSON', () => {
 	it('round-trips a valid plan', () => {
 		const p = withWeapons({ secondary: { name: 'B', current: 0, target: 1 } });
@@ -799,19 +816,17 @@ describe('sanitizing saved and shared JSON', () => {
 		expect(s.history).toEqual({ results: ['featured'], sinceV5: true, lostBeforeV5: null });
 	});
 
-	it('reads a phase link as off unless saved on', () => {
+	it('reads a card as joined to the phase above only if saved so, never the first', () => {
 		const got = sanitizePlan({
 			objectives: [
-				{ kind: 'character', samePhase: true },
-				{ kind: 'character', samePhase: 'yes' },
+				{ kind: 'character', phaseJoined: true },
+				{ kind: 'weapon', phaseJoined: true },
+				{ kind: 'chronicled', phaseJoined: true },
+				{ kind: 'character', phaseJoined: 'yes' },
 				{ kind: 'character' }
 			]
 		});
-		expect(got.objectives.map((o) => o.kind === 'character' && o.samePhase)).toEqual([
-			true,
-			false,
-			false
-		]);
+		expect(got.objectives.map((o) => o.phaseJoined)).toEqual([false, true, true, false, false]);
 	});
 
 	it('reads a Chronicled card field by field, with levels that fit its path', () => {

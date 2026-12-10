@@ -179,8 +179,8 @@
 					<p class="mt-1.5 text-sm text-muted">
 						<a class="link" href="#starglitter">Starglitter mode</a> uses a fast approximation. It
 						stayed within {worstGap.toFixed(3)} percentage points of a full pull-by-pull simulation on
-						every tested plan whose objectives share no characters, or are two cards of one phase linked
-						back to back; other overlaps can be several points off.
+						every tested plan whose objectives share no characters, or are two character cards of one
+						phase back to back; other overlaps can be several points off.
 					</p>
 				</div>
 			</div>
@@ -859,23 +859,25 @@
 					a full pull-by-pull Monte Carlo simulator ({STARGLITTER_VALIDATION.scale}–{2 *
 						STARGLITTER_VALIDATION.scale} million runs each), the curves stay within
 					<strong>{worstGap.toFixed(3)} percentage points</strong> of the simulation whenever objectives
-					don't share characters, and for two cards of one phase linked back to back.
+					don't share characters, and for two character cards of one phase back to back.
 				</li>
 				<li>
 					<strong>Two characters from one phase:</strong> a phase's two Character Event Wishes feature
-					the same three 4★s. Turn on "Same phase as card N" on the second character's card, and the copies
-					of those 4★s pulled for the first count toward the second. Cards linked back to back are computed
-					as one, within the accuracy above. With a weapon or Chronicled card between them, the shared
-					4★s carry over without their tie to how many pulls the first card took, and the curves read
-					up to 0.3 percentage points low in our tests.
+					the same three 4★s. Put the two character cards on one phase ("Same phase" between the cards),
+					and the copies of those 4★s pulled for the first count toward the second, with those a weapon
+					card between them pulls off-banner. Two such cards back to back are computed as one, within
+					the accuracy above. With a weapon or Chronicled card between them, the shared 4★s carry over
+					without their tie to how many pulls the first card took, and the curves read up to 0.3 percentage
+					points low in our tests. A weapon card before the phase's first character card doesn't pass
+					its copies of the three on, which read about 0.3 points low too.
 				</li>
 				<li>
 					<strong>Watch out for other shared banners:</strong> the calculator assumes each Chronicled
-					card is its own wish, and that a character card not linked to a phase has its own three featured
-					4★s. If two cards share the same Chronicled Wish, or two character cards share a phase without
-					the link, the curves can be off by several percentage points either way: 0.3 to 7.2 in our tests,
-					and 11 on a Chronicled Wish with only two characters. Characters, or weapons, from one Chronicled
-					Wish belong on one card, which counts them together.
+					card is its own wish, and that a character card on a phase of its own has its own three featured
+					4★s. If two cards share the same Chronicled Wish, or two character cards of one phase aren't
+					put on it together, the curves can be off by several percentage points either way: 0.3 to 7.2
+					in our tests, and 11 on a Chronicled Wish with only two characters. Characters, or weapons,
+					from one Chronicled Wish belong on one card, which counts them together.
 				</li>
 				<li>
 					<strong>Guaranteed still means guaranteed.</strong> The "Guaranteed" threshold uses the
@@ -950,7 +952,7 @@
 					<p>
 						Below is the largest difference between Starglitter mode and the pull-by-pull simulator
 						across all {STARGLITTER_VALIDATION.rows.length} test plans (objectives that share no characters,
-						or two cards of one phase linked back to back):
+						or two character cards of one phase back to back):
 					</p>
 					<ScrollTable label="Starglitter mode against the simulation">
 						<table>
@@ -1142,8 +1144,8 @@
 				</li>
 				<li>
 					<strong>Shared wishes in Starglitter mode:</strong> each Chronicled card assumes its own wish.
-					Character cards of one phase share their featured 4★s only when linked, and exactly only back
-					to back.
+					Character cards share their featured 4★s only when put on one phase, and exactly only back to
+					back.
 				</li>
 				<li>
 					<strong>Lucky off-banner hits for another target:</strong> losing a 50/50 or missing on Chronicled

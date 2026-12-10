@@ -1712,14 +1712,16 @@ test('Starglitter mode counts refunds, in fates, and follows the slider', async 
 	await expect(row(page, 'Character 1 C0')).toContainText('99.99');
 });
 
-test("a character card linked to the previous one's phase shares its featured 4★s", async ({
-	page
-}) => {
+test('character cards on one phase share their featured 4★s', async ({ page }) => {
 	await open(page);
 	await page.getByRole('button', { name: '+ Character' }).click();
-	const link = page.getByRole('switch', { name: 'Same phase as card 1 (Character 1)' });
-	// Nothing reads the link without Starglitter mode or a tracked 4★.
-	await expect(link).toHaveCount(0);
+	const join = page.getByRole('button', { name: 'Same phase: Character 1 and Character 2' });
+	const split = page.getByRole('button', {
+		name: 'Split phase between Character 1 and Character 2'
+	});
+	const frame = page.getByText('Phase 1: objectives 1 to 2');
+	// Nothing reads the phases without Starglitter mode or a tracked 4★.
+	await expect(join).toHaveCount(0);
 	await page
 		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
 		.check({ force: true });
@@ -1732,15 +1734,17 @@ test("a character card linked to the previous one's phase shares its featured 4�
 		Number((await row(page, 'Character 2 C0').innerText()).match(/[\d.]+(?=%)/)![0]);
 	const apart = await chance();
 	// The first card's own copies of the featured three pay more on the second: its chance rises.
-	await expect(link).not.toBeChecked();
-	await link.check({ force: true });
+	await expect(frame).toHaveCount(0);
+	await join.click();
+	await expect(split).toBeFocused();
+	await expect(frame).toBeVisible();
 	await expect.poll(chance).toBeGreaterThan(apart);
 	const linked = await chance();
 
 	// Saved, and carried by a share link.
 	await page.waitForTimeout(400); // autosave debounce
 	await page.reload();
-	await expect(link).toBeChecked();
+	await expect(split).toBeVisible();
 	await expect.poll(chance).toBe(linked);
 	await page.getByRole('button', { name: 'Copy share link' }).click();
 	const url = await page.getByRole('textbox', { name: 'Share link' }).inputValue();
@@ -1748,28 +1752,99 @@ test("a character card linked to the previous one's phase shares its featured 4�
 	await other.goto(url);
 	await expect(results(other)).toBeVisible();
 	await expect(
-		other.getByRole('switch', { name: 'Same phase as card 1 (Character 1)' })
-	).toBeChecked();
+		other.getByRole('button', { name: 'Split phase between Character 1 and Character 2' })
+	).toBeVisible();
 	await other.close();
 
-	// Off Starglitter mode, a tracked 4★ reads it: its role there is card 1's.
+	// Off Starglitter mode, a tracked 4★ reads them: its role there is card 1's.
 	await page
 		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
 		.uncheck({ force: true });
-	await expect(link).toHaveCount(0);
+	await expect(split).toHaveCount(0);
+	await expect(frame).toHaveCount(0);
 	await page.getByRole('button', { name: '+ 4★' }).click();
-	await expect(link).toBeChecked();
+	await expect(split).toBeVisible();
 	const fourStars = page.getByRole('region', { name: 'Also count a 4★' });
 	await expect(
 		fourStars.getByRole('group', { name: '2. Character 2 · Character Event' })
 	).toHaveCount(0);
 	await expect(fourStars.getByText('Featured, as on card 1: the same phase')).toBeVisible();
-	await link.uncheck({ force: true });
+	await split.click();
+	await expect(join).toBeFocused();
 	await expect(
 		fourStars
 			.getByRole('group', { name: '2. Character 2 · Character Event' })
 			.getByRole('radio', { name: 'Off-banner' })
 	).toBeChecked();
+});
+
+test('a card moved with the buttons stays on its phase, and joins the one it lands inside', async ({
+	page
+}) => {
+	await open(page);
+	for (const name of ['B', 'C']) {
+		await page.getByRole('button', { name: '+ Character' }).click();
+		await page.getByRole('textbox', { name: 'Character', exact: true }).last().fill(name);
+	}
+	await page.getByRole('textbox', { name: 'Character', exact: true }).first().fill('A');
+	await page.getByRole('button', { name: '+ 4★' }).click();
+	const gaps = () =>
+		page
+			.getByRole('button', { name: /^(Same phase|Split phase)/ })
+			.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+	await page.getByRole('button', { name: 'Same phase: A and B' }).click();
+	expect(await gaps()).toEqual(['Split phase between A and B', 'Same phase: B and C']);
+	// C lands inside the phase of A and B, and stays on it up to the top.
+	await page.getByRole('button', { name: 'Move C up' }).click();
+	await expect.poll(gaps).toEqual(['Split phase between A and C', 'Split phase between C and B']);
+	await page.getByRole('button', { name: 'Move C up' }).click();
+	await expect.poll(gaps).toEqual(['Split phase between C and A', 'Split phase between A and B']);
+	await expect(page.getByText('Phase 1: objectives 1 to 3')).toBeVisible();
+	// Past its last card, B leaves it.
+	await page.getByRole('button', { name: 'Remove C' }).click();
+	await page.getByRole('button', { name: '+ Weapon' }).click();
+	await page.getByRole('button', { name: 'Move B down' }).click();
+	await expect.poll(gaps).toEqual(['Same phase: A and Weapon 2', 'Same phase: Weapon 2 and B']);
+});
+
+test('a phase is numbered among all phases, and moves as a whole by its buttons or its handle', async ({
+	page
+}) => {
+	await open(page);
+	for (const name of ['B', 'C']) {
+		await page.getByRole('button', { name: '+ Character' }).click();
+		await page.getByRole('textbox', { name: 'Character', exact: true }).last().fill(name);
+	}
+	await page.getByRole('textbox', { name: 'Character', exact: true }).first().fill('A');
+	await page.getByRole('button', { name: '+ 4★' }).click();
+	await page.getByRole('button', { name: 'Same phase: B and C' }).click();
+	const names = () =>
+		page
+			.getByRole('textbox', { name: 'Character', exact: true })
+			.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+	// A alone is phase 1, so B and C are phase 2.
+	await expect(page.getByText('Phase 2: objectives 2 to 3')).toBeVisible();
+
+	// ↑ takes the phase past A, the focus staying on its buttons.
+	await page.getByRole('button', { name: 'Move phase 2 up' }).click();
+	await expect.poll(names).toEqual(['B', 'C', 'A']);
+	await expect(page.getByRole('button', { name: 'Move phase 1 down' })).toBeFocused();
+	await expect(page.getByText('Phase 1: objectives 1 to 2')).toBeVisible();
+
+	// Its handle drags it, both cards together, back below A.
+	await page.waitForFunction(() => document.getAnimations().length === 0);
+	const cards = page.locator('[data-objective]');
+	const h = (await page.getByRole('button', { name: 'Drag to reorder phase 1' }).boundingBox())!;
+	const c = (await cards.nth(1).boundingBox())!;
+	const a = (await cards.nth(2).boundingBox())!;
+	const [x, y] = [h.x + h.width / 2, h.y + h.height / 2];
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x, y + a.y + a.height / 2 - (c.y + c.height) + 10, { steps: 8 });
+	await page.mouse.up();
+	await expect.poll(names).toEqual(['A', 'B', 'C']);
+	await expect(page.getByText('Phase 2: objectives 2 to 3')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Split phase between B and C' })).toBeVisible();
 });
 
 test('Starglitter mode takes newer Event pools under Advanced', async ({ page }) => {

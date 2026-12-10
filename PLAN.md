@@ -543,10 +543,12 @@ the Dawn Breeze 6 and 13 (12 on its first run), Heavenlit Prophecy (Lightrace) 5
   4★ list start at the slider's share maxed, apart from the standard 5★s, the Event banners' 4★s
   and any other Chronicled card. Copies pulled elsewhere never count toward them.
 - **One phase (phase 12, 2026-12-10).** A phase's two Character Event Wishes feature the same
-  three 4★ characters (7.2: Valeriy, Charlotte and Rosaria on both). A character objective can be
-  linked to the phase of the previous character objective (`samePhase`, "Same phase as card N" on
-  its card); weapon and Chronicled objectives in between don't break the link. On the first
-  character objective it is ignored, with a warning (`same-phase-first`). Linked objectives share
+  three 4★ characters (7.2: Valeriy, Charlotte and Rosaria on both). The planner groups its cards
+  into phases, runs of cards each joined to the one above (§4.2); a character card is then linked
+  to the previous character card on its phase. The engine takes the link as `samePhase` on a
+  character objective, to the previous character objective, weapon and Chronicled objectives in
+  between not breaking it. On the first character objective it is ignored, with a warning
+  (`same-phase-first`), which the planner never sends. Linked objectives share
   one trio, copies included, in the 4★ stream (§1.5), the support walk (§2.7), the simulator (§6)
   and a tracked 4★'s role (§1.8). Off by default, so saved plans and links read as before. Only
   the two character banners share the trio: the weapon banner features 4★ weapons, and its 4★
@@ -577,7 +579,8 @@ the Dawn Breeze 6 and 13 (12 on its first run), Heavenlit Prophecy (Lightrace) 5
   its 4★ list. Real plans overlap often: a character and their signature weapon can be two cards
   on one wish, and wishes hold standard 5★s (Jean, Diluc and Mona on the Mondstadt wish). A weapon
   objective before its phase's first character objective gives the trio copies the character
-  objective doesn't see, having no earlier one to link to. With an overlap the curves can be off by
+  objective doesn't see, even on one phase: links run from character objective to character
+  objective. With an overlap the curves can be off by
   several points either way. Measured with the overlap simulated
   (`SimOptions` in `sim/reference.ts`, where every target's copies carry across the plan; "Known
   limit: overlapping objectives" in `reference.validate.ts`, scale 1):
@@ -591,7 +594,7 @@ the Dawn Breeze 6 and 13 (12 on its first run), Heavenlit Prophecy (Lightrace) 5
   | A card of C0 + C0, then a third character's C0 on its own card, on one wish (5 and 4) | ½ | 2.7 pp high |
   | C1, R1, then C0 linked to the C1's phase (scale 10) | ¼ | 0.30 pp low |
   | C2, Chronicled C0, then C0 linked to the C2's phase (scale 10) | 0 | 0.30 pp low |
-  | R5 then C6 on one phase (no character objective before the weapon one to link to) | 0 | 0.27 pp low |
+  | R5 then C6 on one phase (the weapon card before the phase's first character card) | 0 | 0.27 pp low |
   | C0, then a Chronicled C0 that is a standard 5★ (Keqing) | 1 | 1.4 pp high |
 
   Before phase 12, C6 then C6 on one phase read 4.7 pp low; linked, back to back, it is within the
@@ -641,8 +644,9 @@ there are no odds of reaching a constellation and no pulling for the 4★ itself
 - **Chronicled:** the item drops only on a card whose wish lists it, at ½ / list size of each 4★
   (`CHRONICLED_POOL`, plus a 4★ weapon count for a tracked weapon).
 - A phase's two Character Event Wishes share the featured three, so the item is featured on both
-  cards. Linked to the previous character card's phase (phase 12, §1.7), a card takes that card's
-  role whatever is set on it, and counts once toward its 3 featured (`phaseLinks`).
+  cards. On the phase of an earlier character card (phase 12, §1.7), a character card takes the
+  previous one's role whatever is set on it, and counts once toward its 3 featured
+  (`characterPhaseLinks` in the planner, `phaseLinks` in the engine).
 
 **Checked against Paimon.moe** (`research/fourstar_items.py`; data as of 2026-10-19, 18 character
 and 17 weapon banners from 6.1 to 7.1):
@@ -1512,10 +1516,24 @@ it.
     on the Chronicled Wish), Unknown by default (§1.8).
 - **Objectives**: an ordered list of cards. Reorder by drag handle, with ↑/↓ buttons for keyboard and
   touch.
+  - Phase 12, phases (§1.7): with Starglitter mode on or a 4★ tracked, the list shows them, with no
+    hint (the Methodology page explains it). A card alone is a phase of its own, unframed. Cards on
+    one phase sit in one frame, 8 px apart, under a header: a drag handle, "Phase N" and ↑/↓. N
+    counts every phase, lone cards included, so cards 2 and 3 on one phase after a lone card 1 are
+    phase 2. Phases have no names: a lone card's phase has nowhere to show one. A round button
+    across the gap between two cards of a phase splits it there ("Split phase between A and B").
+    Between phases the gap is 40 px and holds "Same phase", which joins the card below to the
+    phase above. Each card stores only whether it joins the card above (`phaseJoined`), so a phase
+    is always a run of cards. A new card is on a phase of its own. Hidden, the phases are kept and
+    not sent.
+  - Moving a phase: its handle drags its cards together, and its ↑/↓ take it past the phase before
+    or after, a lone card counting as one (`movePhase`); the focus stays on its buttons.
+  - Moving a card: it stays on its phase while it lands next to another of its cards, joins the
+    phase it lands inside, and is on a phase of its own anywhere else (`moveObjective`). So ↑/↓
+    reorder a phase's cards and take one out past its first or last. Removing a card keeps the cards
+    on either side joined only if it was joined to both (`removeObjective`).
   - *Character card*: name (free text), current (Not owned, C0…C6), target (C0…C6, must be above
-    current). Phase 12: with Starglitter mode on or a 4★ tracked, a card after another character
-    card has a "Same phase as card N (name)" switch, off by default, with no hint under it (the
-    Methodology page explains it). Hidden, it keeps its value and isn't sent.
+    current).
   - *Weapon card*: primary weapon (name as free text, current None/R1–R5, target R1–R5). "+ Also want the other
     featured weapon" adds secondary fields. On the first weapon card: Fate Points 0/1, then at 1
     which weapon is charted. They are the running banner's, and a later card starts at 0, which the
@@ -1551,8 +1569,8 @@ it.
     debut version. The hint reads "New this version? It drops off-banner only from the next one."
   - Validation: Featured only on a card of the item's type, and never on a Chronicled card. At most
     3 tracked items featured on one character card, or 5 on a weapon card.
-  - Phase 12: a card linked to an earlier one's phase shows that card's role, read-only: "Featured,
-    as on card 1: the same phase".
+  - Phase 12: a character card on the phase of an earlier one shows that card's role, read-only:
+    "Featured, as on card 1: the same phase".
 - **Budget.** Tabs "Total pulls" | "From currency".
   - Currency: Intertwined Fates, Primogems, Genesis Crystals, Starglitter, each with an include
     toggle and a live breakdown.
@@ -1667,9 +1685,9 @@ at most four, and the results table for everything.
   the reader's, card by card.
 - Phase 10: a milestone assumed reached (§2.12) is for the visit only: neither saved nor shared, and
   opening a share link clears it.
-- Phase 12: saved plans and share links carry a character card's phase link. Links carry it only
-  while on, and a plan without it reads it as off, so older plans and links read the same and the
-  schema version stays 1.
+- Phase 12: saved plans and share links carry the phases: each card joined to the one above says
+  so (`phaseJoined`). Links carry it only while joined, and a plan without it reads every card as on
+  a phase of its own, so older plans and links read the same and the schema version stays 1.
 
 ---
 
@@ -1866,7 +1884,7 @@ Setup:
 | 9d. 4★ copy counts ✅ | exact P(exactly c copies within N), C0–C6 and R1–R5 (§2.11); the 4★ task in worker slices; the "4★ copies" tab with panel, curves, pulls needed and table (§4.3) | brute force agrees to 1e-12; the simulator agrees; e2e and axe pass |
 | 10. Assumed milestones ✅ | assume a chain milestone reached: chances given it within the same count, and the curves in pulls after it (§2.12, §4.3) | brute force agrees to 1e-12 both ways; e2e and axe pass |
 | 11. Several Chronicled targets ✅ | any number of targets of one path per Chronicled card, up to the wish's 5★s of that type: min-E designation, order and count progress curves, Starglitter refunds by level, the support walk, the simulator, the card, results and methodology (§1.7) | brute force agrees to 1e-12; min-E matches an independent value iteration; error budget met; e2e and axe pass |
-| 12. One phase ✅ | a character card linked to the previous character card's phase: one trio in Starglitter's 4★ stream (linked cards back to back composed as one), the support walk, the simulator and tracked 4★ roles; the card switch, persistence and share links (§1.7) | error budget met back to back; the 4★ oracle agrees from an owned trio; e2e and axe pass |
+| 12. One phase ✅ | cards grouped into phases, each character card linked to the previous one on its phase: one trio in Starglitter's 4★ stream (linked cards back to back composed as one), the support walk, the simulator and tracked 4★ roles; the phase frames, persistence and share links (§1.7, §4.2) | error budget met back to back; the 4★ oracle agrees from an owned trio; e2e and axe pass |
 | Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface); 4★ copies at a fates budget in Starglitter mode; a joint trio for phases linked across another objective (§1.7); primogem income planner; i18n | — |
 
 **Phase 1 notes (2026-10-21).**
@@ -2794,11 +2812,20 @@ Prettier 3.10.1 with prettier-plugin-svelte 4.2.0; the commits describe them.
   simulated run outside the support in any of its 65 Starglitter scenarios.
 - Timing (§2.9): C6 then a linked C6 takes about 1.3× the unlinked plan, 250–330 ms; a link
   across an R5 costs nothing measurable. Both stay under the 500 ms target.
-- UI: "Same phase as card N (name)" on a character card after another, with Starglitter mode on
-  or a 4★ tracked; a linked card's 4★ role reads "Featured, as on card 1: the same phase" (§4.2).
-  Saved plans and share links carry the link only while on (§4.4). Playwright: the switch shows
-  only when read, raises the linked card's chance, survives a reload and a share link, and moves a
-  tracked 4★'s role; axe on a linked card with a tracked 4★, in both schemes. Its footer measured
+- UI, first built as a "Same phase as card N (name)" switch on a character card after another.
+  Replaced the same day by phases in the list (§4.2): with Starglitter mode on or a 4★ tracked,
+  cards on one phase share a frame, close together under a header with the phase's number, a drag
+  handle and ↑/↓ that move the whole phase; the gaps join and split them. A phase can hold every
+  card of its run, weapon and Chronicled ones included, as in the game, which the switch couldn't
+  say; the engine input is unchanged (`characterPhaseLinks` makes the links). Editable phase names
+  were tried and dropped: a lone card is a phase too, with no header to name it in. A linked
+  card's 4★ role reads "Featured, as on card 1: the same phase". Saved plans and share links carry
+  `phaseJoined` only while joined (§4.4). Unit tests: phases, card and phase moves, and removals.
+  Playwright: the gaps show only when read, joining raises the second card's chance and moves the
+  focus to the gap's other button, it survives a reload and a share link and moves a tracked 4★'s
+  role, ↑/↓ keep a card on its phase and join the one it lands inside, and a phase is numbered
+  among all phases and moves by its buttons and its handle; axe on two character cards on one
+  phase and a weapon card, with a tracked 4★, in both schemes. Its footer measured
   23.8 px of space around "How the odds are computed" against axe's 24 px target rule (sub-pixel
   layout, so the other states passed by chance): the footer's lines are 4 px further apart.
 

@@ -106,16 +106,18 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(samePlan(got, p)).toBe(true);
 	});
 
-	it('include a phase link only when on, so older links read the same', () => {
+	it('mark a card joined to the phase above only when it is, so older links read the same', () => {
 		const p = plan();
 		const json = (q: UiPlan) => atob(encodeShare(q).replace(/-/g, '+').replace(/_/g, '/'));
 		const c = newCharacter(p.objectives.map((o) => o.id));
 		p.objectives.push(c);
-		expect(json(p)).not.toContain('samePhase');
+		expect(json(p)).not.toContain('phaseJoined');
 		expect(samePlan(decodeShare(encodeShare(p), defaultPlan())!, p)).toBe(true);
-		c.samePhase = true;
+		c.phaseJoined = true;
+		p.objectives[1].phaseJoined = true;
 		const got = decodeShare(encodeShare(p), defaultPlan())!;
-		expect(got.objectives[3]).toEqual(p.objectives[3]);
+		expect(got.objectives.map((o) => o.phaseJoined)).toEqual([false, true, false, true]);
+		expect(got.objectives).toEqual(p.objectives);
 		expect(samePlan(got, p)).toBe(true);
 	});
 

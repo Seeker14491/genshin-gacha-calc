@@ -12,7 +12,6 @@ import {
 	FOUR_STAR_ROLES,
 	MAX_HISTORY,
 	MAX_WEAPON_COPIES,
-	phaseLinks,
 	type ChronicledObjective,
 	type ChronicledPath,
 	type ConsLevel,
@@ -52,12 +51,8 @@ export interface UiCharacter {
 	name: string;
 	current: ConsLevel;
 	target: number;
-	/**
-	 * On the same phase as the previous character card (PLAN.md §1.7): the same featured 4★s, read by
-	 * Starglitter mode and tracked 4★s. Kept, but not read, while no earlier character card exists;
-	 * moving or removing cards sets it again from the phases the cards were on (`keepingPhases`).
-	 */
-	samePhase: boolean;
+	/** On the same phase as the card above it (see `UiObjective`). */
+	phaseJoined: boolean;
 }
 
 export interface UiWeapon {
@@ -71,6 +66,8 @@ export interface UiWeapon {
 	 * Fate Point: without one, re-charting is free and the chart changes nothing.
 	 */
 	banner: { fatePoints: 0 | 1; charted: WeaponSlot };
+	/** On the same phase as the card above it (see `UiObjective`). */
+	phaseJoined: boolean;
 }
 
 /** One item a Chronicled card wants. */
@@ -105,8 +102,17 @@ export interface UiChronicled {
 		characters4: number | null;
 		weapons4: number | null;
 	};
+	/** On the same phase as the card above it (see `UiObjective`). */
+	phaseJoined: boolean;
 }
 
+/**
+ * Every card has `phaseJoined`: on the same phase as the card above it (PLAN.md §1.7), so a phase is
+ * a run of cards, each joined to the one before, and a card joined to neither neighbor is a phase
+ * of its own. Never set on the first card. Character cards on one phase feature the same 4★s, which
+ * Starglitter mode and tracked 4★s read (`characterPhaseLinks`); the list shows the phases only
+ * then, and keeps them while hidden.
+ */
 export type UiObjective = UiCharacter | UiWeapon | UiChronicled;
 
 /** One budget card (PLAN.md §1.6): pulls from one source, such as those on hand or a coming version's. */
@@ -216,7 +222,7 @@ export function newCharacter(taken: Iterable<string> = []): UiCharacter {
 		name: '',
 		current: -1,
 		target: 0,
-		samePhase: false
+		phaseJoined: false
 	};
 }
 
@@ -226,7 +232,8 @@ export function newWeapon(taken: Iterable<string> = []): UiWeapon {
 		id: newId(taken),
 		primary: { name: '', current: 0, target: 1 },
 		secondary: null,
-		banner: { fatePoints: 0, charted: 'primary' }
+		banner: { fatePoints: 0, charted: 'primary' },
+		phaseJoined: false
 	};
 }
 
@@ -246,7 +253,8 @@ export function newChronicled(taken: Iterable<string> = []): UiChronicled {
 		path: 'character',
 		targets: [newChronicledTarget('character')],
 		banner: { fatePoints: 0, toward: 0 },
-		pool: { ...CHRONICLED_POOL.default }
+		pool: { ...CHRONICLED_POOL.default },
+		phaseJoined: false
 	};
 }
 
@@ -356,49 +364,91 @@ export function objectiveTitle(o: UiObjective, index: number): string {
 	return o.secondary ? `${n.primary} + ${n.secondary}` : n.primary;
 }
 
-/**
- * Runs `edit`, which moves or removes cards in the plan's objectives, keeping each character card on
- * the phase it was on (PLAN.md §1.7). A link names only the previous character card, so after the
- * edit a card is linked exactly where that card was on its phase: removing B from A, B, C (C on B's
- * phase) leaves C on its own phase, not A's, and a card moved before the others of its phase links
- * the next of them to it.
- *
- * The tracked 4★s' roles on a phase are those of its first card (`fourStarRole`), so a card that
- * now comes first among its phase's takes the roles that card had set, or the defaults where it had
- * none: the phase reads as it did unless it moved past another phase's cards.
- */
-export function keepingPhases(plan: UiPlan, edit: () => unknown): void {
-	const { objectives, fourStars } = plan;
-	const links = phaseLinks(objectives);
-	/** Each character card's phase, named by the id of its first card. */
-	const phase = new Map<string, string>();
-	objectives.forEach((o, i) => {
-		if (o.kind === 'character')
-			phase.set(o.id, links[i] >= 0 ? phase.get(objectives[links[i]].id)! : o.id);
+/** Only Starglitter mode and tracked 4★s read the phases (PLAN.md §1.7), so only then are they shown. */
+export const phasesRead = (plan: UiPlan) => plan.budget.starglitter.on || plan.fourStars.length > 0;
+
+/** Each card's phase, numbered from 0 in plan order: a card joined to the one above is on its phase. */
+export function phaseOf(objectives: readonly UiObjective[]): number[] {
+	let phase = -1;
+	return objectives.map((o, i) => (i > 0 && o.phaseJoined ? phase : ++phase));
+}
+
+/** Each phase's first and last card, in plan order; a card alone on its phase is one too. */
+export function phaseRuns(objectives: readonly UiObjective[]): { start: number; end: number }[] {
+	const runs: { start: number; end: number }[] = [];
+	phaseOf(objectives).forEach((p, i) => {
+		if (runs[p]) runs[p].end = i;
+		else runs[p] = { start: i, end: i };
 	});
-	const roles = fourStars.map((f) => ({ ...f.roles }));
-	edit();
-	let previous: string | undefined;
-	for (const o of objectives) {
-		if (o.kind !== 'character') continue;
-		const p = phase.get(o.id) ?? o.id;
-		o.samePhase = p === previous;
-		previous = p;
-		if (o.samePhase || p === o.id) continue;
-		// Own entries only: an id like `constructor` must not read Object's.
-		fourStars.forEach((f, j) => {
-			if (Object.hasOwn(roles[j], p)) f.roles[o.id] = roles[j][p];
-			else delete f.roles[o.id];
-		});
-	}
+	return runs;
 }
 
 /**
- * A tracked 4★'s role on objective `index`: as set, else the default (PLAN.md §4.2). A card on the
- * same phase as an earlier one features the same 4★s, so it takes that card's role (`phaseLinks`).
+ * For each card, the previous character card when it is on the same phase, else −1: the link the
+ * engine reads (`samePhase`, PLAN.md §1.7). Linked cards feature the same 4★s.
+ */
+export function characterPhaseLinks(objectives: readonly UiObjective[]): number[] {
+	const phase = phaseOf(objectives);
+	let previous = -1;
+	return objectives.map((o, i) => {
+		if (o.kind !== 'character') return -1;
+		const link = previous >= 0 && phase[previous] === phase[i] ? previous : -1;
+		previous = i;
+		return link;
+	});
+}
+
+/** Sets each card's `phaseJoined` from its phase (−1 for a new one of its own). */
+function setPhases(list: UiObjective[], phase: number[]): void {
+	list.forEach((o, i) => {
+		const joined = i > 0 && phase[i] >= 0 && phase[i] === phase[i - 1];
+		if (o.phaseJoined !== joined) o.phaseJoined = joined;
+	});
+}
+
+/**
+ * Moves the card at `from` to `to` (PLAN.md §4.2). It stays on its phase while it lands next to
+ * another of its cards, joins the phase it lands inside, and is on a phase of its own anywhere else.
+ * So the ↑/↓ buttons reorder a phase's cards, and take a card out past its first or last.
+ */
+export function moveObjective(list: UiObjective[], from: number, to: number): void {
+	if (to < 0 || to >= list.length || from === to) return;
+	const phase = phaseOf(list);
+	const own = phase[from];
+	list.splice(to, 0, ...list.splice(from, 1));
+	phase.splice(from, 1);
+	// Its neighbors where it lands (undefined at either end). −1 is a phase of its own.
+	const before = phase[to - 1];
+	const after = phase[to];
+	phase.splice(to, 0, before === own || after === own ? own : before === after ? before : -1);
+	setPhases(list, phase);
+}
+
+/** Moves phase `from` to `to`, by their places in `phaseRuns`, past the phases between. */
+export function movePhase(list: UiObjective[], from: number, to: number): void {
+	const runs = phaseRuns(list);
+	if (to < 0 || to >= runs.length || from === to) return;
+	const { start, end } = runs[from];
+	const cards = list.splice(start, end - start + 1);
+	list.splice(to < from ? runs[to].start : runs[to].end + 1 - cards.length, 0, ...cards);
+}
+
+/** Removes the card at `index`; the cards on either side stay joined only if it was joined to both. */
+export function removeObjective(list: UiObjective[], index: number): UiObjective {
+	const phase = phaseOf(list);
+	phase.splice(index, 1);
+	const [o] = list.splice(index, 1);
+	setPhases(list, phase);
+	return o;
+}
+
+/**
+ * A tracked 4★'s role on objective `index`: as set, else the default (PLAN.md §4.2). A character
+ * card on the same phase as an earlier one features the same 4★s, so it takes that card's role
+ * (`characterPhaseLinks`).
  */
 export function fourStarRole(plan: UiPlan, f: UiFourStar, index: number): FourStarRole {
-	const link = phaseLinks(plan.objectives)[index];
+	const link = characterPhaseLinks(plan.objectives)[index];
 	if (link >= 0) return fourStarRole(plan, f, link);
 	const o = plan.objectives[index];
 	// A plain read, which the state proxy tracks even before the role is set (`Object.hasOwn` isn't
@@ -626,7 +676,7 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 	const sgOn = plan.budget.starglitter.on;
 	const tracked = plan.fourStars.length > 0;
 	/** Phase links, read only by Starglitter mode and tracked 4★s. */
-	const links = sgOn || tracked ? phaseLinks(plan.objectives) : [];
+	const links = phasesRead(plan) ? characterPhaseLinks(plan.objectives) : [];
 	/** A banner's 4★ start, sent only when entered and read. */
 	const fourStar = (s: UiFourStarStart) =>
 		tracked && s.known ? { fourStar: { pity: n(s.pity), guaranteed: s.guaranteed } } : {};
@@ -825,6 +875,7 @@ const savedId = (x: unknown): string =>
 function sanitizeObjective(x: unknown): UiObjective | null {
 	if (!isObj(x)) return null;
 	const id = savedId(x.id);
+	const phaseJoined = bool(x.phaseJoined, false);
 	if (x.kind === 'character') {
 		return {
 			kind: 'character',
@@ -832,7 +883,7 @@ function sanitizeObjective(x: unknown): UiObjective | null {
 			name: str(x.name),
 			current: num(x.current, -1) as ConsLevel,
 			target: num(x.target, 0),
-			samePhase: bool(x.samePhase, false)
+			phaseJoined
 		};
 	}
 	if (x.kind === 'chronicled') {
@@ -867,7 +918,8 @@ function sanitizeObjective(x: unknown): UiObjective | null {
 				weapons5: numOrNull(pool.weapons5, weapons5),
 				characters4: numOrNull(pool.characters4, characters4),
 				weapons4: numOrNull(pool.weapons4, weapons4)
-			}
+			},
+			phaseJoined
 		};
 	}
 	if (x.kind === 'weapon') {
@@ -882,7 +934,8 @@ function sanitizeObjective(x: unknown): UiObjective | null {
 			banner: {
 				fatePoints: oneOf(banner.fatePoints, [0, 1] as const, 0),
 				charted: oneOf(banner.charted, SLOTS, 'primary')
-			}
+			},
+			phaseJoined
 		};
 	}
 	return null;
@@ -919,6 +972,8 @@ export function sanitizePlan(raw: unknown): UiPlan {
 		objectives.push(s);
 		if (objectives.length === MAX_OBJECTIVES) break;
 	}
+	// The first card has no card above to share a phase with.
+	if (objectives[0]?.phaseJoined) objectives[0].phaseJoined = false;
 
 	const counter2 = numOrNull(settings.counter2Win, null);
 	return {

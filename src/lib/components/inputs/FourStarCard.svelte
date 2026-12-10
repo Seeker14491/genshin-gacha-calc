@@ -1,14 +1,14 @@
 <script lang="ts">
 	// One tracked 4★ (PLAN.md §1.8, §4.2): its name, Character | Weapon, and its role on each
 	// objective, which says where its copies come from.
-	import {
-		FOUR_STAR_ROLES,
-		fourStarName,
-		phaseLinks,
-		type FourStarRole
-	} from '#lib/engine/index.js';
+	import { FOUR_STAR_ROLES, fourStarName, type FourStarRole } from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
-	import { fourStarRole, MAX_NAME_LENGTH, objectiveTitle } from '#lib/state/schema.js';
+	import {
+		characterPhaseLinks,
+		fourStarRole,
+		MAX_NAME_LENGTH,
+		objectiveTitle
+	} from '#lib/state/schema.js';
 	import { objectiveColor } from '../charts/palette';
 	import FieldIssues from './FieldIssues.svelte';
 	import Segmented from './Segmented.svelte';
@@ -27,8 +27,8 @@
 	const path = $derived(`fourStars.${index}`);
 	const title = $derived(fourStarName(f.name, f.type, index));
 	const objectives = $derived(store.plan.objectives);
-	/** A card on the same phase as an earlier one takes that card's role (PLAN.md §1.7). */
-	const links = $derived(phaseLinks(objectives));
+	/** A character card on the phase of an earlier one takes that card's role (PLAN.md §1.7). */
+	const links = $derived(characterPhaseLinks(objectives));
 	const LABEL: Record<FourStarRole, string> = {
 		featured: 'Featured',
 		'off-banner': 'Off-banner',

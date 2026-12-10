@@ -5,7 +5,7 @@
 // lone card, the Starglitter slider with Starglitter mode off, the 4★ starts without a tracked 4★,
 // and the Event pools with neither. The counter-2 setting and the Event pools are included only when
 // set, so a link made with the defaults follows future recalibrations and new characters, and a
-// character card's phase link only when on, so links made before it existed read the same.
+// card joined to the phase above says so only when it is, so links made before phases read the same.
 import { pullsOn, sanitizePlan, type UiPlan } from './schema';
 
 const BANNERS = ['character', 'weapon', 'chronicled'] as const;
@@ -24,14 +24,11 @@ function shareable(plan: UiPlan): unknown {
 	return {
 		v: plan.v,
 		start,
-		objectives: plan.objectives.map((o) => {
-			if (o.kind === 'character') {
-				const { samePhase, ...rest } = o;
-				return { ...rest, ...(samePhase && { samePhase }) };
-			}
-			if (o.kind !== 'weapon') return o;
+		objectives: plan.objectives.map(({ phaseJoined, ...o }) => {
+			const joined = phaseJoined && { phaseJoined };
+			if (o.kind !== 'weapon') return { ...o, ...joined };
 			const { secondary, ...rest } = o;
-			return { ...rest, ...(secondary && { secondary }) };
+			return { ...rest, ...(secondary && { secondary }), ...joined };
 		}),
 		budget: {
 			parts: plan.budget.parts.map((p, _, parts) => ({

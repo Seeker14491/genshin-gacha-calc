@@ -18,10 +18,11 @@ import {
 	counter2Setting,
 	defaultPlan,
 	fourStarRole,
-	keepingPhases,
 	MAX_BUDGET_PARTS,
 	MAX_FOUR_STARS,
 	MAX_OBJECTIVES,
+	moveObjective,
+	movePhase,
 	newBudgetPart,
 	newCharacter,
 	newChronicled,
@@ -29,6 +30,7 @@ import {
 	newWeapon,
 	partCounted,
 	partFor,
+	removeObjective,
 	toPlanInput,
 	uiIssues,
 	type CounterHistory,
@@ -262,19 +264,23 @@ export class PlanStore {
 	}
 
 	remove(index: number): void {
-		const list = this.plan.objectives;
-		const { id } = list[index];
-		keepingPhases(this.plan, () => list.splice(index, 1));
-		for (const f of this.plan.fourStars) delete f.roles[id];
+		const o = removeObjective(this.plan.objectives, index);
+		for (const f of this.plan.fourStars) delete f.roles[o.id];
 	}
 
 	move(from: number, to: number): void {
-		const list = this.plan.objectives;
-		if (to < 0 || to >= list.length || from === to) return;
-		keepingPhases(this.plan, () => {
-			const [o] = list.splice(from, 1);
-			list.splice(to, 0, o);
-		});
+		moveObjective(this.plan.objectives, from, to);
+	}
+
+	/** Card `index` joins the phase of the card above it, or starts a phase of its own (PLAN.md §1.7). */
+	setPhaseJoined(index: number, joined: boolean): void {
+		const o = this.plan.objectives[index];
+		if (index > 0 && o) o.phaseJoined = joined;
+	}
+
+	/** Phase `from` moves to `to`, by their places in `phaseRuns`. */
+	movePhase(from: number, to: number): void {
+		movePhase(this.plan.objectives, from, to);
 	}
 
 	// Tracked 4★s --------------------------------------------------------------------------------

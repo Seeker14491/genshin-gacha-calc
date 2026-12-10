@@ -152,15 +152,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			expect(await axe(page)).toEqual([]);
 		});
 
-		test("planner: a character card on the previous one's phase, with a tracked 4★", async ({
-			page
-		}) => {
+		test('planner: two character cards on one phase, with a tracked 4★', async ({ page }) => {
 			await page.goto('/');
 			await page.getByRole('button', { name: '+ Character' }).click();
+			await page.getByRole('button', { name: '+ Weapon' }).click();
 			await page.getByRole('button', { name: '+ 4★' }).click();
-			await page
-				.getByRole('switch', { name: 'Same phase as card 1 (Character 1)' })
-				.check({ force: true });
+			await page.getByRole('button', { name: 'Same phase: Character 1 and Character 2' }).click();
 			await expect(page.getByText('Featured, as on card 1: the same phase')).toBeVisible();
 			await settled(page);
 			expect(await axe(page)).toEqual([]);
