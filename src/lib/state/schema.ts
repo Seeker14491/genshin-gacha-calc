@@ -54,7 +54,8 @@ export interface UiCharacter {
 	target: number;
 	/**
 	 * On the same phase as the previous character card (PLAN.md §1.7): the same featured 4★s, read by
-	 * Starglitter mode and tracked 4★s. Kept, but not read, while no earlier character card exists.
+	 * Starglitter mode and tracked 4★s. Kept, but not read, while no earlier character card exists;
+	 * moving or removing cards sets it again from the phases the cards were on (`keepingPhases`).
 	 */
 	samePhase: boolean;
 }
@@ -353,6 +354,43 @@ export function objectiveTitle(o: UiObjective, index: number): string {
 	if (o.kind === 'chronicled') return chronicledNames(o, index).join(' + ');
 	const n = weaponNames(o, index);
 	return o.secondary ? `${n.primary} + ${n.secondary}` : n.primary;
+}
+
+/**
+ * Runs `edit`, which moves or removes cards in the plan's objectives, keeping each character card on
+ * the phase it was on (PLAN.md §1.7). A link names only the previous character card, so after the
+ * edit a card is linked exactly where that card was on its phase: removing B from A, B, C (C on B's
+ * phase) leaves C on its own phase, not A's, and a card moved before the others of its phase links
+ * the next of them to it.
+ *
+ * The tracked 4★s' roles on a phase are those of its first card (`fourStarRole`), so a card that
+ * now comes first among its phase's takes the roles that card had set, or the defaults where it had
+ * none: the phase reads as it did unless it moved past another phase's cards.
+ */
+export function keepingPhases(plan: UiPlan, edit: () => unknown): void {
+	const { objectives, fourStars } = plan;
+	const links = phaseLinks(objectives);
+	/** Each character card's phase, named by the id of its first card. */
+	const phase = new Map<string, string>();
+	objectives.forEach((o, i) => {
+		if (o.kind === 'character')
+			phase.set(o.id, links[i] >= 0 ? phase.get(objectives[links[i]].id)! : o.id);
+	});
+	const roles = fourStars.map((f) => ({ ...f.roles }));
+	edit();
+	let previous: string | undefined;
+	for (const o of objectives) {
+		if (o.kind !== 'character') continue;
+		const p = phase.get(o.id) ?? o.id;
+		o.samePhase = p === previous;
+		previous = p;
+		if (o.samePhase || p === o.id) continue;
+		// Own entries only: an id like `constructor` must not read Object's.
+		fourStars.forEach((f, j) => {
+			if (Object.hasOwn(roles[j], p)) f.roles[o.id] = roles[j][p];
+			else delete f.roles[o.id];
+		});
+	}
 }
 
 /**

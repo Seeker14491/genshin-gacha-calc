@@ -18,6 +18,7 @@ import {
 	counter2Setting,
 	defaultPlan,
 	fourStarRole,
+	keepingPhases,
 	MAX_BUDGET_PARTS,
 	MAX_FOUR_STARS,
 	MAX_OBJECTIVES,
@@ -261,15 +262,19 @@ export class PlanStore {
 	}
 
 	remove(index: number): void {
-		const [o] = this.plan.objectives.splice(index, 1);
-		for (const f of this.plan.fourStars) delete f.roles[o.id];
+		const list = this.plan.objectives;
+		const { id } = list[index];
+		keepingPhases(this.plan, () => list.splice(index, 1));
+		for (const f of this.plan.fourStars) delete f.roles[id];
 	}
 
 	move(from: number, to: number): void {
 		const list = this.plan.objectives;
 		if (to < 0 || to >= list.length || from === to) return;
-		const [o] = list.splice(from, 1);
-		list.splice(to, 0, o);
+		keepingPhases(this.plan, () => {
+			const [o] = list.splice(from, 1);
+			list.splice(to, 0, o);
+		});
 	}
 
 	// Tracked 4★s --------------------------------------------------------------------------------

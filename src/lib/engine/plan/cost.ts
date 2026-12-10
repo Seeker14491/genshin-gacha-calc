@@ -688,8 +688,11 @@ export function composeSgObjective(
 	/** −(refunds of the first ℓ losses or misses), by ℓ. */
 	let negL: Dist[] = [];
 	if (pool) {
-		// A card misses at most as its records do (none when it wants every 5★ character on its wish).
-		const most = recs ? recs.maxMisses : Math.max(0, maxN - 1);
+		// A card misses at most as its records do (none when it wants every 5★ character on its wish);
+		// a character objective loses at most its 5★s past its copies, and no milestone more.
+		const most = recs
+			? recs.maxMisses
+			: Math.max(0, maxN - (o.kind === 'character' ? o.copies : 1));
 		negL = pool.refundsOfNext(lossesBefore, most).map(negate);
 	}
 	if (o.kind === 'character') {

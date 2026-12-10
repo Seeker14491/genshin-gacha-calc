@@ -1726,6 +1726,8 @@ test("a character card linked to the previous one's phase shares its featured 4â
 	await page.getByRole('slider', { name: 'Other characters already at C6' }).fill('0');
 	await page.getByRole('spinbutton', { name: 'Total fates' }).fill('150');
 	await expect(results(page)).toContainText('150 fates');
+	// The heading follows the input at once; the chances wait for the slider's result too.
+	await expect(page.locator('#results-panel')).not.toHaveAttribute('aria-busy', 'true');
 	const chance = async () =>
 		Number((await row(page, 'Character 2 C0').innerText()).match(/[\d.]+(?=%)/)![0]);
 	const apart = await chance();

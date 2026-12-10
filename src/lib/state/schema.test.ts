@@ -5,6 +5,7 @@ import {
 	counter2Setting,
 	defaultPlan,
 	fourStarRole,
+	keepingPhases,
 	MAX_BUDGET_AMOUNT,
 	MAX_BUDGET_PARTS,
 	MAX_FOUR_STARS,
@@ -22,6 +23,8 @@ import {
 	MAX_OBJECTIVES,
 	type UiBudgetPart,
 	type UiChronicled,
+	type UiFourStar,
+	type UiObjective,
 	type UiPlan,
 	type UiWeapon
 } from './schema';
@@ -367,6 +370,71 @@ describe('budget from currency', () => {
 		// Linked to a linked card, it follows the chain.
 		c.samePhase = true;
 		expect(fourStarRole(p, p.fourStars[0], 3)).toBe('none');
+	});
+
+	it('keeps each character card on its phase as cards move or go', () => {
+		const ids: string[] = [];
+		const card = (samePhase = false) => {
+			const c = { ...newCharacter(ids), samePhase };
+			ids.push(c.id);
+			return c;
+		};
+		/** Each card's link after `edit` runs on `list` through `keepingPhases`. */
+		const links = (list: UiObjective[], edit: (l: UiObjective[]) => unknown) => {
+			keepingPhases({ ...defaultPlan(), objectives: list }, () => edit(list));
+			return list.map((o) => (o.kind === 'character' ? o.samePhase : null));
+		};
+		const [a, b, c, d] = [card(), card(), card(true), card(true)];
+		const w = newWeapon(ids);
+		const abcd = () => [{ ...a }, { ...b }, { ...c }, { ...d }];
+
+		// A | B, C: removing B leaves C on its own phase, not A's.
+		expect(links([a, b, { ...c }], (l) => l.splice(1, 1))).toEqual([false, false]);
+		// A, B, C on one phase: C stays on it, linked to A now.
+		const ab = [a, { ...b, samePhase: true }, { ...c }];
+		expect(links(ab, (l) => l.splice(1, 1))).toEqual([false, true]);
+
+		// A | B, C, D. B moved first: A comes between B and C, so C can't link to B; D still links to C.
+		expect(links(abcd(), (l) => l.unshift(l.splice(1, 1)[0]))).toEqual([false, false, false, true]);
+		// C moved first: B follows A now, and D links to B.
+		expect(links(abcd(), (l) => l.unshift(l.splice(2, 1)[0]))).toEqual([false, false, false, true]);
+		// A moved last: B, C, D stay linked.
+		expect(links(abcd(), (l) => l.push(l.splice(0, 1)[0]))).toEqual([false, true, true, false]);
+
+		// A weapon card moving between linked cards changes nothing, and the first card's unread
+		// link is cleared.
+		const awb = [{ ...a, samePhase: true }, w, { ...b, samePhase: true }];
+		expect(links(awb, (l) => l.push(l.splice(1, 1)[0]))).toEqual([false, true, null]);
+	});
+
+	it("keeps a phase's tracked 4★ roles when its first card moves or goes", () => {
+		const p = defaultPlan();
+		const [x] = p.objectives;
+		const a = newCharacter([x.id]);
+		const b = { ...newCharacter([x.id, a.id]), samePhase: true };
+		const roles = () => p.objectives.map((_, i) => fourStarRole(p, p.fourStars[0], i));
+		const f = (roles: UiFourStar['roles']) => ({ ...newFourStar(), id: 'f', roles });
+		// B reads A's role; its own is left from before it was linked.
+		p.objectives = [x, { ...a }, { ...b }];
+		p.fourStars = [f({ [x.id]: 'none', [a.id]: 'featured', [b.id]: 'none' })];
+		expect(roles()).toEqual(['none', 'featured', 'featured']);
+
+		// B moved before A takes the phase's role.
+		keepingPhases(p, () => p.objectives.splice(1, 0, p.objectives.splice(2, 1)[0]));
+		expect(p.objectives.map((o) => o.id)).toEqual([x.id, b.id, a.id]);
+		expect(roles()).toEqual(['none', 'featured', 'featured']);
+		// B removed: A takes it back, whatever it had set while linked.
+		p.fourStars[0].roles[a.id] = 'none';
+		keepingPhases(p, () => p.objectives.splice(1, 1));
+		expect(roles()).toEqual(['none', 'featured']);
+
+		// With no role set on the phase, the card that comes first takes the default too.
+		p.objectives = [x, { ...a }, { ...b }];
+		p.fourStars = [f({ [x.id]: 'none', [b.id]: 'none' })];
+		expect(roles()).toEqual(['none', 'off-banner', 'off-banner']);
+		keepingPhases(p, () => p.objectives.splice(1, 0, p.objectives.splice(2, 1)[0]));
+		expect(roles()).toEqual(['none', 'off-banner', 'off-banner']);
+		expect(Object.hasOwn(p.fourStars[0].roles, b.id)).toBe(false);
 	});
 
 	it('keeps tracked 4★s, their roles only on objectives they can take', () => {
