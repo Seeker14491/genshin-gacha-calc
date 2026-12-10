@@ -57,6 +57,15 @@
 	const firstWeapon = $derived(firstWeaponIndex(store.plan));
 	const firstChronicled = $derived(firstChronicledIndex(store.plan));
 	const hints = $derived(sameBannerHints(store.plan));
+	/** Each card's previous character card, or −1. */
+	const previousCharacter = $derived.by(() => {
+		let last = -1;
+		return objectives.map((o, i) => {
+			const prev = last;
+			if (o.kind === 'character') last = i;
+			return prev;
+		});
+	});
 	const WISH = {
 		character: 'Character Event',
 		weapon: 'Weapon Event',
@@ -294,7 +303,7 @@
 				</div>
 				<div class="p-4">
 					{#if o.kind === 'character'}
-						<CharacterCard index={i} />
+						<CharacterCard index={i} previous={previousCharacter[i]} />
 					{:else if o.kind === 'chronicled'}
 						<ChronicledCard index={i} firstChronicled={i === firstChronicled} />
 					{:else}

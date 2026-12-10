@@ -57,6 +57,13 @@ export interface CharacterObjective {
 	current: ConsLevel;
 	/** C0–C6, above `current`. */
 	target: number;
+	/**
+	 * On the same phase as the previous character objective (PLAN.md §1.7): its banner features the
+	 * same three 4★ characters, so Starglitter mode carries their copies over and a tracked 4★ takes
+	 * the same role. Weapon and Chronicled objectives in between don't break the link. Ignored on the
+	 * first character objective. Default false: a fresh trio.
+	 */
+	samePhase?: boolean;
 }
 
 export interface WeaponTarget {

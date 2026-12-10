@@ -406,7 +406,8 @@ export function starglitterSupport(
 		const newTrio = (FEATURED_4 - maxedTrio) * trios;
 		// Off-banner 4★s: at most every other one, cheapest as new characters, else 2. The weapon
 		// banner's are the character banner's off-banner ones and the current trio, fresh with each
-		// character objective; both banners draw on all of them, every trio so far new.
+		// character objective not linked to the previous one's phase; both banners draw on all of
+		// them, every trio so far new.
 		const newPool =
 			pools.offBanner4 - maxedCount(pools.offBanner4, t) + (FEATURED_4 - maxedTrio) * (trios + 1);
 		const uw = Math.ceil(kw / 2);
@@ -516,7 +517,8 @@ export function starglitterSupport(
 						nc: w.nc + on('character'),
 						nw: w.nw + on('weapon'),
 						nr: w.nr + on('chronicled'),
-						trios: w.trios + (entered?.kind === 'character' ? 1 : 0),
+						// A character objective linked to the previous one's phase features its trio.
+						trios: w.trios + (entered?.kind === 'character' && !entered.samePhase ? 1 : 0),
 						fresh: w.fresh + newChronicled4(entered),
 						G: w.G + refund
 					},

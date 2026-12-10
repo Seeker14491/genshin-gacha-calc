@@ -12,6 +12,7 @@ import {
 	FOUR_STAR_ROLES,
 	MAX_HISTORY,
 	MAX_WEAPON_COPIES,
+	phaseLinks,
 	type ChronicledObjective,
 	type ChronicledPath,
 	type ConsLevel,
@@ -51,6 +52,11 @@ export interface UiCharacter {
 	name: string;
 	current: ConsLevel;
 	target: number;
+	/**
+	 * On the same phase as the previous character card (PLAN.md §1.7): the same featured 4★s, read by
+	 * Starglitter mode and tracked 4★s. Kept, but not read, while no earlier character card exists.
+	 */
+	samePhase: boolean;
 }
 
 export interface UiWeapon {
@@ -203,7 +209,14 @@ export function newId(taken: Iterable<string> = []): string {
 }
 
 export function newCharacter(taken: Iterable<string> = []): UiCharacter {
-	return { kind: 'character', id: newId(taken), name: '', current: -1, target: 0 };
+	return {
+		kind: 'character',
+		id: newId(taken),
+		name: '',
+		current: -1,
+		target: 0,
+		samePhase: false
+	};
 }
 
 export function newWeapon(taken: Iterable<string> = []): UiWeapon {
@@ -342,8 +355,13 @@ export function objectiveTitle(o: UiObjective, index: number): string {
 	return o.secondary ? `${n.primary} + ${n.secondary}` : n.primary;
 }
 
-/** A tracked 4★'s role on objective `index`: as set, else the default (PLAN.md §4.2). */
+/**
+ * A tracked 4★'s role on objective `index`: as set, else the default (PLAN.md §4.2). A card on the
+ * same phase as an earlier one features the same 4★s, so it takes that card's role (`phaseLinks`).
+ */
 export function fourStarRole(plan: UiPlan, f: UiFourStar, index: number): FourStarRole {
+	const link = phaseLinks(plan.objectives)[index];
+	if (link >= 0) return fourStarRole(plan, f, link);
 	const o = plan.objectives[index];
 	// A plain read, which the state proxy tracks even before the role is set (`Object.hasOwn` isn't
 	// tracked for a missing key). What an id inherits from Object is no role, so it can't pass.
@@ -569,6 +587,8 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 	const firstChronicled = firstChronicledIndex(plan);
 	const sgOn = plan.budget.starglitter.on;
 	const tracked = plan.fourStars.length > 0;
+	/** Phase links, read only by Starglitter mode and tracked 4★s. */
+	const links = sgOn || tracked ? phaseLinks(plan.objectives) : [];
 	/** A banner's 4★ start, sent only when entered and read. */
 	const fourStar = (s: UiFourStarStart) =>
 		tracked && s.known ? { fourStar: { pity: n(s.pity), guaranteed: s.guaranteed } } : {};
@@ -589,7 +609,14 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 		},
 		objectives: plan.objectives.map((o, i) => {
 			if (o.kind === 'character') {
-				return { kind: 'character', id: o.id, name: o.name, current: o.current, target: o.target };
+				return {
+					kind: 'character',
+					id: o.id,
+					name: o.name,
+					current: o.current,
+					target: o.target,
+					...(links[i] >= 0 && { samePhase: true })
+				};
 			}
 			if (o.kind === 'chronicled') {
 				const { banner, pool, targets } = o;
@@ -766,7 +793,8 @@ function sanitizeObjective(x: unknown): UiObjective | null {
 			id,
 			name: str(x.name),
 			current: num(x.current, -1) as ConsLevel,
-			target: num(x.target, 0)
+			target: num(x.target, 0),
+			samePhase: bool(x.samePhase, false)
 		};
 	}
 	if (x.kind === 'chronicled') {

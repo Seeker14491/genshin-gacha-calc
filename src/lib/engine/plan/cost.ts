@@ -39,13 +39,21 @@ import {
 } from '../dist/pmf';
 import { Lru } from '../lru';
 import { characterOutcomes, radianceRates, type CharState } from '../model/character';
-import { eventPool4, STARGLITTER, type EventPools, type PityBanner } from '../model/params';
+import {
+	eventPool4,
+	FEATURED_4,
+	STARGLITTER,
+	type EventPools,
+	type PityBanner
+} from '../model/params';
 import {
 	fiveStarPullLoss,
 	FiveStarPool,
 	fourStarRates,
 	FourStarRefunds,
-	targetCopyRefund
+	freshTrio,
+	targetCopyRefund,
+	trioMovesFor
 } from '../model/starglitter';
 import { chronicledRefunds, type ChronicledRefunds } from '../model/chronicled';
 import {
@@ -59,6 +67,7 @@ import {
 	chronicledSpec,
 	curveCount,
 	milestoneCount,
+	type NormCharacterObjective,
 	type NormChronicledObjective,
 	type NormObjective
 } from './normalize';
@@ -79,10 +88,16 @@ export interface SgContext {
 	/** Expected off-banner 4★ character drops on the Event banners earlier in the plan. */
 	poolDrops: number;
 	/**
-	 * Expected featured 4★ drops of the current trio: the latest character objective's (each brings
-	 * a fresh trio), which the weapon banner gives too.
+	 * Expected featured 4★ drops of the current trio: the latest character objective's, and those of
+	 * the objectives linked before it (PLAN.md §1.7), which the weapon banner gives too.
 	 */
 	trioDrops: number;
+	/**
+	 * The current trio's state, over `trioMovesFor(t)`'s states: the copies pulled of its unmaxed
+	 * members, as a marginal distribution that a linked character objective starts from. Fresh
+	 * before the first character objective.
+	 */
+	trio: Float64Array;
 }
 
 export interface SgStage {
@@ -114,7 +129,8 @@ export const initialSgContext = (t: number, pools: EventPools): SgContext => ({
 	pools,
 	losses: pointMass(0),
 	poolDrops: 0,
-	trioDrops: 0
+	trioDrops: 0,
+	trio: freshTrio(t)
 });
 
 // -- Refund tables ----------------------------------------------------------------------------------
@@ -122,23 +138,48 @@ export const initialSgContext = (t: number, pools: EventPools): SgContext => ({
 /** Q_L for L = 0, 1, …, extended on demand. */
 class RefundTable {
 	private rows: Dist[] = [];
+	/** How many 4★s row L's pulls gave. */
+	private counts: Dist[] = [];
 	private readonly stream: FourStarRefunds;
 
-	constructor(banner: PityBanner, t: number, poolDrops: number, pool: number, trioDrops: number) {
+	constructor(
+		banner: PityBanner,
+		t: number,
+		poolDrops: number,
+		pool: number,
+		trioDrops: number,
+		trioStart?: Float64Array
+	) {
 		this.stream = new FourStarRefunds({
 			banner,
 			t,
 			poolDropsBefore: poolDrops,
 			trioDropsBefore: trioDrops,
-			pool
+			pool,
+			trioStart
 		});
 	}
 
 	get(L: number): Dist {
 		while (this.rows.length <= L) {
 			this.rows.push(this.stream.next());
+			this.counts.push(this.stream.lastCounts);
 		}
 		return this.rows[L];
+	}
+
+	/**
+	 * The trio's state after a number of pulls weighted by `byRow` (weights by row L, summing to 1),
+	 * on the character banner.
+	 */
+	trioAfter(byRow: number[]): Float64Array {
+		const byDrops = new DistAccumulator();
+		byRow.forEach((w, L) => {
+			if (!w) return;
+			this.get(L);
+			byDrops.add(this.counts[L], w);
+		});
+		return this.stream.trioAfter(byDrops.toDist());
 	}
 }
 
@@ -156,21 +197,88 @@ function chronicledRecords(o: NormChronicledObjective): ChronicledRefunds {
 
 /**
  * Q_L for an objective on `banner`; `pool` is its 4★ characters (`FourStarSpec.pool`), `trioDrops`
- * the current trio's featured drops (read on the weapon banner only).
+ * the current trio's featured drops (read on the weapon banner only), `trioStart` the state a linked
+ * character objective's trio starts in (fresh if left out).
  */
 function refundTable(
 	banner: PityBanner,
 	t: number,
 	poolDrops: number,
 	pool: number,
-	trioDrops = 0
+	trioDrops = 0,
+	trioStart?: Float64Array
 ): RefundTable {
 	// Pool ownership moves slowly; a quarter drop is far below the model's resolution.
 	const quarter = (x: number) => Math.round(x * 4) / 4;
 	const drops = quarter(poolDrops);
 	const trio = banner === 'weapon' ? quarter(trioDrops) : 0;
-	const key = `${banner}|${t}|${drops}|${pool}|${trio}`;
-	return tables.getOr(key, () => new RefundTable(banner, t, drops, pool, trio));
+	// A fresh start is the default stream, shared with every unlinked objective.
+	const start = trioStart && trioStart[0] !== 1 ? trioStart : undefined;
+	const key = `${banner}|${t}|${drops}|${pool}|${trio}${start ? `|${start.join()}` : ''}`;
+	return tables.getOr(key, () => new RefundTable(banner, t, drops, pool, trio, start));
+}
+
+/**
+ * Adds weight w for the end of an objective whose last 5★, its n-th, came at a pull distributed as
+ * B: rows of the 4★ chain after J − n·c pulls (`deficitOf` counts the pulls before the 5★; the 5★
+ * pull itself adds 1 − c), the fractional count split between neighboring rows.
+ */
+function addEndRows(byRow: number[], B: Dist, n: number, loss: number, w: number): void {
+	for (let i = 0; i < B.p.length; i++) {
+		if (!B.p[i]) continue;
+		const x = Math.max(0, B.start + i - n * loss);
+		const a = Math.floor(x);
+		const f = x - a;
+		byRow[a] = (byRow[a] ?? 0) + w * B.p[i] * (1 - f);
+		if (f) byRow[a + 1] = (byRow[a + 1] ?? 0) + w * B.p[i] * f;
+	}
+}
+
+/**
+ * The current trio after a weapon objective (PLAN.md §1.7): its off-banner 4★ characters come from
+ * every 4★ character, the trio's three among them, so each pull gives one of them at rate r. Their
+ * number after L pulls is taken as Poisson(r·L), mixed over the rows `byRow`; each goes to a member
+ * at random, a maxed one changing nothing.
+ */
+function trioAfterWeapon(
+	mu: Float64Array,
+	byRow: number[],
+	t: number,
+	pools: EventPools
+): Float64Array {
+	const moves = trioMovesFor(t);
+	const r = (fourStarRates('weapon').offCharacter * FEATURED_4) / eventPool4(pools, 'weapon');
+	// P(k such drops), summed over the rows.
+	const byK: number[] = [];
+	byRow.forEach((w, L) => {
+		if (!w) return;
+		const lambda = r * L;
+		// Past twice the mean each term is under half the one before: the tail cut is below 2·10⁻²⁰.
+		let term = Math.exp(-lambda);
+		for (let k = 0; k <= 2 * lambda || term > 1e-20; k++) {
+			byK[k] = (byK[k] ?? 0) + w * term;
+			term *= lambda / (k + 1);
+		}
+	});
+	const out = new Float64Array(mu.length);
+	let v = mu;
+	byK.forEach((w, k) => {
+		if (k > 0) {
+			const next = new Float64Array(mu.length);
+			v.forEach((m, s) => {
+				if (m) for (const x of moves[s]) next[x.next] += m * x.p;
+			});
+			v = next;
+		}
+		for (let s = 0; s < v.length; s++) out[s] += w * v[s];
+	});
+	return normalized(out);
+}
+
+/** A distribution scaled to sum to 1. */
+function normalized(mu: Float64Array): Float64Array {
+	const mass = mu.reduce((a, b) => a + b, 0);
+	return mu.map((x) => x / mass);
 }
 
 /** The ownership process of `size` 5★ characters. */
@@ -517,7 +625,14 @@ export function composeSgObjective(
 	const Q =
 		o.kind === 'chronicled'
 			? refundTable(banner, ctx.t, 0, o.pool.characters4)
-			: refundTable(banner, ctx.t, ctx.poolDrops, eventPool4(ctx.pools, o.kind), ctx.trioDrops);
+			: refundTable(
+					banner,
+					ctx.t,
+					ctx.poolDrops,
+					eventPool4(ctx.pools, o.kind),
+					ctx.trioDrops,
+					o.kind === 'character' && o.samePhase ? ctx.trio : undefined
+				);
 	const skip = fiveStarPullLoss(banner);
 	const count = curveCount(o);
 	// The milestone that completes the objective, whose requirement is carried on.
@@ -579,7 +694,8 @@ export function composeSgObjective(
 	}
 	if (o.kind === 'character') {
 		T = [0];
-		for (let k = 1; k <= o.copies; k++) T.push(T[k - 1] + targetCopyRefund(o.current + k));
+		for (let k = 1; k <= o.copies; k++)
+			T.push(T[k - 1] + targetCopyRefund(o.levels?.[k - 1] ?? o.current + k));
 		refunds = (n, k) => shift(negL[n - k], -T[k]);
 	} else {
 		refunds = (n) => pointMass(-STARGLITTER.weapon5 * n);
@@ -606,6 +722,10 @@ export function composeSgObjective(
 	const nextAcc = new Map<string, { carry: Carry; byH: Map<number, DistAccumulator> }>();
 	const lossesAcc = new Float64Array(maxN + 1);
 	let pulls = 0;
+	// The trio's state after the objective, for a linked one after it: where its pull count ends, by
+	// row of the 4★ chain. A Chronicled Wish leaves the trio alone, and at t = 1 it is all maxed.
+	const endRows: number[] | null =
+		carryOn && o.kind !== 'chronicled' && ctx.trio.length > 1 ? [] : null;
 	// Steps by first interval and n: the same for every κ with that first interval.
 	const steps = new Map<Dist, Step[]>();
 
@@ -807,6 +927,7 @@ export function composeSgObjective(
 				}
 				if (o.kind === 'character') lossesAcc[n - o.copies] += mass * w;
 				pulls += mass * w * pullSum(kernel, n);
+				if (endRows) addEndRows(endRows, cache[n].B, n, skip, mass * w);
 			}
 		}
 
@@ -926,6 +1047,15 @@ export function composeSgObjective(
 			if (headroom.size) next.set(key, { carry, dist: sum.toDist(), headroom });
 		}
 	}
+	let trio = ctx.trio;
+	if (endRows) {
+		const total = endRows.reduce((a, b) => a + b, 0);
+		const byRow = endRows.map((w) => w / total);
+		trio =
+			o.kind === 'character'
+				? normalized(Q.trioAfter(byRow))
+				: trioAfterWeapon(ctx.trio, byRow, ctx.t, ctx.pools);
+	}
 	let losses = ctx.losses;
 	if (o.kind === 'character') {
 		const lossMass = lossesAcc.reduce((a, b) => a + b, 0);
@@ -940,10 +1070,43 @@ export function composeSgObjective(
 			pools: ctx.pools,
 			losses,
 			poolDrops: ctx.poolDrops + (chronicled ? 0 : pulls * fourStarRates(banner).offCharacter),
-			trioDrops: o.kind === 'character' ? pulls * fourStarRates(banner).featured : ctx.trioDrops
+			trioDrops:
+				o.kind === 'character'
+					? (o.samePhase ? ctx.trioDrops : 0) + pulls * fourStarRates(banner).featured
+					: ctx.trioDrops,
+			trio
 		},
 		fft
 	};
+}
+
+/**
+ * The plan's objectives in Starglitter mode's units of composition (PLAN.md §1.7): character
+ * objectives linked to the phase of the one just before them join its run, which `mergeRun` composes
+ * as one objective, so their trio's 4★ stream runs on unbroken; every other objective is a run of
+ * its own. Objectives by index, in plan order.
+ */
+export function linkedRuns(objectives: readonly NormObjective[]): number[][] {
+	const runs: number[][] = [];
+	objectives.forEach((o, i) => {
+		const prev = objectives[i - 1];
+		if (o.kind === 'character' && o.samePhase && prev?.kind === 'character') runs.at(-1)!.push(i);
+		else runs.push([i]);
+	});
+	return runs;
+}
+
+/**
+ * A run of linked character objectives as one: their copies in order, each priced by the level it
+ * brings to its own character. The 5★ chain is the same (one banner's pity, guarantee and counter,
+ * and featured 5★s go to the first objective until it completes), and so are the milestones, in
+ * order. The first objective's link to an earlier phase, if any, is kept.
+ */
+export function mergeRun(run: readonly NormCharacterObjective[]): NormCharacterObjective {
+	const levels = run.flatMap((o) =>
+		Array.from({ length: o.copies }, (_, k) => o.levels?.[k] ?? o.current + k + 1)
+	);
+	return { ...run[0], copies: levels.length, levels };
 }
 
 /** Σ_J J·B_n(J) for B_n = first ∗ interval^{∗(n−1)}. */

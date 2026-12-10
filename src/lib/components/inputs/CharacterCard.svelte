@@ -1,15 +1,37 @@
 <script lang="ts">
 	import { store } from '#lib/state/plan.svelte.js';
-	import { characterName, MAX_NAME_LENGTH, type UiCharacter } from '#lib/state/schema.js';
+	import {
+		characterName,
+		MAX_NAME_LENGTH,
+		objectiveTitle,
+		type UiCharacter
+	} from '#lib/state/schema.js';
 	import Chips from './Chips.svelte';
 	import FieldIssues from './FieldIssues.svelte';
+	import Toggle from './Toggle.svelte';
 
-	let { index }: { index: number } = $props();
+	let {
+		index,
+		previous
+	}: {
+		index: number;
+		/** The previous character card's index, or −1: the one a phase link would share with. */
+		previous: number;
+	} = $props();
 
 	const uid = $props.id();
 	const o = $derived(store.plan.objectives[index] as UiCharacter);
 	const path = $derived(`objectives.${index}`);
 	const CURRENT = [-1, 0, 1, 2, 3, 4, 5, 6] as const;
+	const sgOn = $derived(store.plan.budget.starglitter.on);
+	const tracked = $derived(store.plan.fourStars.length > 0);
+	/** Only Starglitter mode and tracked 4★s read the phase link (PLAN.md §1.7). */
+	const linkable = $derived(previous >= 0 && (sgOn || tracked));
+	const other = $derived(
+		previous >= 0
+			? `card ${previous + 1} (${objectiveTitle(store.plan.objectives[previous], previous)})`
+			: ''
+	);
 
 	// Keep the target above the current constellation when the current one moves past it.
 	function setCurrent(v: UiCharacter['current']) {
@@ -61,5 +83,11 @@
 	<FieldIssues
 		issues={[...store.issuesAt(`${path}.current`), ...store.issuesAt(`${path}.target`)]}
 	/>
+	{#if linkable}
+		<div>
+			<Toggle label="Same phase as {other}" bind:checked={o.samePhase} />
+			<FieldIssues issues={store.issuesAt(`${path}.samePhase`)} />
+		</div>
+	{/if}
 	<Chips {o} {index} />
 </div>

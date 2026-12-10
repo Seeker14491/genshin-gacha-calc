@@ -139,10 +139,11 @@ export interface SimOptions {
 	 */
 	sharedWish?: boolean;
 	/**
-	 * Every Event objective is on one phase: the featured trio, on both banners, is kept from the
-	 * plan's start, copies included, instead of a fresh one per character objective.
+	 * The first character objective's trio is the one the plan starts with, so the weapon banner's
+	 * draws of it before then count (a weapon objective on the same phase before it). Linked
+	 * character objectives (`samePhase`) keep the trio either way.
 	 */
-	samePhase?: boolean;
+	trioFromStart?: boolean;
 	/** The Chronicled character cards' targets are standard 5★s, in place of non-target ones. */
 	standardTargets?: boolean;
 	/** Pull counts at which the tracked 4★s' copies are also read, besides the plan's end. */
@@ -389,7 +390,8 @@ export function simulate(
 				return;
 			}
 			if (o.kind === 'character') {
-				if (!options.samePhase) freshTrio();
+				const opening = !objectives.slice(0, oi).some((x) => x.kind === 'character');
+				if (!o.samePhase && !(opening && options.trioFromStart)) freshTrio();
 				let copies = 0;
 				while (copies < o.copies) {
 					charPity++;

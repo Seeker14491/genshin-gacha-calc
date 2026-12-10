@@ -1,7 +1,12 @@
 <script lang="ts">
 	// One tracked 4★ (PLAN.md §1.8, §4.2): its name, Character | Weapon, and its role on each
 	// objective, which says where its copies come from.
-	import { FOUR_STAR_ROLES, fourStarName, type FourStarRole } from '#lib/engine/index.js';
+	import {
+		FOUR_STAR_ROLES,
+		fourStarName,
+		phaseLinks,
+		type FourStarRole
+	} from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
 	import { fourStarRole, MAX_NAME_LENGTH, objectiveTitle } from '#lib/state/schema.js';
 	import { objectiveColor } from '../charts/palette';
@@ -22,6 +27,8 @@
 	const path = $derived(`fourStars.${index}`);
 	const title = $derived(fourStarName(f.name, f.type, index));
 	const objectives = $derived(store.plan.objectives);
+	/** A card on the same phase as an earlier one takes that card's role (PLAN.md §1.7). */
+	const links = $derived(phaseLinks(objectives));
 	const LABEL: Record<FourStarRole, string> = {
 		featured: 'Featured',
 		'off-banner': 'Off-banner',
@@ -99,14 +106,23 @@
 					style:--sl={objectiveColor(i).light}
 					style:--sd={objectiveColor(i).dark}
 				>
-					<Segmented
-						legend="{i + 1}. {objectiveTitle(o, i)} · {WISH[o.kind]}"
-						size="sm"
-						bind:value={
-							() => fourStarRole(store.plan, f, i), (r) => store.setFourStarRole(index, i, r)
-						}
-						options={options(i)}
-					/>
+					{#if links[i] >= 0}
+						<p class="text-sm">
+							<span class="font-medium">{i + 1}. {objectiveTitle(o, i)} · {WISH[o.kind]}</span>
+							<span class="block text-muted">
+								{LABEL[fourStarRole(store.plan, f, i)]}, as on card {links[i] + 1}: the same phase
+							</span>
+						</p>
+					{:else}
+						<Segmented
+							legend="{i + 1}. {objectiveTitle(o, i)} · {WISH[o.kind]}"
+							size="sm"
+							bind:value={
+								() => fourStarRole(store.plan, f, i), (r) => store.setFourStarRole(index, i, r)
+							}
+							options={options(i)}
+						/>
+					{/if}
 					<FieldIssues issues={store.issuesAt(`${path}.roles.${i}`)} />
 				</li>
 			{/each}

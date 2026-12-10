@@ -325,7 +325,8 @@ rest), so its pool is all of them (`eventPool4`); during a debut phase it really
 Ownership is shared between the banners (expected drops so far over the banner's pool size). Three of
 the weapon banner's are the character banner's current trio: they start maxed as the trio does
 (round(3t)), the rest as the off-banner pool, and their ownership there adds the latest character
-objective's featured drops (each brings a fresh trio).
+objective's featured drops (each brings a fresh trio), and those of the objectives linked to its
+phase before it (phase 12, §1.7).
 
 Known values stay exact:
 - **target character copies:** from the current constellation (0 for the first copy, 10 for each
@@ -361,12 +362,13 @@ duplicates.
     character banners; 79.9% / 18.4% / 1.7% on weapon banners)
   - the 4★ pity chain (pity count and 4★ guarantee), from its stationary state
   - the objective's featured trio (a fresh trio per character objective, since future banners'
-    4★s are unknown), tracked **exactly**: each state carries the copies pulled of every unmaxed
-    member, so a featured drop pays 0, 2 or 5 by the copies its character really has
+    4★s are unknown, unless it is linked to the previous one's phase, §1.7), tracked **exactly**:
+    each state carries the copies pulled of every unmaxed member, so a featured drop pays 0, 2 or 5
+    by the copies its character really has. A linked objective's stream starts from the trio the
+    plan left (`trioStart`, a distribution over those states); an unlinked one from the slider
+    alone
   - on the weapon banner, the current trio among its 4★ characters, by expected ownership that adds
-    the latest character objective's featured drops. A character objective starts its trio from
-    the slider alone, so objectives on one phase, which share the featured three, are an overlap
-    the curves leave out (§1.7)
+    the featured drops of the latest character objective and of those linked before it
   - the off-banner pool by its **expected** ownership (Poisson) after the 4★s so far, which carries
     over between objectives as an expected drop count
 - When 4★s drop depends only on 4★ pity, and what drops (featured or not, which character) only on
@@ -540,17 +542,43 @@ the Dawn Breeze 6 and 13 (12 on its first run), Heavenlit Prophecy (Lightrace) 5
 - **Fresh pools.** Each Chronicled objective takes its wish afresh: its other 5★ characters and its
   4★ list start at the slider's share maxed, apart from the standard 5★s, the Event banners' 4★s
   and any other Chronicled card. Copies pulled elsewhere never count toward them.
-- **Overlapping objectives (known limit).** The curves assume the plan's objectives share no
-  characters: each character objective features its own three 4★s, each Chronicled card is on its
-  own wish, and no target is a standard 5★ or on another card's wish. (The weapon banner giving the
-  latest character objective's trio is modeled, §1.5, and validated: C6 + R5.) Objectives don't
-  name their phase or wish, so overlaps are not modeled, and the 0.2 pp budget (§6) holds only
-  without them. Targets of one type from one wish belong on one card (phase 11), which models them
-  together; a character card and a weapon card on one wish then overlap only through its 4★ list.
-  Real plans overlap often: a phase's two Character Event Wishes feature the same three 4★s (7.2:
-  Valeriy, Charlotte and Rosaria on both), a character and their signature weapon can be two cards
-  on one wish, and wishes hold standard 5★s (Jean, Diluc and Mona on the Mondstadt wish). With an
-  overlap the curves can be off by several points either way. Measured with the overlap simulated
+- **One phase (phase 12, 2026-12-10).** A phase's two Character Event Wishes feature the same
+  three 4★ characters (7.2: Valeriy, Charlotte and Rosaria on both). A character objective can be
+  linked to the phase of the previous character objective (`samePhase`, "Same phase as card N" on
+  its card); weapon and Chronicled objectives in between don't break the link. On the first
+  character objective it is ignored, with a warning (`same-phase-first`). Linked objectives share
+  one trio, copies included, in the 4★ stream (§1.5), the support walk (§2.7), the simulator (§6)
+  and a tracked 4★'s role (§1.8). Off by default, so saved plans and links read as before. Only
+  the two character banners share the trio: the weapon banner features 4★ weapons, and its 4★
+  characters come from the general pool, which holds every 4★ character from the version after
+  their debut (§1.8), the trio included.
+  - **Back to back:** a run of linked character objectives with nothing between them is composed as
+    one objective (`linkedRuns`, `mergeRun` in `plan/cost.ts`): one 5★ chain over all their copies
+    in order, each priced by the level it brings to its own character, on one unbroken 4★ stream.
+    The chain is one already (one banner's pity, guarantee and counter, featured 5★s going to the
+    first objective until it completes), so this is as exact as one objective, and the milestones
+    are split back by objective.
+  - **With another objective between:** where the first ends, the trio's state carries on as a
+    **marginal** distribution over the stream's states (`SgContext.trio`), mixed over where its
+    pull count ends and independent of the deficit. A weapon objective between them adds the trio
+    members its off-banner 4★ characters give: Poisson(r·L) of them over its L pulls, with
+    r = `offCharacter` × 3 / 49 per pull, each to a member at random. Deficit and trio both grow
+    with the first objective's pulls, which the marginal leaves out: 0.30 pp low in both plans
+    measured, outside the budget (table below). Given an independent run's trio, the simulator matches the marginal
+    within 0.1 pp, so the whole gap is that correlation. Carrying the trio jointly would take up to
+    120 refund streams per linked objective.
+- **Overlapping objectives (known limit).** Apart from linked phases, the curves assume the plan's
+  objectives share no characters: each unlinked character objective features its own three 4★s,
+  each Chronicled card is on its own wish, and no target is a standard 5★ or on another card's
+  wish. (The weapon banner giving the current trio is modeled, §1.5, and validated: C6 + R5.)
+  Objectives don't name their wish, so those overlaps are not modeled, and the 0.2 pp budget (§6)
+  holds only without them. Targets of one type from one wish belong on one card (phase 11), which
+  models them together; a character card and a weapon card on one wish then overlap only through
+  its 4★ list. Real plans overlap often: a character and their signature weapon can be two cards
+  on one wish, and wishes hold standard 5★s (Jean, Diluc and Mona on the Mondstadt wish). A weapon
+  objective before its phase's first character objective gives the trio copies the character
+  objective doesn't see, having no earlier one to link to. With an overlap the curves can be off by
+  several points either way. Measured with the overlap simulated
   (`SimOptions` in `sim/reference.ts`, where every target's copies carry across the plan; "Known
   limit: overlapping objectives" in `reference.validate.ts`, scale 1):
 
@@ -561,13 +589,15 @@ the Dawn Breeze 6 and 13 (12 on its first run), Heavenlit Prophecy (Lightrace) 5
   | the same, on a wish of 2 characters | 1 | 11.0 pp high |
   | Two Chronicled C6 cards on one wish (5 and 4) | 0 | 7.2 pp low |
   | A card of C0 + C0, then a third character's C0 on its own card, on one wish (5 and 4) | ½ | 2.7 pp high |
-  | C6 then C6 on one phase (the same featured three), counter 0 | 0 | 4.7 pp low |
-  | R5 then C6 on one phase | 0 | 0.27 pp low |
+  | C1, R1, then C0 linked to the C1's phase (scale 10) | ¼ | 0.30 pp low |
+  | C2, Chronicled C0, then C0 linked to the C2's phase (scale 10) | 0 | 0.30 pp low |
+  | R5 then C6 on one phase (no character objective before the weapon one to link to) | 0 | 0.27 pp low |
   | C0, then a Chronicled C0 that is a standard 5★ (Keqing) | 1 | 1.4 pp high |
 
-  Impossible and Guaranteed hold with overlaps (§2.7), and no simulated run falls outside them.
-  Settling the curves would take new inputs: the phase of each Event objective and the wish of
-  each card (a standard 5★ target would still need its name).
+  Before phase 12, C6 then C6 on one phase read 4.7 pp low; linked, back to back, it is within the
+  budget. Impossible and Guaranteed hold with overlaps (§2.7), and no simulated run falls outside
+  them. Settling the rest would take new inputs: the wish of each card (a standard 5★ target would
+  still need its name).
 - **Support (§2.7).** The support allows for what the curves leave out: any other character
   target may be a member of the standard 5★s (Keqing was featured on an Event Wish) or of a wish's
   other characters, and the slider's share covers the non-target members. The best case lets lost
@@ -611,7 +641,8 @@ there are no odds of reaching a constellation and no pulling for the 4★ itself
 - **Chronicled:** the item drops only on a card whose wish lists it, at ½ / list size of each 4★
   (`CHRONICLED_POOL`, plus a 4★ weapon count for a tracked weapon).
 - A phase's two Character Event Wishes share the featured three, so the item is featured on both
-  cards.
+  cards. Linked to the previous character card's phase (phase 12, §1.7), a card takes that card's
+  role whatever is set on it, and counts once toward its 3 featured (`phaseLinks`).
 
 **Checked against Paimon.moe** (`research/fourstar_items.py`; data as of 2026-10-19, 18 character
 and 17 weapon banners from 6.1 to 7.1):
@@ -926,6 +957,13 @@ at the end.
   - Misses are priced up to `maxMisses`, the most any record has: every copy takes at most two
     5★s, so at most one miss per copy. Bounding it by the records instead of the 5★ count took four
     characters to C6 on a wish of 20 from 5.5 s to 2.4 s.
+- Linked character objectives back to back (§1.7) are one objective here (`mergeRun`): its copies'
+  refunds come from each copy's own level (`levels`), and its curves split back by objective
+  (`curveCount`). The stage cache keys them joined with `+`; a linked objective's key ends in `~`.
+  Every other objective ends by leaving the trio's state for a linked one after it: on the
+  character banner the stream's trio states given its 4★ count (`trioAfter`), on the weapon banner
+  §1.7's Poisson update, both mixed over where its pull count ends. It is worked out only when an
+  objective follows, and not at t = 1, where the trio is maxed.
 - **One step of headroom within an objective.** The last checkpoint dominates unless the last 5★
   interval is short. For intervals of at most 15 pulls the requirement is
   `D_{n−1} + max(0, Δ − h)`, where h is the previous 5★'s refund and Δ the net cost of the interval
@@ -960,8 +998,11 @@ at the end.
 **Documented approximations** (Starglitter mode only):
 - The off-banner 4★ pool pays by its expected ownership after the 4★s so far, carried between
   objectives as an expected drop count; on the weapon banner the current trio's three pay by
-  theirs, which adds the latest character objective's featured drops. The featured trio is exact
-  on its own banner (every member's copies), and so is a Chronicled Wish's 4★ list.
+  theirs, which adds the featured drops of the latest character objective and those linked before
+  it. The featured trio is exact on its own banner (every member's copies), across linked
+  objectives back to back too, and so is a Chronicled Wish's 4★ list.
+- A character objective linked to a phase across another objective starts from the trio's
+  marginal distribution, not jointly with the deficit (§1.7).
 - Each Chronicled objective's wish starts afresh, apart from every other pool (§1.7). For objectives
   that share no characters that only lowers refunds (copies pulled elsewhere never count); with
   overlapping ones they can run either way (§1.7).
@@ -975,7 +1016,8 @@ at the end.
 The Monte Carlo reference simulator (§6) models funding exactly: real 4★ drops with real owners,
 real refunds, and fates spent only once available. It measures the total error against the
 **budget of 0.2 pp** beyond 2σ of simulation noise (Phase 5 notes), for objectives that share no
-characters; overlapping ones are a measured known limit (§1.7).
+characters or are linked to one phase back to back; other overlaps are a measured known limit
+(§1.7).
 
 ### 2.7 Exact support analysis (Impossible / Guaranteed)
 
@@ -1036,8 +1078,9 @@ Starglitter and gives two requirements per milestone:
   "Impossible below" stays sound with them; it is exact when a plan has only one of the two and no
   target they could be.
 - The off-banner 4★ characters both Event banners can still give new are the character banner's
-  off-banner ones and every trio a weapon objective may see (one per character objective, and the
-  one at the start), so the worst case never runs out of new ones early.
+  off-banner ones and every trio a weapon objective may see (one per character objective not
+  linked to the previous one's phase, and the one at the start), so the worst case never runs out
+  of new ones early. A linked objective adds no trio: as with pity, the link is taken as entered.
 - In both cases item values come from the slider, taken as given. Only luck (which items drop,
   when, and how many 4★s) is pushed to its extremes.
 
@@ -1106,6 +1149,11 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
   from not owned to C6, takes about 2.0 s (2.4 s on a wish of 20), C6 + C6 + C6 + C4 + C0 1.1 s and
   five weapons to R5 0.7 s, over the 500 ms target. The time is in pricing each record's misses
   from the wish's pool, which the miss bound (§2.6) keeps to one miss per copy.
+- **Linked phases** (phase 12, §1.7), Starglitter mode, Unknown counter, mean of two runs, cold then
+  warm: C6 then a linked C6, composed as one objective of 14 copies on a 4★ table twice as long,
+  takes 332 / 252 ms at t = 0 and 288 / 287 ms at t = ½, against 245 / 177 and 220 / 244 unlinked
+  (about 1.3×). Linked across an R5 the trio's update costs nothing measurable: 307 / 233 and
+  287 / 268 ms, against 302 / 228 and 287 / 270.
 - **Starglitter mode** keeps κ as in pull mode: the standard-5★ histogram is carried as a marginal
   distribution of losses, and headroom splits each offset rather than adding states (§2.6). The
   cost is in the 4★ tables, one per objective and t, built up to the longest pull count the
@@ -1465,7 +1513,9 @@ it.
 - **Objectives**: an ordered list of cards. Reorder by drag handle, with ↑/↓ buttons for keyboard and
   touch.
   - *Character card*: name (free text), current (Not owned, C0…C6), target (C0…C6, must be above
-    current).
+    current). Phase 12: with Starglitter mode on or a 4★ tracked, a card after another character
+    card has a "Same phase as card N (name)" switch, off by default, with no hint under it (the
+    Methodology page explains it). Hidden, it keeps its value and isn't sent.
   - *Weapon card*: primary weapon (name as free text, current None/R1–R5, target R1–R5). "+ Also want the other
     featured weapon" adds secondary fields. On the first weapon card: Fate Points 0/1, then at 1
     which weapon is charted. They are the running banner's, and a later card starts at 0, which the
@@ -1501,6 +1551,8 @@ it.
     debut version. The hint reads "New this version? It drops off-banner only from the next one."
   - Validation: Featured only on a card of the item's type, and never on a Chronicled card. At most
     3 tracked items featured on one character card, or 5 on a weapon card.
+  - Phase 12: a card linked to an earlier one's phase shows that card's role, read-only: "Featured,
+    as on card 1: the same phase".
 - **Budget.** Tabs "Total pulls" | "From currency".
   - Currency: Intertwined Fates, Primogems, Genesis Crystals, Starglitter, each with an include
     toggle and a live breakdown.
@@ -1615,6 +1667,9 @@ at most four, and the results table for everything.
   the reader's, card by card.
 - Phase 10: a milestone assumed reached (§2.12) is for the visit only: neither saved nor shared, and
   opening a share link clears it.
+- Phase 12: saved plans and share links carry a character card's phase link. Links carry it only
+  while on, and a plan without it reads it as off, so older plans and links read the same and the
+  schema version stays 1.
 
 ---
 
@@ -1726,7 +1781,9 @@ Setup:
    - `Q_L` tables against a direct simulation of the 4★ process with real ownership
      (`sim/fourstar.validate.ts`): means within 1%
    - the trio and the Chronicled 4★ list against pull-by-pull walks that track every member's
-     copies (`testing/fourstar.ts`): to 1e-9 relative, within the tail cuts
+     copies (`testing/fourstar.ts`): to 1e-9 relative, within the tail cuts. Phase 12: from an owned
+     trio too, a mix of states some past C6, where the trio's state after the pulls must match the
+     walk's to 1e-12, and a fresh start must give the default stream exactly
    - standard-5★ ownership: Starglitter per loss is exactly 0, 10 or 25 per branch, with
      `round(8t)` characters maxed, including copies beyond C6
 5. **Weapon policy**:
@@ -1745,8 +1802,9 @@ Setup:
    scenario (`VALIDATE_SCALE` multiplies them; ≥ 10 for a release). It checks the engine within 5σ
    when Starglitter is off, and measures the Starglitter-mode approximation error (budget: under
    0.2 pp beyond 2σ of simulation noise), Chronicled plans included (cards with several targets
-   simulated with the engine's `chronicledMove`, as two weapons use `minEDecision`), and reports
-   the overlapping objectives of §1.7 without a budget. Every scenario simulates from
+   simulated with the engine's `chronicledMove`, as two weapons use `minEDecision`) and character
+   objectives linked to one phase back to back (each unlinked one draws a fresh trio, a linked one
+   keeps the one before), and reports the overlapping objectives of §1.7 without a budget. Every scenario simulates from
    one seed (`VALIDATE_SEED`, default 7), so a pattern shared by scenarios that pull alike may be
    shared noise; another seed tells.
 7. **Formatting**: "0%" and "100%" only for exact results; boundary-rounding cases.
@@ -1808,7 +1866,8 @@ Setup:
 | 9d. 4★ copy counts ✅ | exact P(exactly c copies within N), C0–C6 and R1–R5 (§2.11); the 4★ task in worker slices; the "4★ copies" tab with panel, curves, pulls needed and table (§4.3) | brute force agrees to 1e-12; the simulator agrees; e2e and axe pass |
 | 10. Assumed milestones ✅ | assume a chain milestone reached: chances given it within the same count, and the curves in pulls after it (§2.12, §4.3) | brute force agrees to 1e-12 both ways; e2e and axe pass |
 | 11. Several Chronicled targets ✅ | any number of targets of one path per Chronicled card, up to the wish's 5★s of that type: min-E designation, order and count progress curves, Starglitter refunds by level, the support walk, the simulator, the card, results and methodology (§1.7) | brute force agrees to 1e-12; min-E matches an independent value iteration; error budget met; e2e and axe pass |
-| Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface); 4★ copies at a fates budget in Starglitter mode; tracked items' roles telling Starglitter mode which objectives share featured 4★s (§1.7's overlaps); primogem income planner; i18n | — |
+| 12. One phase ✅ | a character card linked to the previous character card's phase: one trio in Starglitter's 4★ stream (linked cards back to back composed as one), the support walk, the simulator and tracked 4★ roles; the card switch, persistence and share links (§1.7) | error budget met back to back; the 4★ oracle agrees from an owned trio; e2e and axe pass |
+| Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface); 4★ copies at a fates budget in Starglitter mode; a joint trio for phases linked across another objective (§1.7); primogem income planner; i18n | — |
 
 **Phase 1 notes (2026-10-21).**
 - Some items in tests 1 and 4 depend on later phases, so they move there:
@@ -2700,6 +2759,48 @@ Prettier 3.10.1 with prettier-plugin-svelte 4.2.0; the commits describe them.
   methodology page gained a part on several items, its figures computed by `ChronicledPolicy`.
   Playwright: a multi-target walk-through (strategy text, outcome steps, the Fate Point's target,
   the wish-size check, removal) and an axe pass with a two-target card in Starglitter mode.
+
+**Phase 12 notes (2026-12-10).** Character cards on one phase (§1.7).
+- Asked for from the methodology page's note on shared banners: a player wishing for both featured
+  characters of a phase could not say that their cards share the featured 4★s. Scope chosen: a
+  link to the previous character card, read by Starglitter mode and tracked 4★s. A first premise,
+  that the weapon banner shares the trio too, was wrong: it features 4★ weapons, and its 4★
+  characters come from the general pool (§1.8's debut rule). Weapon cards have no link and keep
+  their `trioDrops` pricing, now summed over the linked objectives.
+- Engine: `samePhase` and `trioGroup` in normalization, a tracked 4★'s role following the link
+  (`phaseLinks`), the 4★ stream started from a trio distribution (`trioStart`) and giving the
+  trio's state after its pulls (`trioAfter`, from the stream's masses by 4★ count, so it costs
+  almost nothing), carried in `SgContext.trio` with a weapon objective's Poisson update. The
+  support walk adds no trio for a linked objective, which tightens Guaranteed slightly.
+- First built with the trio carried as a marginal for every link: C0 then C0 at t = 0 read
+  0.78 pp off, outside the budget. Given an independent run's trio, the simulator matched the
+  marginal within 0.1 pp, so the gap was its correlation with the deficit. Linked objectives back
+  to back are now composed as one (`linkedRuns`, `mergeRun`); across another objective the
+  marginal stays, a measured known limit (§1.7). Carrying the trio jointly with the deficit would
+  take up to 120 refund streams per linked objective, and wasn't taken.
+- Unlinked plans are unchanged: over six plans, pull mode and Starglitter mode, the results are
+  bit-identical to the engine before the change.
+- Tests: the 4★ oracle (`testing/fourstar.ts`) walks from an owned trio (§6), and the stream
+  matches it. The Starglitter support search (`testing/sgsupport.ts`) follows links; on C0 then a
+  linked C0 at t = 0.83 from pity 70, guaranteed, its best case needs 970 (972 unlinked) and the
+  walk's Guaranteed 196 fates (197), within the search's bounds. Larger linked cases (t ≤ 0.75,
+  or a weapon card between) overflow the search's state map.
+- Validation, release run of the six new and moved scenarios (`VALIDATE_SCALE=10`, seed 7), none
+  outside the support. Linked back to back, within the budget: C0 then C0 0.041 pp at t = 0 and
+  0.020 at t = ½, C6 then C6 from counter 0 0.067 pp at t = 0 (it read 0.186 at scale 1, noise
+  at 5 × 10⁵ runs). Linked across another objective, a known limit: C1, R1, then C0 at t = ¼ and
+  C2, a Chronicled C0, then C0 at t = 0 both read 0.30 pp low (z 48 and 28). R5 then C6 on one
+  phase, unlinkable, reads 0.25 pp low (0.27 at scale 1). The full suite at scale 1: 80 tests pass, no
+  simulated run outside the support in any of its 65 Starglitter scenarios.
+- Timing (§2.9): C6 then a linked C6 takes about 1.3× the unlinked plan, 250–330 ms; a link
+  across an R5 costs nothing measurable. Both stay under the 500 ms target.
+- UI: "Same phase as card N (name)" on a character card after another, with Starglitter mode on
+  or a 4★ tracked; a linked card's 4★ role reads "Featured, as on card 1: the same phase" (§4.2).
+  Saved plans and share links carry the link only while on (§4.4). Playwright: the switch shows
+  only when read, raises the linked card's chance, survives a reload and a share link, and moves a
+  tracked 4★'s role; axe on a linked card with a tracked 4★, in both schemes. Its footer measured
+  23.8 px of space around "How the odds are computed" against axe's 24 px target rule (sub-pixel
+  layout, so the other states passed by chance): the footer's lines are 4 px further apart.
 
 ---
 

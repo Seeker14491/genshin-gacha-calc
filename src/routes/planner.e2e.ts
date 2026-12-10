@@ -1712,6 +1712,64 @@ test('Starglitter mode counts refunds, in fates, and follows the slider', async 
 	await expect(row(page, 'Character 1 C0')).toContainText('99.99');
 });
 
+test("a character card linked to the previous one's phase shares its featured 4★s", async ({
+	page
+}) => {
+	await open(page);
+	await page.getByRole('button', { name: '+ Character' }).click();
+	const link = page.getByRole('switch', { name: 'Same phase as card 1 (Character 1)' });
+	// Nothing reads the link without Starglitter mode or a tracked 4★.
+	await expect(link).toHaveCount(0);
+	await page
+		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
+		.check({ force: true });
+	await page.getByRole('slider', { name: 'Other characters already at C6' }).fill('0');
+	await page.getByRole('spinbutton', { name: 'Total fates' }).fill('150');
+	await expect(results(page)).toContainText('150 fates');
+	const chance = async () =>
+		Number((await row(page, 'Character 2 C0').innerText()).match(/[\d.]+(?=%)/)![0]);
+	const apart = await chance();
+	// The first card's own copies of the featured three pay more on the second: its chance rises.
+	await expect(link).not.toBeChecked();
+	await link.check({ force: true });
+	await expect.poll(chance).toBeGreaterThan(apart);
+	const linked = await chance();
+
+	// Saved, and carried by a share link.
+	await page.waitForTimeout(400); // autosave debounce
+	await page.reload();
+	await expect(link).toBeChecked();
+	await expect.poll(chance).toBe(linked);
+	await page.getByRole('button', { name: 'Copy share link' }).click();
+	const url = await page.getByRole('textbox', { name: 'Share link' }).inputValue();
+	const other = await page.context().newPage();
+	await other.goto(url);
+	await expect(results(other)).toBeVisible();
+	await expect(
+		other.getByRole('switch', { name: 'Same phase as card 1 (Character 1)' })
+	).toBeChecked();
+	await other.close();
+
+	// Off Starglitter mode, a tracked 4★ reads it: its role there is card 1's.
+	await page
+		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
+		.uncheck({ force: true });
+	await expect(link).toHaveCount(0);
+	await page.getByRole('button', { name: '+ 4★' }).click();
+	await expect(link).toBeChecked();
+	const fourStars = page.getByRole('region', { name: 'Also count a 4★' });
+	await expect(
+		fourStars.getByRole('group', { name: '2. Character 2 · Character Event' })
+	).toHaveCount(0);
+	await expect(fourStars.getByText('Featured, as on card 1: the same phase')).toBeVisible();
+	await link.uncheck({ force: true });
+	await expect(
+		fourStars
+			.getByRole('group', { name: '2. Character 2 · Character Event' })
+			.getByRole('radio', { name: 'Off-banner' })
+	).toBeChecked();
+});
+
 test('Starglitter mode takes newer Event pools under Advanced', async ({ page }) => {
 	await open(page);
 	const chance = async () =>

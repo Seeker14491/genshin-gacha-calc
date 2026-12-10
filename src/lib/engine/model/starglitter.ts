@@ -377,10 +377,16 @@ export interface FourStarSpec {
 	pool: number;
 	/** The tail cut, TAIL unless a test turns it off. */
 	tail?: number;
+	/**
+	 * Character banner: the trio's state at the start, a distribution over `trioMovesFor(t)`'s states
+	 * (PLAN.md §1.7): the copies already pulled of its unmaxed members, carried from a linked
+	 * objective. Left out, the trio is fresh: none of them owned.
+	 */
+	trioStart?: Float64Array;
 }
 
 /** Where a featured drop goes from a trio state: its probability, refund and the state after it. */
-interface TrioMove {
+export interface TrioMove {
 	p: number;
 	refund: number;
 	next: number;
@@ -392,7 +398,47 @@ interface TrioMove {
  * banner the featured 4★s are weapons, and the Chronicled Wish has none, so there is one state.
  */
 function trioMoves(banner: PityBanner, unmaxed: number): TrioMove[][] {
-	if (banner !== 'character') return [[{ p: 1, refund: STARGLITTER.weapon4, next: 0 }]];
+	if (banner === 'character') return characterTrioMoves(unmaxed);
+	return [[{ p: 1, refund: STARGLITTER.weapon4, next: 0 }]];
+}
+
+interface Trio {
+	/** Each state's copies of the unmaxed members, sorted. */
+	states: number[][];
+	moves: TrioMove[][];
+}
+
+const trioCache = new Map<number, Trio>();
+
+/** The character banner's trio with `unmaxed` unmaxed members, memoized. */
+function characterTrio(unmaxed: number): Trio {
+	let trio = trioCache.get(unmaxed);
+	if (!trio) trioCache.set(unmaxed, (trio = buildTrio(unmaxed)));
+	return trio;
+}
+
+const characterTrioMoves = (unmaxed: number) => characterTrio(unmaxed).moves;
+
+/**
+ * The character banner's trio states for slider value t, with each state's featured drop: where it
+ * goes, with what chance and refund. A drop's member is uniform over the three; a maxed one keeps
+ * the state. State 0 owns none of the unmaxed members.
+ */
+export const trioMovesFor = (t: number): readonly (readonly TrioMove[])[] =>
+	characterTrioMoves(FEATURED_4 - maxedCount(FEATURED_4, t));
+
+/** The copies of the unmaxed members in each of `trioMovesFor(t)`'s states, sorted. */
+export const trioStatesFor = (t: number): readonly (readonly number[])[] =>
+	characterTrio(FEATURED_4 - maxedCount(FEATURED_4, t)).states;
+
+/** A fresh trio for slider value t: all its unmaxed members unowned. */
+export function freshTrio(t: number): Float64Array {
+	const mu = new Float64Array(trioMovesFor(t).length);
+	mu[0] = 1;
+	return mu;
+}
+
+function buildTrio(unmaxed: number): Trio {
 	const states: number[][] = [];
 	const build = (s: number[]) => {
 		if (s.length === unmaxed) states.push(s);
@@ -402,7 +448,7 @@ function trioMoves(banner: PityBanner, unmaxed: number): TrioMove[][] {
 	const index = new Map(states.map((s, i) => [s.join(), i]));
 	const share = 1 / FEATURED_4;
 	const maxed = FEATURED_4 - unmaxed;
-	return states.map((s, i) => {
+	const moves = states.map((s, i) => {
 		const moves: TrioMove[] = [];
 		if (maxed) moves.push({ p: maxed * share, refund: STARGLITTER.char4[2], next: i });
 		s.forEach((c, j) => {
@@ -418,6 +464,7 @@ function trioMoves(banner: PityBanner, unmaxed: number): TrioMove[][] {
 		});
 		return moves;
 	});
+	return { states, moves };
 }
 
 /**
@@ -453,6 +500,12 @@ export class FourStarRefunds {
 	private readonly byDrops: Dist[] = [];
 	/** Refund after the last D_n's drops, by state g·S + trio state (g = 1: next 4★ featured). */
 	private states: Dist[];
+	/** Each of `states`' mass, kept alongside them (the tail cuts it leaves out are below 10⁻²⁹). */
+	private masses: Float64Array;
+	/** The trio's state after n 4★s, for n = 0, 1, … alongside D_n (not on the Chronicled Wish). */
+	private readonly trioByDrops: Float64Array[] = [];
+	/** The 4★ count distribution behind the last Q_L returned: how many 4★s its pulls gave. */
+	lastCounts: Dist = { start: 0, p: Float64Array.of(1) };
 	/** Chronicled Wish: refunds of its 4★ characters. */
 	private list?: ListRefunds;
 
@@ -469,13 +522,55 @@ export class FourStarRefunds {
 		const one = (w: number): Dist => ({ start: 0, p: Float64Array.of(w) });
 		this.counts = Array.from({ length: hard }, (_, k) => one(pi[k * 2] + pi[k * 2 + 1]));
 		const S = this.moves.length;
+		const mu = spec.trioStart;
+		if (mu && (banner !== 'character' || mu.length !== S)) throw new Error('Trio start states');
 		this.states = Array.from({ length: 2 * S }, () => sum(1, 0));
+		this.masses = new Float64Array(2 * S);
+		const put = (i: number, w: number) => {
+			this.states[i] = one(w);
+			this.masses[i] = w;
+		};
 		for (let g = 0; g < 2; g++) {
 			let w = 0;
 			for (let k = 0; k < hard; k++) w += pi[k * 2 + g];
-			if (w > 0) this.states[g * S] = one(w);
+			if (!(w > 0)) continue;
+			if (!mu) put(g * S, w);
+			else for (let s = 0; s < S; s++) if (mu[s] > 0) put(g * S + s, w * mu[s]);
 		}
 		this.byDrops.push(one(1));
+		if (banner !== 'chronicled') this.trioByDrops.push(this.trioMarginal());
+	}
+
+	/** The trio's state now, from the refund states' masses. */
+	private trioMarginal(): Float64Array {
+		const S = this.moves.length;
+		const mu = new Float64Array(S);
+		let mass = 0;
+		this.masses.forEach((m, i) => {
+			mu[i % S] += m;
+			mass += m;
+		});
+		for (let s = 0; s < S; s++) mu[s] /= mass;
+		return mu;
+	}
+
+	/**
+	 * The trio's state after the 4★s of `counts` (a distribution over how many there were), on an
+	 * Event banner: a distribution over `trioMovesFor(t)`'s states on the character banner.
+	 */
+	trioAfter(counts: Dist): Float64Array {
+		if (this.spec.banner === 'chronicled') throw new Error('No trio on the Chronicled Wish');
+		const S = this.moves.length;
+		const out = new Float64Array(S);
+		for (let i = 0; i < counts.p.length; i++) {
+			const w = counts.p[i];
+			if (!w) continue;
+			const n = counts.start + i;
+			this.drops(n);
+			const mu = this.trioByDrops[n];
+			for (let s = 0; s < S; s++) out[s] += w * mu[s];
+		}
+		return out;
 	}
 
 	/**
@@ -549,18 +644,28 @@ export class FourStarRefunds {
 				if (i < S) reach(off + s, d, 0);
 			});
 			const next = into(lo.map((l, i) => [l, hi[i]]));
+			const masses = new Float64Array(2 * S);
 			// A featured 4★ (always after an off-banner one), or an off-banner one with its value.
 			this.states.forEach((d, i) => {
 				if (!d.p.length) return;
 				const s = i % S;
 				const pf = i < S ? pFeat : 1;
-				if (pf > 0) for (const m of this.moves[s]) addScaled(next[m.next], d, pf * m.p, m.refund);
-				if (i < S)
+				const mass = this.masses[i];
+				if (pf > 0)
+					for (const m of this.moves[s]) {
+						addScaled(next[m.next], d, pf * m.p, m.refund);
+						masses[m.next] += pf * m.p * mass;
+					}
+				if (i < S) {
 					for (let j = 0; j < 3; j++) addScaled(next[off + s], d, (1 - pf) * other[j], VALUE_SG[j]);
+					masses[off + s] += (1 - pf) * (other[0] + other[1] + other[2]) * mass;
+				}
 			});
+			this.masses = masses;
 			this.byDrops.push(mix(next));
 			const budget = (this.spec.tail ?? TAIL) / (4 * S); // two ends of 2S states
 			this.states = next.map((d) => trimMass(d, budget) ?? sum(1, 0));
+			this.trioByDrops.push(this.trioMarginal());
 		}
 		return this.byDrops[n];
 	}
@@ -573,6 +678,7 @@ export class FourStarRefunds {
 		const Ds: Dist[] = [];
 		for (let i = 0; i < n.p.length; i++) Ds.push(this.drops(n.start + i));
 		const out = mix(Ds, n.p);
+		this.lastCounts = n;
 		// One more pull: a 4★ resets pity and adds a drop.
 		const lo = Math.min(...this.counts.map((d) => (d.p.length ? d.start : Infinity)));
 		const hi = Math.max(...this.counts.map((d) => d.start + d.p.length - 1));

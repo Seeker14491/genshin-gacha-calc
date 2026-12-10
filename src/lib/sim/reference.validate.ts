@@ -13,12 +13,14 @@ const SCALE = Number(process.env.VALIDATE_SCALE ?? 1);
 const SEED = Number(process.env.VALIDATE_SEED ?? 7);
 const BUDGET_PP = 0.2;
 
-const char = (id: string, current: number, target: number): Objective => ({
+/** A character objective, on the previous one's phase when `samePhase` (PLAN.md §1.7). */
+const char = (id: string, current: number, target: number, samePhase = false): Objective => ({
 	kind: 'character',
 	id,
 	name: id,
 	current: current as never,
-	target
+	target,
+	...(samePhase && { samePhase })
 });
 const weapon = (id: string, a: number, b = 0, fatePoints: 0 | 1 = 0): Objective => ({
 	kind: 'weapon',
@@ -505,6 +507,18 @@ describe(`Starglitter on: error under ${BUDGET_PP} pp beyond noise`, () => {
 				start: start({ pity: 75, g: true, rp: 85 })
 			}),
 			runs: 1e6
+		},
+		// Character objectives on one phase, pulled one after another (PLAN.md §1.7): composed as one,
+		// on one unbroken 4★ stream.
+		...[0, 0.5].map((t) => ({
+			name: `C0, then C0 on its phase, t = ${t}`,
+			input: sgPlan([char('c', -1, 0), char('d', -1, 0, true)], t),
+			runs: 1e6
+		})),
+		{
+			name: 'C6, then C6 on its phase, counter 0, t = 0',
+			input: sgPlan([char('c', -1, 6), char('d', -1, 6, true)], 0, { start: start({ c: 0 }) }),
+			runs: 5e5
 		}
 	];
 	for (const s of scenarios) {
@@ -560,17 +574,24 @@ describe('Known limit: overlapping objectives', () => {
 			runs: 2e5,
 			sim: { sharedWish: true }
 		},
+		// Character objectives on one phase with another objective between them: the trio carries over
+		// as a marginal distribution, independent of the deficit, though both grow with the first one's
+		// pulls.
 		{
-			name: 'C6 then C6 on one phase (shared trio), counter 0, t = 0',
-			input: sgPlan([char('c', -1, 6), char('d', -1, 6)], 0, { start: start({ c: 0 }) }),
-			runs: 2e5,
-			sim: { samePhase: true }
+			name: 'C1, R1, then C0 on the C1 phase, t = 0.25',
+			input: sgPlan([char('c', -1, 1), weapon('w', 1), char('d', -1, 0, true)], 0.25),
+			runs: 1e6
 		},
 		{
-			name: 'R5 then C6 on one phase (shared trio), t = 0',
+			name: 'C2, Chronicled C0, then C0 on the C2 phase, t = 0',
+			input: sgPlan([char('c', -1, 2), chron('r', 'character', -1, 0), char('d', -1, 0, true)], 0),
+			runs: 1e6
+		},
+		{
+			name: 'R5 then C6 on one phase (the weapon banner gave the trio first), t = 0',
 			input: sgPlan([weapon('w', 5), char('c', -1, 6)], 0),
 			runs: 5e5,
-			sim: { samePhase: true }
+			sim: { trioFromStart: true }
 		},
 		{
 			name: 'C0, then a Chronicled C0 that is a standard 5★, t = 1',

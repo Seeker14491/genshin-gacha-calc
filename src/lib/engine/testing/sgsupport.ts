@@ -6,7 +6,8 @@
 // its type allows. Only the outcome tables and rates come from the model. Its pools are the model's:
 // each Chronicled objective's wish has its own 5★ and 4★ characters, fresh, and the weapon banner's
 // 4★ characters are the character banner's off-banner ones and the current trio, fresh with each
-// character objective (its copies there are kept apart, which only lowers refunds). The worst case
+// character objective not linked to the previous one's phase (its copies there are kept apart, which
+// only lowers refunds). The worst case
 // puts the plan's other character targets in every 5★ pool as unowned members, in place of
 // non-target ones (the support's world; see `support-sg.ts`), the best case none. A Chronicled
 // card's own targets are never in its pool: a 5★ that is one of them is that target's copy.
@@ -31,7 +32,8 @@ import { maxedCount, rate4, targetCopyRefund } from '../model/starglitter';
 import { weaponOutcomes } from '../model/weapon';
 
 export type OracleObjective =
-	| { kind: 'character'; current: number; target: number }
+	/** `samePhase`: on the previous character objective's phase, so it keeps the trio's copies. */
+	| { kind: 'character'; current: number; target: number; samePhase?: boolean }
 	| { kind: 'weapon'; fatePoint: boolean }
 	| {
 			kind: 'chronicled';
@@ -165,6 +167,9 @@ function search(spec: OracleSpec, relaxed: boolean) {
 	const maxed5 = (size: number, own = 1) =>
 		maxedCount(Math.max(0, size - (relaxed ? targets - own : 0)), t);
 	const maxedStd = maxed5(pools.standard5) > 0;
+	/** The next character objective from i on is linked to the phase before it: the trio carries. */
+	const linkedNext = (i: number) =>
+		objectives.slice(i).find((o) => o.kind === 'character')?.samePhase === true;
 	const milestoneBase: number[] = [];
 	objectives.reduce((base, o) => {
 		milestoneBase.push(base);
@@ -193,7 +198,7 @@ function search(spec: OracleSpec, relaxed: boolean) {
 			pity: s.pity.map((v, b) => (used[b] ? v : 0)) as Triple<number>,
 			k4: s.k4.map((v, b) => (used[b] ? v : -1)) as Triple<number>,
 			g4: s.g4.map((v, b) => used[b] && v) as Triple<boolean>,
-			trio: [],
+			trio: linkedNext(i) ? s.trio : [],
 			pool: event ? s.pool : 0,
 			extra: event ? s.extra : 0,
 			std: later('character') ? s.std : [],
@@ -202,9 +207,11 @@ function search(spec: OracleSpec, relaxed: boolean) {
 		};
 		const o = objectives[i];
 		if (!o) return clean;
-		// A new trio, which the weapon banner gives too.
+		// A new trio, which the weapon banner gives too, unless linked to the one before.
 		if (o.kind === 'character')
-			return { ...clean, trio: Array(unmaxedTrio).fill(0), extra: unmaxedTrio };
+			return o.samePhase
+				? clean
+				: { ...clean, trio: Array(unmaxedTrio).fill(0), extra: unmaxedTrio };
 		if (o.kind === 'weapon') return { ...clean, fp: o.fatePoint ? 1 : 0 };
 		const size = o.characters5 - o.targets.length;
 		return {

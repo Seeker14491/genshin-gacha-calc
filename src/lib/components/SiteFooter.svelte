@@ -8,13 +8,13 @@
 	<p>
 		<a class="link" href={resolve('/methodology')}>How the odds are computed</a>
 	</p>
-	<p class="mt-1">
+	<p class="mt-2">
 		Source is on <a class="link" href={REPO_URL} rel="external noopener">GitHub</a> where you can
 		<a class="link" href="{REPO_URL}/issues" rel="external noopener">
 			report issues or request features
 		</a>.
 	</p>
-	<p class="mt-1">
+	<p class="mt-2">
 		A fan-made calculator, not affiliated with or endorsed by HoYoverse. Genshin Impact is a
 		trademark of HoYoverse.
 	</p>

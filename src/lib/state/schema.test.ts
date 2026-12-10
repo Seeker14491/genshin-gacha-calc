@@ -338,6 +338,37 @@ describe('budget from currency', () => {
 		expect(uiIssues(p).map((i) => i.code)).toEqual(['too-many-four-stars']);
 	});
 
+	it('sends a phase link from the second character card on, while Starglitter mode or a 4★ reads it', () => {
+		const p = defaultPlan();
+		const a = { ...newCharacter(), samePhase: true };
+		const w = newWeapon([a.id]);
+		const b = { ...newCharacter([a.id, w.id]), samePhase: true };
+		const c = newCharacter([a.id, w.id, b.id]);
+		p.objectives = [a, w, b, c];
+		const sent = () => toPlanInput(p).objectives.map((o) => 'samePhase' in o && o.samePhase);
+		expect(sent()).toEqual([false, false, false, false]);
+		p.budget.starglitter.on = true;
+		// The first card has no earlier one, and a weapon card in between doesn't break the link.
+		expect(sent()).toEqual([false, false, true, false]);
+		expect(validatePlan(toPlanInput(p))).toEqual([]);
+
+		// A linked card features the same 4★s: it takes the role of the card it links to.
+		p.budget.starglitter.on = false;
+		p.fourStars = [{ ...newFourStar(), id: 'x', roles: { [a.id]: 'none', [b.id]: 'featured' } }];
+		expect(sent()).toEqual([false, false, true, false]);
+		expect([0, 1, 2, 3].map((i) => fourStarRole(p, p.fourStars[0], i))).toEqual([
+			'none',
+			'off-banner',
+			'none',
+			'off-banner'
+		]);
+		expect(toPlanInput(p).fourStars![0].roles?.[b.id]).toBe('none');
+		expect(validatePlan(toPlanInput(p))).toEqual([]);
+		// Linked to a linked card, it follows the chain.
+		c.samePhase = true;
+		expect(fourStarRole(p, p.fourStars[0], 3)).toBe('none');
+	});
+
 	it('keeps tracked 4★s, their roles only on objectives they can take', () => {
 		const got = sanitizePlan({
 			objectives: [
@@ -698,6 +729,21 @@ describe('sanitizing saved and shared JSON', () => {
 		expect(s.budget.parts[0].currency.amounts.fates).toBe(0);
 		expect(s.settings.precision).toBe(2);
 		expect(s.history).toEqual({ results: ['featured'], sinceV5: true, lostBeforeV5: null });
+	});
+
+	it('reads a phase link as off unless saved on', () => {
+		const got = sanitizePlan({
+			objectives: [
+				{ kind: 'character', samePhase: true },
+				{ kind: 'character', samePhase: 'yes' },
+				{ kind: 'character' }
+			]
+		});
+		expect(got.objectives.map((o) => o.kind === 'character' && o.samePhase)).toEqual([
+			true,
+			false,
+			false
+		]);
 	});
 
 	it('reads a Chronicled card field by field, with levels that fit its path', () => {

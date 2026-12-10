@@ -4,7 +4,8 @@
 // budget card's currency amounts in pulls mode and its pull count in currency mode, the label of a
 // lone card, the Starglitter slider with Starglitter mode off, the 4★ starts without a tracked 4★,
 // and the Event pools with neither. The counter-2 setting and the Event pools are included only when
-// set, so a link made with the defaults follows future recalibrations and new characters.
+// set, so a link made with the defaults follows future recalibrations and new characters, and a
+// character card's phase link only when on, so links made before it existed read the same.
 import { pullsOn, sanitizePlan, type UiPlan } from './schema';
 
 const BANNERS = ['character', 'weapon', 'chronicled'] as const;
@@ -24,6 +25,10 @@ function shareable(plan: UiPlan): unknown {
 		v: plan.v,
 		start,
 		objectives: plan.objectives.map((o) => {
+			if (o.kind === 'character') {
+				const { samePhase, ...rest } = o;
+				return { ...rest, ...(samePhase && { samePhase }) };
+			}
 			if (o.kind !== 'weapon') return o;
 			const { secondary, ...rest } = o;
 			return { ...rest, ...(secondary && { secondary }) };

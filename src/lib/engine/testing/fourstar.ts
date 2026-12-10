@@ -27,13 +27,35 @@ function poissonAtLeast(lambda: number, k: number): number {
 	return Math.max(0, 1 - below);
 }
 
+/** A trio's start state: the copies already pulled of its unmaxed members, and its chance. */
+export interface TrioStart {
+	copies: number[];
+	p: number;
+}
+
 /** The refund after L pulls, indexed by Starglitter, with `size` characters to a non-featured 4★. */
 export function fourStarOracle(
 	banner: Banner,
 	t: number,
 	L: number,
-	size = eventPool4(eventPools(), banner)
+	size = eventPool4(eventPools(), banner),
+	trioStart?: readonly TrioStart[]
 ): Float64Array {
+	return fourStarWalk(banner, t, L, size, trioStart).refund;
+}
+
+/**
+ * `fourStarOracle`'s walk, with the trio's state after the L pulls too: its unmaxed members' copies,
+ * sorted and joined, to their chance. On the character banner the trio may start owned
+ * (`trioStart`, the copies in any order); it starts fresh otherwise.
+ */
+export function fourStarWalk(
+	banner: Banner,
+	t: number,
+	L: number,
+	size = eventPool4(eventPools(), banner),
+	trioStart: readonly TrioStart[] = []
+): { refund: Float64Array; trio: Map<string, number> } {
 	const { hard, featured, offCharacter } = FOUR_STAR[banner];
 	const unmaxed = banner === 'character' ? FEATURED_4 - maxedCount(FEATURED_4, t) : 0;
 	const rates = fourStarRates(banner);
@@ -70,9 +92,15 @@ export function fourStarOracle(
 	};
 	let states: States = new Map();
 	const pi = stationary4(banner);
-	const none = Array<number>(unmaxed).fill(0);
-	for (let k = 0; k < hard; k++) {
-		for (let g = 0; g < 2; g++) states.set(keyOf(k, g, none, 0), Float64Array.of(pi[k * 2 + g]));
+	const starts = trioStart.length
+		? trioStart.map((x) => ({ copies: [...x.copies].sort((a, b) => a - b), p: x.p }))
+		: [{ copies: Array<number>(unmaxed).fill(0), p: 1 }];
+	for (const { copies, p } of starts) {
+		if (copies.length !== unmaxed) throw new Error('Trio start: one count per unmaxed member');
+		for (let k = 0; k < hard; k++) {
+			for (let g = 0; g < 2; g++)
+				add(states, keyOf(k, g, copies, 0), 0, Float64Array.of(1), p * pi[k * 2 + g], 0);
+		}
 	}
 	const maxed = FEATURED_4 - unmaxed;
 	for (let l = 0; l < L; l++) {
@@ -105,8 +133,19 @@ export function fourStarOracle(
 		states = next;
 	}
 	const out = new Float64Array(5 * L + 1);
-	for (const d of states.values()) d.forEach((x, i) => (out[i] += x));
-	return out;
+	const ends = new Map<string, number>();
+	for (const [key, d] of states) {
+		let mass = 0;
+		d.forEach((x, i) => {
+			out[i] += x;
+			mass += x;
+		});
+		const code = Math.floor(key / hard / 2) % T;
+		const copies = Array.from({ length: unmaxed }, (_, j) => Math.floor(code / 8 ** j) % 8);
+		const k = copies.join();
+		ends.set(k, (ends.get(k) ?? 0) + mass);
+	}
+	return { refund: out, trio: ends };
 }
 
 /**

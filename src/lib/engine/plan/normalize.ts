@@ -52,6 +52,18 @@ export interface NormCharacterObjective {
 	target: number;
 	/** Copies to pull: target − current. */
 	copies: number;
+	/** Linked to the previous character objective's phase (never on the first). */
+	samePhase: boolean;
+	/**
+	 * Its featured trio, numbered from 0 in plan order: a linked objective shares the previous
+	 * character objective's, any other brings a new one.
+	 */
+	trioGroup: number;
+	/**
+	 * Starglitter mode only: the constellation each copy brings, in order, when linked objectives
+	 * pulled one after another are composed as one (`linkedRuns`). Left out: current + 1, + 2, ….
+	 */
+	levels?: number[];
 }
 
 /** A = the primary weapon, B = the other featured weapon (wanted only when `b` > 0). */
@@ -207,6 +219,23 @@ export function defaultFourStarRole(
 	const kind = kinds[index];
 	if (kind === 'chronicled') return 'none';
 	return kind === type && kinds.indexOf(type) === index ? 'featured' : 'off-banner';
+}
+
+/**
+ * For each objective, the earlier character objective whose phase it shares (PLAN.md §1.7), or −1:
+ * a character objective with `samePhase` links to the previous character objective, if there is
+ * one. A linked objective features the same 4★s, so a tracked 4★ takes that objective's role there.
+ */
+export function phaseLinks(
+	objectives: readonly { kind: Objective['kind']; samePhase?: unknown }[]
+): number[] {
+	let previous = -1;
+	return objectives.map((o, i) => {
+		if (o.kind !== 'character') return -1;
+		const link = o.samePhase === true ? previous : -1;
+		previous = i;
+		return link;
+	});
 }
 
 /** A tracked 4★'s name as the views show it, numbered by its place when left blank. */
@@ -434,6 +463,8 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 	const seen = new Set<string>();
 	let firstWeapon = true;
 	let firstChronicled = true;
+	/** The latest character objective's trio group, −1 before the first. */
+	let trioGroup = -1;
 	input.objectives.forEach((o, i) => {
 		const path = `objectives.${i}`;
 		if (!o.id || seen.has(o.id))
@@ -585,9 +616,29 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 		}
 		const { current, target } = o;
 		const copies = consCopies(path, current, target);
+		let samePhase = false;
+		if (o.samePhase !== undefined && typeof o.samePhase !== 'boolean') {
+			error(`${path}.samePhase`, 'same-phase', 'Same phase must be on or off.');
+		} else if (o.samePhase && trioGroup < 0) {
+			warn(
+				`${path}.samePhase`,
+				'same-phase-first',
+				'The first character objective has no earlier one to share a phase with.'
+			);
+		} else samePhase = o.samePhase === true;
+		if (!samePhase) trioGroup++;
 		if (copies === null) return;
 		const name = o.name.trim() || `Character ${i + 1}`;
-		objectives.push({ kind: 'character', id: o.id, name, current, target, copies });
+		objectives.push({
+			kind: 'character',
+			id: o.id,
+			name,
+			current,
+			target,
+			copies,
+			samePhase,
+			trioGroup
+		});
 	});
 
 	if (issues.some((x) => x.severity === 'error')) return { plan: null, issues };
@@ -623,6 +674,7 @@ function normalizeFourStars(
 	error: (path: string, code: string, message: string) => void
 ): NormFourStar[] {
 	const kinds = input.objectives.map((o) => o.kind);
+	const links = phaseLinks(input.objectives);
 	const ids = new Set<string>();
 	const out: NormFourStar[] = [];
 	/** Each entry's index in the input, for its issues. */
@@ -636,7 +688,13 @@ function normalizeFourStars(
 			error(`${path}.type`, 'four-star-type', 'A tracked 4★ must be a character or a weapon.');
 			return;
 		}
-		const roles = input.objectives.map((o, i) => {
+		const roles: FourStarRole[] = [];
+		input.objectives.forEach((o, i) => {
+			// A linked character objective features the same 4★s: the role it links to, whatever is set.
+			if (links[i] >= 0) {
+				roles.push(roles[links[i]]);
+				return;
+			}
 			// Own entries only: an id like `constructor` must not read Object's.
 			const set = f.roles && Object.hasOwn(f.roles, o.id) ? f.roles[o.id] : undefined;
 			const role = set ?? defaultFourStarRole(kinds, i, f.type);
@@ -657,13 +715,14 @@ function normalizeFourStars(
 						: 'A Weapon Event Wish features 4★ weapons, not characters.'
 				);
 			}
-			return role;
+			roles.push(role);
 		});
 		out.push({ id: f.id, type: f.type, roles });
 		at.push(j);
 	});
 	input.objectives.forEach((o, i) => {
-		if (o.kind === 'chronicled') return;
+		// A linked objective's roles are another's, counted there.
+		if (o.kind === 'chronicled' || links[i] >= 0) return;
 		const featured = at.filter((_, n) => out[n].roles[i] === 'featured' && out[n].type === o.kind);
 		const cap = FEATURED_COUNT[o.kind];
 		for (const j of featured.slice(cap))

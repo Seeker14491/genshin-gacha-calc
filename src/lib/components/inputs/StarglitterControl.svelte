@@ -91,8 +91,9 @@
 					<p>
 						This mode approximates the 4★ refunds and when they arrive. Checked against a
 						pull-by-pull simulation it stays within 0.2 percentage points when your objectives share
-						no characters. The two banners of one phase share their featured 4★s, and two cards can
-						be on one Chronicled Wish; then it can be off by several points. It does not resolve
+						no characters, and when a character card on the previous one's phase, linked on its
+						card, comes right after it. With another card between the two it can be off by about 0.3
+						points, and by several with two cards on one Chronicled Wish. It does not resolve
 						chances within {sci(FFT_FLOOR * 100, 1)}&#8239;% of 0% or 100%. Fate Point options are
 						compared without Starglitter.
 						<a class="link" href="{resolve('/methodology')}#starglitter">More on the model</a>

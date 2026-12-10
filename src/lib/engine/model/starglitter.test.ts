@@ -7,11 +7,19 @@ import {
 	FourStarRefunds,
 	maxedCount,
 	FiveStarPool,
+	freshTrio,
 	stationary4,
 	TAIL,
+	trioStatesFor,
 	type FourStarSpec
 } from './starglitter';
-import { fourStarOracle, fourStarOracleChronicled, fourStarOracleMaxed } from '../testing/fourstar';
+import {
+	fourStarOracle,
+	fourStarOracleChronicled,
+	fourStarOracleMaxed,
+	fourStarWalk,
+	type TrioStart
+} from '../testing/fourstar';
 import { eventPool4, eventPools } from './params';
 
 /** The default 4★ characters of an Event banner's non-featured drops. */
@@ -162,6 +170,64 @@ describe('4★ refunds', () => {
 			const d = refundsAfter({ banner, t, pool }, L);
 			const what = `${banner}, t = ${t}, ${pool} off-banner`;
 			expectMatches(d, fourStarOracle(banner, t, L, pool), L, what);
+		}
+	});
+
+	it('starts from a trio already owned, and follows its state (PLAN.md §1.7)', () => {
+		// A linked objective's trio, as a mix of states; some members past C6 already.
+		for (const [t, L, start] of [
+			[
+				0,
+				45,
+				[
+					{ copies: [0, 1, 3], p: 0.5 },
+					{ copies: [2, 7, 2], p: 0.3 },
+					{ copies: [0, 0, 0], p: 0.2 }
+				]
+			],
+			[0.25, 60, [{ copies: [6, 1], p: 1 }]],
+			[
+				0.5,
+				110,
+				[
+					{ copies: [5], p: 0.75 },
+					{ copies: [0], p: 0.25 }
+				]
+			]
+		] as [number, number, TrioStart[]][]) {
+			const states = trioStatesFor(t);
+			const index = new Map(states.map((s, i) => [s.join(), i]));
+			const trioStart = new Float64Array(states.length);
+			for (const x of start)
+				trioStart[index.get([...x.copies].sort((a, b) => a - b).join())!] += x.p;
+			const q = new FourStarRefunds({
+				banner: 'character',
+				t,
+				pool: OFF,
+				poolDropsBefore: 0,
+				trioStart
+			});
+			for (let i = 0; i < L; i++) q.next();
+			const d = q.next();
+			const exact = fourStarWalk('character', t, L, OFF, start);
+			const what = `t = ${t}, from ${JSON.stringify(start)}`;
+			expectMatches(d, exact.refund, L, what);
+			const trio = q.trioAfter(q.lastCounts);
+			expect(
+				trio.reduce((a, b) => a + b, 0),
+				what
+			).toBeCloseTo(1, 12);
+			states.forEach((s, i) =>
+				expect(trio[i], `${what}: ${s}`).toBeCloseTo(exact.trio.get(s.join()) ?? 0, 12)
+			);
+		}
+	});
+
+	it('streams a fresh trio start as the default stream', () => {
+		for (const t of [0, 0.5]) {
+			const spec = { banner: 'character', t, pool: OFF } as const;
+			const fresh = refundsAfter({ ...spec, trioStart: freshTrio(t) }, 80);
+			expect(dense(fresh)).toEqual(dense(refundsAfter(spec, 80)));
 		}
 	});
 

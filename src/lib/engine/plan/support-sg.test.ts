@@ -132,7 +132,17 @@ const CASES: Case[] = [
 		pool: { standard5: 20, characters4: 99 }
 	},
 	{ objectives: [C0], t: 0, charPity: 70, pool: { standard5: 1, characters4: 40 } },
-	{ objectives: [C0, C6], t: 0.9, pool: { standard5: 12, characters4: 60 } }
+	{ objectives: [C0, C6], t: 0.9, pool: { standard5: 12, characters4: 60 } },
+	// Character objectives on one phase (PLAN.md §1.7): the trio and its copies carry over, so the
+	// second adds no new featured characters. t = 0.83 leaves one trio member unmaxed; one standard
+	// 5★ and the fewest 4★ characters keep the search small.
+	{
+		objectives: [C0, { ...C0, samePhase: true }],
+		t: 0.83,
+		charPity: 70,
+		guaranteed: true,
+		pool: { standard5: 1, characters4: 40 }
+	}
 ];
 
 const fates = (R: number) => Math.max(0, Math.ceil(R / 5));
@@ -145,7 +155,8 @@ function engineInput(c: Case): PlanInput {
 				id: `c${i}`,
 				name: `c${i}`,
 				current: o.current as never,
-				target: o.target
+				target: o.target,
+				...(o.samePhase && { samePhase: true })
 			};
 		if (o.kind === 'weapon')
 			return {

@@ -16,10 +16,11 @@ import { chronicledMove, explainChronicled } from '../model/chronicled';
 import { explainMinE, minEDecision } from '../model/weapon';
 import { restOfPlan } from './after';
 import { composeObjective, initialOffsets, type PlanCache } from './compose';
-import { composeSgObjective, initialSgContext } from './cost';
+import { composeSgObjective, initialSgContext, linkedRuns, mergeRun } from './cost';
 import { initialCarries, objectiveSpecKey, weaponStartState, type ModelSettings } from './kernels';
 import {
 	chronicledSpec,
+	curveCount,
 	fiveStarStart,
 	milestoneCount,
 	normalizePlan,
@@ -293,10 +294,15 @@ function starglitterCurves(
 	// first copy pays nothing), the Event pools, and a Chronicled objective's path and wish.
 	let prefix = `sg${sg.t}|${JSON.stringify({ pools: [standard5, offBanner4, weapon4], model, start: fiveStarStart(plan) })}`;
 	const { objectives } = plan;
-	const requirements = objectives.map((o, i) => {
-		prefix += `/${objectiveSpecKey(o)}${sgSpecKey(o)}`;
+	const requirements: Dist[][] = [];
+	// Linked character objectives pulled one after another are composed as one (PLAN.md §1.7).
+	for (const run of linkedRuns(objectives)) {
+		const members = run.map((i) => objectives[i]);
+		const o =
+			members.length > 1 ? mergeRun(members.filter((x) => x.kind === 'character')) : members[0];
+		prefix += `/${members.map((x) => objectiveSpecKey(x) + sgSpecKey(x)).join('+')}`;
 		// The last objective's end states wait until an objective follows it.
-		const carryOn = i < objectives.length - 1;
+		const carryOn = run.at(-1)! < objectives.length - 1;
 		let s = cache?.getSg(prefix);
 		if (!s || (carryOn && !s.next)) {
 			s = composeSgObjective(o, offsets, model, context, fft, carryOn);
@@ -305,8 +311,13 @@ function starglitterCurves(
 		if (s.next) offsets = s.next;
 		context = s.context;
 		fft = s.fft;
-		return s.milestones;
-	});
+		let from = 0;
+		for (const i of run) {
+			const n = curveCount(objectives[i]);
+			requirements[i] = s.milestones.slice(from, from + n);
+			from += n;
+		}
+	}
 	const starts = initialCarries(plan).map((c) => c.carry);
 	const support = starglitterSupport(objectives, starts, plan.counter2Win, sg.t, plan.pools);
 	const out: Curves = { milestones: [], progress: [] };
@@ -325,7 +336,7 @@ function starglitterCurves(
 
 /** What a Starglitter-mode objective adds to its pull-mode key. */
 function sgSpecKey(o: NormObjective): string {
-	if (o.kind === 'character') return `@${o.current}`;
+	if (o.kind === 'character') return `@${o.current}${o.samePhase ? '~' : ''}`;
 	if (o.kind === 'chronicled')
 		return `@${o.path}${o.targets.map((x) => x.current)}:${o.pool.characters5},${o.pool.characters4}`;
 	return '';

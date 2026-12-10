@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { decodeShare, encodeShare, samePlan, shareFromHash, shareUrl } from './share';
-import { defaultPlan, newBudgetPart, newChronicled, newWeapon, type UiPlan } from './schema';
+import {
+	defaultPlan,
+	newBudgetPart,
+	newCharacter,
+	newChronicled,
+	newWeapon,
+	type UiPlan
+} from './schema';
 
 function plan(): UiPlan {
 	const p = defaultPlan();
@@ -96,6 +103,19 @@ describe('share links (PLAN.md §4.4)', () => {
 		p.budget.starglitter.on = true;
 		const got = decodeShare(encodeShare(p), defaultPlan())!;
 		expect(got.budget.starglitter).toEqual({ on: true, maxedShare: 0.8 });
+		expect(samePlan(got, p)).toBe(true);
+	});
+
+	it('include a phase link only when on, so older links read the same', () => {
+		const p = plan();
+		const json = (q: UiPlan) => atob(encodeShare(q).replace(/-/g, '+').replace(/_/g, '/'));
+		const c = newCharacter(p.objectives.map((o) => o.id));
+		p.objectives.push(c);
+		expect(json(p)).not.toContain('samePhase');
+		expect(samePlan(decodeShare(encodeShare(p), defaultPlan())!, p)).toBe(true);
+		c.samePhase = true;
+		const got = decodeShare(encodeShare(p), defaultPlan())!;
+		expect(got.objectives[3]).toEqual(p.objectives[3]);
 		expect(samePlan(got, p)).toBe(true);
 	});
 
