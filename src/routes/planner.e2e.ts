@@ -1807,6 +1807,59 @@ test('a card moved with the buttons stays on its phase, and joins the one it lan
 	await expect.poll(gaps).toEqual(['Same phase: A and Weapon 2', 'Same phase: Weapon 2 and B']);
 });
 
+test('dragging an objective leaves its phase frame in place and passes over the split button', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1280, height: 1100 });
+	await open(page);
+	await page.getByRole('button', { name: '+ Weapon' }).click();
+	await page.getByRole('button', { name: '+ 4★' }).click();
+	await page.getByRole('button', { name: 'Same phase: Character 1 and Weapon 2' }).click();
+	const header = page.getByRole('button', { name: 'Drag to reorder phase 1' });
+	const split = page.getByRole('button', { name: /^Split phase/ });
+	const cards = page.locator('[data-card]');
+	const frameBottom = () =>
+		page
+			.locator('[data-objective]')
+			.last()
+			.evaluate((el) => el.getBoundingClientRect().bottom);
+	await page.waitForFunction(() => document.getAnimations().length === 0);
+	const phaseTop = (await header.boundingBox())!.y;
+	const phaseBottom = await frameBottom();
+	const gap = (await split.boundingBox())!;
+	const a = (await cards.first().boundingBox())!;
+	const b = (await cards.last().boundingBox())!;
+	const handle = page.getByRole('button', { name: 'Drag to reorder Character 1' });
+	const h = (await handle.boundingBox())!;
+	const [x, y] = [h.x + h.width / 2, h.y + h.height / 2];
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x, y + 60);
+	expect((await handle.boundingBox())!.y).toBeCloseTo(h.y + 60, 0);
+	expect((await header.boundingBox())!.y).toBeCloseTo(phaseTop, 0);
+	expect(
+		await cards
+			.first()
+			.evaluate(
+				(card, { x, y, width, height }) =>
+					card.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+				gap
+			)
+	).toBe(true);
+
+	// The taller weapon card fills the first slot. Only the join changes position.
+	await page.mouse.move(x, y + b.y + b.height / 2 - (a.y + a.height) + 30, { steps: 5 });
+	await page.waitForFunction(() => document.getAnimations().length === 0);
+	expect((await header.boundingBox())!.y).toBeCloseTo(phaseTop, 0);
+	expect(await frameBottom()).toBeCloseTo(phaseBottom, 0);
+	expect((await cards.last().boundingBox())!.y).toBeCloseTo(a.y, 0);
+	expect((await split.boundingBox())!.y).toBeCloseTo(gap.y + b.height - a.height, 0);
+	await page.mouse.up();
+	await expect(
+		page.getByRole('button', { name: 'Split phase between Weapon 1 and Character 2' })
+	).toBeVisible();
+});
+
 test('a phase is numbered among all phases, and moves as a whole by its buttons or its handle', async ({
 	page
 }) => {
