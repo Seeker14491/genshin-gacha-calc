@@ -18,7 +18,8 @@
 //   limits allow. A loss or miss gives a new unmaxed character first: each other character target
 //   is one, unowned, in place of a non-target member, so the slider's share covers the rest, and
 //   the wish's other characters are fresh for each Chronicled objective. On each banner there are
-//   at least ⌊(pulls − 5★ pulls) / hard pity⌋ 4★s, at most every other one off-banner on the Event
+//   at least ⌊(initial 4★ pity + pulls − 5★ pulls) / hard pity⌋ 4★s, with initial pity capped
+//   one below hard and at most every other drop off-banner on the Event
 //   banners (the 4★ guarantee); on the Chronicled Wish any of them can be a new character of the
 //   wish's list, then 2 each. Each checkpoint takes its own cheapest 4★s, featured trios and
 //   Chronicled lists are pooled across objectives and kept apart from the other pools, and the 4★
@@ -31,14 +32,7 @@ import {
 	curvesReached,
 	offsetsOf
 } from '../model/chronicled';
-import {
-	COPIES_TO_C6,
-	FEATURED_4,
-	FOUR_STAR,
-	STARGLITTER,
-	type EventPools,
-	type PityBanner
-} from '../model/params';
+import { COPIES_TO_C6, FEATURED_4, FOUR_STAR, STARGLITTER, type PityBanner } from '../model/params';
 import { firstIntervalMax } from '../model/pity';
 import { copyTier, maxedCount } from '../model/starglitter';
 import {
@@ -53,6 +47,7 @@ import {
 	chronicledSpec,
 	curveCount,
 	milestoneCount,
+	type NormalizedPlan,
 	type NormChronicledObjective,
 	type NormObjective,
 	type NormWeaponObjective
@@ -155,11 +150,9 @@ function weaponMilestones(
  * the two walks explored.
  */
 export function starglitterSupport(
-	objectives: NormObjective[],
+	{ objectives, counter2Win, pools, start }: NormalizedPlan,
 	starts: Carry[],
-	counter2Win: number,
 	t: number,
-	pools: EventPools,
 	stats?: { states: number }
 ): SgSupport[][] {
 	const r2 = radianceRates(counter2Win);
@@ -360,7 +353,23 @@ export function starglitterSupport(
 
 	// -- Worst case ---------------------------------------------------------------------------------
 	const maxedTrio = maxedCount(FEATURED_4, t);
-	const trioDuplicate = maxedTrio < FEATURED_4 ? STARGLITTER.char4[1] : STARGLITTER.char4[2];
+	// Prefix totals let all featured drops use the cheapest copies on any phase so far.
+	// Explicit starts have a finite number of copies left at the C1–C6 rate. For a
+	// slider-only trio keep the original conservative allowance for duplicates.
+	const triosSoFar = [{ fresh: 0, duplicates: 0 }];
+	for (const o of objectives) {
+		if (o.kind !== 'character' || o.samePhase) continue;
+		const prev = triosSoFar.at(-1)!;
+		const fresh = o.featured4 ? o.featured4.filter((c) => c < 0).length : FEATURED_4 - maxedTrio;
+		const duplicates = o.featured4
+			? o.featured4.reduce<number>((a, c) => a + 6 - Math.max(0, c), 0)
+			: fresh
+				? Infinity
+				: 0;
+		triosSoFar.push({ fresh: prev.fresh + fresh, duplicates: prev.duplicates + duplicates });
+	}
+	const maxOff = (k: number, b: 'character' | 'weapon') =>
+		start[b].fourStar?.guaranteed ? Math.floor(k / 2) : Math.ceil(k / 2);
 	const MAX_4STAR_REFUND = Math.max(...STARGLITTER.char4, STARGLITTER.weapon4);
 	/** New unmaxed characters first, then duplicates (10), and 25 only when all are maxed. */
 	const worstOf = (before: number, size: number, maxed: number) =>
@@ -403,17 +412,19 @@ export function starglitterSupport(
 		const key = (kc * 4096 + kw) * 64 + trios;
 		let best = refundCache.get(key);
 		if (best !== undefined) return best;
-		const newTrio = (FEATURED_4 - maxedTrio) * trios;
+		const { fresh: newTrio, duplicates } = triosSoFar[trios];
 		// Off-banner 4★s: at most every other one, cheapest as new characters, else 2. The weapon
 		// banner's are the character banner's off-banner ones and the current trio, fresh with each
 		// character objective not linked to the previous one's phase; both banners draw on all of
 		// them, every trio so far new.
 		const newPool =
-			pools.offBanner4 - maxedCount(pools.offBanner4, t) + (FEATURED_4 - maxedTrio) * (trios + 1);
-		const uw = Math.ceil(kw / 2);
+			pools.offBanner4 - maxedCount(pools.offBanner4, t) + (FEATURED_4 - maxedTrio) + newTrio;
+		const uw = maxOff(kw, 'weapon');
 		best = Infinity;
-		for (let uc = 0; uc <= Math.ceil(kc / 2); uc++) {
-			const featured = Math.max(0, kc - uc - newTrio) * trioDuplicate;
+		for (let uc = 0; uc <= maxOff(kc, 'character'); uc++) {
+			const paid = Math.max(0, kc - uc - newTrio);
+			const low = Math.min(paid, duplicates);
+			const featured = low * STARGLITTER.char4[1] + (paid - low) * STARGLITTER.char4[2];
 			const off = Math.max(0, uc + uw - newPool) * STARGLITTER.weapon4;
 			best = Math.min(best, featured + off + (kw - uw) * STARGLITTER.weapon4);
 		}
@@ -425,8 +436,11 @@ export function starglitterSupport(
 	 * 0, any other 4★ pays at least what a 4★ weapon pays.
 	 */
 	const minChronicled4 = (k: number, fresh: number) => Math.max(0, k - fresh) * STARGLITTER.weapon4;
-	const fourStarFloor = (banner: PityBanner, pulls: number, fives: number) =>
-		Math.max(0, Math.floor((pulls - fives) / FOUR_STAR[banner].hard));
+	const fourStarFloor = (banner: PityBanner, pulls: number, fives: number) => {
+		const hard = FOUR_STAR[banner].hard;
+		const pity = Math.min(hard - 1, start[banner].fourStar?.pity ?? 0);
+		return Math.max(0, Math.floor((pity + pulls - fives) / hard));
+	};
 
 	interface Tally {
 		/** Pulls on each banner so far, and the 5★ pulls among them. */

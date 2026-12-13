@@ -155,6 +155,37 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(samePlan(saved, decodeShare(encodeShare(link), saved)!)).toBe(true);
 	});
 
+	it('shares 4★ starts and active phase levels for Starglitter without a tracked item', () => {
+		const p = plan();
+		const first = newCharacter();
+		first.featured4 = [-1, 2, 6];
+		const linked = newCharacter([first.id]);
+		linked.phaseJoined = true;
+		linked.featured4 = [1, 1, 1];
+		p.objectives.splice(0, 1, first, linked);
+		p.start.weapon.fourStar = { known: true, pity: 8, guaranteed: true };
+		p.start.chronicled.fourStar = { known: true, pity: 7 };
+		const reader = defaultPlan();
+		reader.start.character.fourStar = { known: true, pity: 9, guaranteed: true };
+		expect(decodeShare(encodeShare(p), reader)!.objectives[0]).not.toHaveProperty('featured4');
+		p.budget.starglitter.on = true;
+		const got = decodeShare(encodeShare(p), reader)!;
+		expect(got.start).toEqual(p.start);
+		expect(got.objectives[0]).toHaveProperty('featured4', first.featured4);
+		expect(got.objectives[1]).not.toHaveProperty('featured4');
+		expect(samePlan(got, p)).toBe(true);
+	});
+
+	it('keeps 4★ pity unknown on older Starglitter links regardless of the reader’s account', () => {
+		const p = defaultPlan();
+		p.budget.starglitter.on = true;
+		const old = { ...p, start: { character: { pity: 0, guaranteed: false, counter: 1 } } };
+		const reader = defaultPlan();
+		reader.start.character.fourStar = { known: true, pity: 9, guaranteed: true };
+		const got = decodeShare(btoa(JSON.stringify(old)), reader)!;
+		expect(got.start.character.fourStar.known).toBe(false);
+	});
+
 	it('carry tracked 4★s with their 4★ starts, and keep the reader’s starts without them', () => {
 		const p = plan();
 		p.start.weapon.fourStar = { known: true, pity: 5, guaranteed: true };

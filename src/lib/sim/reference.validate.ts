@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'vitest';
 import { probAt } from '../engine/dist/prob';
 import { runPlan } from '../engine/plan/compute';
-import type { Objective, PlanInput } from '../engine/plan/types';
+import type { CharacterObjective, Objective, PlanInput } from '../engine/plan/types';
 import { cdfOf, fateCdfOf, simulate, type SimOptions } from './reference';
 
 const SCALE = Number(process.env.VALIDATE_SCALE ?? 1);
@@ -14,7 +14,12 @@ const SEED = Number(process.env.VALIDATE_SEED ?? 7);
 const BUDGET_PP = 0.2;
 
 /** A character objective, on the previous one's phase when `samePhase` (PLAN.md §1.7). */
-const char = (id: string, current: number, target: number, samePhase = false): Objective => ({
+const char = (
+	id: string,
+	current: number,
+	target: number,
+	samePhase = false
+): CharacterObjective => ({
 	kind: 'character',
 	id,
 	name: id,
@@ -256,6 +261,68 @@ describe('Starglitter off: engine within 5σ of the simulator', () => {
 
 describe(`Starglitter on: error under ${BUDGET_PP} pp beyond noise`, () => {
 	const scenarios: Scenario[] = [
+		{
+			name: 'Entered 4★ guarantee at pity 9, featured trio unowned / C2 / C6',
+			input: sgPlan([{ ...char('c', -1, 0), featured4: [-1, 2, 6] }], 1, {
+				start: {
+					...start(),
+					character: {
+						pity: 73,
+						guaranteed: true,
+						counter: 1,
+						fourStar: { pity: 9, guaranteed: true }
+					}
+				}
+			}),
+			runs: 1e6
+		},
+		{
+			name: 'Entered 4★ guarantee pushed by a 5★, linked C0s at t = 1',
+			input: sgPlan([char('c', -1, 0), char('d', -1, 0, true)], 1, {
+				start: {
+					...start(),
+					character: {
+						pity: 89,
+						guaranteed: true,
+						counter: 1,
+						fourStar: { pity: 9, guaranteed: true }
+					}
+				}
+			}),
+			runs: 1e6
+		},
+		{
+			name: 'Entered 4★ pity 0, featured trio at C5, C1 at t = 0',
+			input: sgPlan([{ ...char('c', -1, 1), featured4: [5, 5, 5] }], 0, {
+				start: {
+					...start(),
+					character: {
+						pity: 0,
+						guaranteed: false,
+						counter: 1,
+						fourStar: { pity: 0, guaranteed: false }
+					}
+				}
+			}),
+			runs: 1e6
+		},
+		{
+			name: 'Entered 4★ guarantee on the weapon banner, R1 near soft pity',
+			input: sgPlan([weapon('w', 1)], 1, {
+				start: {
+					...start(),
+					weapon: { pity: 62, guaranteed: false, fourStar: { pity: 8, guaranteed: true } }
+				}
+			}),
+			runs: 1e6
+		},
+		{
+			name: 'Entered 4★ pity on Chronicled Wish, C0 near soft pity',
+			input: sgPlan([chron('r', 'character', -1, 0)], 0.5, {
+				start: { ...start(), chronicled: { pity: 73, fourStar: { pity: 9 } } }
+			}),
+			runs: 1e6
+		},
 		{
 			name: 'Pinned: pity 73, guaranteed, C0 → C1, t = 0',
 			input: {

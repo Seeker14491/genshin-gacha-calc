@@ -1,7 +1,7 @@
 // Starglitter refunds (PLAN.md §1.5, §1.7, §2.6). The slider t is the share of non-target characters
 // already at C6 when the plan starts, applied per group as a whole number of characters
-// (round(t·size)); the rest start unowned, and copies pulled during the plan count toward
-// ownership (pigeonhole). Every refund is a whole number of Starglitter.
+// (round(t·size)); the rest start unowned. A phase's featured trio can instead start at the
+// player's actual levels. Copies pulled during the plan count toward ownership.
 //
 // - Target characters and 5★ weapons pay known amounts.
 // - Lost 50/50s and Chronicled misses: the copy-count multiset of a pool's unmaxed 5★ characters is
@@ -14,7 +14,8 @@
 //   exactly, and so are a Chronicled Wish's 4★ characters (`ListRefunds`); an Event banner's
 //   off-banner pool's ownership is its expectation after the 4★s so far, an approximation measured
 //   by the simulator.
-import type { Dist } from '../dist/pmf';
+import type { FeaturedFourStars } from '../plan/types';
+import { mean, type Dist } from '../dist/pmf';
 import { Lru } from '../lru';
 import { COPIES_TO_C6, FEATURED_4, FOUR_STAR, STARGLITTER, type PityBanner } from './params';
 
@@ -156,8 +157,8 @@ const hasGuarantee = (banner: PityBanner) => FOUR_STAR[banner].featured > 0;
 
 /**
  * Stationary distribution of the 4★ chain, index k·2 + g: k pulls since the last 4★ (0 … hard − 1)
- * and g = 1 when the next 4★ is guaranteed featured (never on the Chronicled Wish). The player never
- * enters 4★ pity, so every objective starts its 4★ process here.
+ * and g = 1 when the next 4★ is guaranteed featured (never on the Chronicled Wish). Used for an
+ * unknown start in Starglitter mode.
  */
 export function stationary4(banner: PityBanner): Float64Array {
 	let pi = stationaryCache.get(banner);
@@ -200,27 +201,39 @@ export function fourStarRates(banner: PityBanner) {
 	return { all, featured: feat, offCharacter: (all - feat) * offCharacter };
 }
 
+function startMarginals(banner: PityBanner, start?: Float64Array) {
+	const { hard } = FOUR_STAR[banner];
+	const pi = start ?? stationary4(banner);
+	const G = start && !hasGuarantee(banner) ? 1 : 2;
+	// A pushed 4★ and one at hard − 1 both drop on the next non-5★.
+	const pity = new Float64Array(hard);
+	const guarantee = new Float64Array(2);
+	pi.forEach((w, i) => {
+		pity[Math.min(hard - 1, Math.floor(i / G))] += w;
+		guarantee[i % G] += w;
+	});
+	return { pity, guarantee };
+}
+
 const skipCache = new Map<PityBanner, number>();
 
 /**
  * 4★ drops lost to one 5★ pull, in pulls of the long-run 4★ rate. A 5★ takes priority, so no 4★
  * drops on its pull, but 4★ pity still advances and a due 4★ comes on a later pull: the 4★ is
  * delayed, not lost, and the process loses only part of a pull (about 0.3). Computed from the
- * stationary chain as the long-run difference with and without one such pull.
+ * given state just before it (stationary by default) as the difference in long-run drop counts.
  */
-export function fiveStarPullLoss(banner: PityBanner): number {
+export function fiveStarPullLoss(banner: PityBanner, before?: Float64Array): number {
 	let c = skipCache.get(banner);
-	if (c !== undefined) return c;
-	const { hard } = FOUR_STAR[banner];
-	const pi = stationary4(banner);
-	// 4★ pity alone decides the rate, so the chain over k suffices here.
-	const start = new Float64Array(hard);
-	for (let k = 0; k < hard; k++) start[k] = pi[k * 2] + pi[k * 2 + 1];
+	if (!before && c !== undefined) return c;
+	const { pity: start } = startMarginals(banner, before);
+	const hard = start.length;
 	const drops = (skip: boolean) => {
-		let s = start;
+		let s = start.slice();
+		let next = new Float64Array(hard);
 		let n = 0;
 		for (let t = 0; t < 400; t++) {
-			const next = new Float64Array(hard);
+			next.fill(0);
 			for (let k = 0; k < hard; k++) {
 				if (!s[k]) continue;
 				if (skip && t === 0) {
@@ -232,12 +245,14 @@ export function fiveStarPullLoss(banner: PityBanner): number {
 				next[0] += s[k] * r;
 				n += s[k] * r;
 			}
+			const prev = s;
 			s = next;
+			next = prev;
 		}
 		return n;
 	};
-	c = (drops(false) - drops(true)) / fourStarRates(banner).all;
-	skipCache.set(banner, c);
+	c = Math.min(1, Math.max(0, (drops(false) - drops(true)) / fourStarRates(banner).all));
+	if (!before) skipCache.set(banner, c);
 	return c;
 }
 
@@ -360,13 +375,17 @@ function listRefunds(size: number, maxed: number, tail: number): ListRefunds {
 export const TAIL = 1e-30;
 
 export interface FourStarSpec {
+	/** Known or carried start, indexed by pity and then guarantee (no guarantee on Chronicled). */
+	start?: Float64Array;
+	/** Initial levels of the current Character Event trio, also in the Weapon Event pool. */
+	featured4?: FeaturedFourStars;
 	banner: PityBanner;
 	t: number;
 	/** Expected off-banner 4★ character drops earlier in the plan (Event banners). */
 	poolDropsBefore: number;
 	/**
 	 * Weapon banner: expected featured 4★ drops of the current trio earlier in the plan, from the
-	 * latest character objective (each brings a fresh trio). Default 0.
+	 * latest character phase. Default 0.
 	 */
 	trioDropsBefore?: number;
 	/**
@@ -380,7 +399,7 @@ export interface FourStarSpec {
 	/**
 	 * Character banner: the trio's state at the start, a distribution over `trioMovesFor(t)`'s states
 	 * (PLAN.md §1.7): the copies already pulled of its unmaxed members, carried from a linked
-	 * objective. Left out, the trio is fresh: none of them owned.
+	 * objective. Left out, the trio starts at the phase's levels or the slider default.
 	 */
 	trioStart?: Float64Array;
 }
@@ -419,22 +438,33 @@ function characterTrio(unmaxed: number): Trio {
 
 const characterTrioMoves = (unmaxed: number) => characterTrio(unmaxed).moves;
 
-/**
- * The character banner's trio states for slider value t, with each state's featured drop: where it
- * goes, with what chance and refund. A drop's member is uniform over the three; a maxed one keeps
- * the state. State 0 owns none of the unmaxed members.
- */
-export const trioMovesFor = (t: number): readonly (readonly TrioMove[])[] =>
-	characterTrioMoves(FEATURED_4 - maxedCount(FEATURED_4, t));
+// Copies owned of the members that start below C6, sorted like the trio's states.
+function trioCopies(t: number, levels?: FeaturedFourStars): number[] {
+	if (!levels) return Array<number>(FEATURED_4 - maxedCount(FEATURED_4, t)).fill(0);
+	return levels
+		.filter((c) => c < 6)
+		.map((c) => c + 1)
+		.sort((a, b) => a - b);
+}
+
+/** Members already at C6 always pay 5 and need no state. */
+export const trioMovesFor = (
+	t: number,
+	levels?: FeaturedFourStars
+): readonly (readonly TrioMove[])[] => characterTrioMoves(trioCopies(t, levels).length);
 
 /** The copies of the unmaxed members in each of `trioMovesFor(t)`'s states, sorted. */
 export const trioStatesFor = (t: number): readonly (readonly number[])[] =>
 	characterTrio(FEATURED_4 - maxedCount(FEATURED_4, t)).states;
 
-/** A fresh trio for slider value t: all its unmaxed members unowned. */
-export function freshTrio(t: number): Float64Array {
-	const mu = new Float64Array(trioMovesFor(t).length);
-	mu[0] = 1;
+/** A fresh trio for the phase's levels, falling back to the slider. */
+export function freshTrio(t: number, levels?: FeaturedFourStars): Float64Array {
+	const copies = trioCopies(t, levels);
+	const { states } = characterTrio(copies.length);
+	const mu = new Float64Array(states.length);
+	const index = levels ? states.findIndex((s) => s.every((c, j) => c === copies[j])) : 0;
+	if (index < 0) throw new Error('Invalid featured 4★ levels');
+	mu[index] = 1;
 	return mu;
 }
 
@@ -469,13 +499,14 @@ function buildTrio(unmaxed: number): Trio {
 
 /**
  * Streams Q_L, the distribution of an objective's 4★ refund over its first L pulls, for
- * L = 0, 1, 2, … The 4★ chain starts from its stationary state.
+ * L = 0, 1, 2, … The 4★ chain starts from the entered or carried state, or its stationary prior.
  *
  * When 4★s drop depends only on 4★ pity, and what drops (featured or not, and which character) only
  * on the drops before, so the two run separately: Q_L = Σ_n P(n 4★s in L pulls) · D_n, with D_n the
- * refund of the first n 4★s. (At the stationary start, pity and the 4★ guarantee are independent.)
+ * refund of the first n 4★s. Pity and guarantee are independent at a known or stationary start.
+ * On returning to a banner we use their separate marginals.
  *
- * The featured trio (a fresh one per character objective) is tracked exactly: each state of D_n
+ * The featured trio (a fresh one per phase) is tracked exactly: each state of D_n
  * carries the copies pulled of every unmaxed featured character, so a drop pays 0, 2 or 5 by the
  * copies its character really has. Off-banner characters pay by their expected ownership after the
  * 4★s so far, which is close to exact for an off-banner pool of 37 or more. The weapon banner also
@@ -494,6 +525,8 @@ export class FourStarRefunds {
 	private readonly moves: TrioMove[][];
 	/** Expected off-banner characters per 4★. */
 	private readonly offShare: number;
+	/** Expected off-banner drops through each Event 4★ count, including guarantees. */
+	private readonly offByDrops: number[] = [0];
 	/** 4★s so far after L pulls, by 4★ pity. */
 	private counts: Dist[];
 	/** D_n for n = 0, 1, …, extended on demand. */
@@ -513,16 +546,17 @@ export class FourStarRefunds {
 		const { banner } = spec;
 		if (!(spec.pool >= 1)) throw new Error('4★ pool size');
 		if (!(spec.t >= 0 && spec.t <= 1)) throw new Error('Slider value outside [0, 1]');
-		const { hard } = FOUR_STAR[banner];
-		const unmaxed = banner === 'character' ? FEATURED_4 - maxedCount(FEATURED_4, spec.t) : 0;
+		const unmaxed = banner === 'character' ? trioCopies(spec.t, spec.featured4).length : 0;
 		this.moves = trioMoves(banner, unmaxed);
 		const rates = fourStarRates(banner);
 		this.offShare = rates.offCharacter / rates.all;
-		const pi = stationary4(banner);
+		const { pity, guarantee } = startMarginals(banner, spec.start);
 		const one = (w: number): Dist => ({ start: 0, p: Float64Array.of(w) });
-		this.counts = Array.from({ length: hard }, (_, k) => one(pi[k * 2] + pi[k * 2 + 1]));
+		this.counts = Array.from(pity, one);
 		const S = this.moves.length;
-		const mu = spec.trioStart;
+		const mu =
+			spec.trioStart ??
+			(banner === 'character' && spec.featured4 ? freshTrio(spec.t, spec.featured4) : undefined);
 		if (mu && (banner !== 'character' || mu.length !== S)) throw new Error('Trio start states');
 		this.states = Array.from({ length: 2 * S }, () => sum(1, 0));
 		this.masses = new Float64Array(2 * S);
@@ -531,8 +565,7 @@ export class FourStarRefunds {
 			this.masses[i] = w;
 		};
 		for (let g = 0; g < 2; g++) {
-			let w = 0;
-			for (let k = 0; k < hard; k++) w += pi[k * 2 + g];
+			const w = guarantee[g];
 			if (!(w > 0)) continue;
 			if (!mu) put(g * S, w);
 			else for (let s = 0; s < S; s++) if (mu[s] > 0) put(g * S + s, w * mu[s]);
@@ -575,20 +608,34 @@ export class FourStarRefunds {
 
 	/**
 	 * Values of an off-banner 4★ on an Event banner after n 4★s. On the weapon banner three of the
-	 * pool's characters are the current trio, maxed as the character banner's (round(3t)) and owned
-	 * besides by its featured drops.
+	 * pool's characters are the current trio, starting at the same levels as on the character
+	 * banner, with the expected additional copies from its featured drops.
 	 */
 	private otherValues(n: number): Values {
 		const { banner, t, poolDropsBefore, trioDropsBefore = 0, pool: size } = this.spec;
 		const { offCharacter } = FOUR_STAR[banner];
-		const lambda = (poolDropsBefore + this.offShare * n) / size;
+		const off = this.spec.start ? this.offByDrops[n] * offCharacter : this.offShare * n;
+		const lambda = (poolDropsBefore + off) / size;
 		const group = (members: number, maxed: number, l: number) =>
 			charValues(maxed / members, Math.exp(-l), poissonTail(l, COPIES_TO_C6)).map(
 				(v) => (v * members) / size
 			);
 		const trio = banner === 'weapon' ? FEATURED_4 : 0;
 		const parts = [group(size - trio, maxedCount(size - trio, t), lambda)];
-		if (trio) parts.push(group(trio, maxedCount(trio, t), lambda + trioDropsBefore / FEATURED_4));
+		if (trio) {
+			const l = lambda + trioDropsBefore / FEATURED_4;
+			if (!this.spec.featured4) parts.push(group(trio, maxedCount(trio, t), l));
+			else
+				for (const level of this.spec.featured4) {
+					const owned = level + 1;
+					const values = charValues(
+						0,
+						owned ? 0 : Math.exp(-l),
+						poissonTail(l, COPIES_TO_C6 - owned)
+					);
+					parts.push(values.map((v) => v / size));
+				}
+		}
 		const pool = [0, 1, 2].map((j) => parts.reduce((a, v) => a + v[j], 0));
 		return [
 			offCharacter * pool[0],
@@ -645,6 +692,7 @@ export class FourStarRefunds {
 			});
 			const next = into(lo.map((l, i) => [l, hi[i]]));
 			const masses = new Float64Array(2 * S);
+			let offMass = 0;
 			// A featured 4★ (always after an off-banner one), or an off-banner one with its value.
 			this.states.forEach((d, i) => {
 				if (!d.p.length) return;
@@ -657,10 +705,12 @@ export class FourStarRefunds {
 						masses[m.next] += pf * m.p * mass;
 					}
 				if (i < S) {
+					offMass += (1 - pf) * mass;
 					for (let j = 0; j < 3; j++) addScaled(next[off + s], d, (1 - pf) * other[j], VALUE_SG[j]);
 					masses[off + s] += (1 - pf) * (other[0] + other[1] + other[2]) * mass;
 				}
 			});
+			this.offByDrops.push(this.offByDrops.at(-1)! + offMass);
 			this.masses = masses;
 			this.byDrops.push(mix(next));
 			const budget = (this.spec.tail ?? TAIL) / (4 * S); // two ends of 2S states
@@ -668,6 +718,17 @@ export class FourStarRefunds {
 			this.trioByDrops.push(this.trioMarginal());
 		}
 		return this.byDrops[n];
+	}
+
+	/** Expected drops for an Event row already streamed. */
+	eventDrops(counts: Dist) {
+		let off = 0;
+		for (let i = 0; i < counts.p.length; i++)
+			off += counts.p[i] * this.offByDrops[counts.start + i];
+		return {
+			featured: mean(counts) - off,
+			offCharacter: off * FOUR_STAR[this.spec.banner].offCharacter
+		};
 	}
 
 	/** Q_L for the current L, then advances to L + 1. */
@@ -697,6 +758,33 @@ export class FourStarRefunds {
 	}
 }
 
+// Drop timing and which member is drawn are independent of starting ownership. For the
+// slider's mean alone, each unowned member of a group therefore costs the same expected
+// refund relative to C6. Compute those differences once with the regular refund model.
+// The actual plan still needs the full distribution at the chosen ownership.
+function previewRates(banner: PityBanner, pool: number, pulls: number) {
+	const share = (t: number, featured4?: FeaturedFourStars) => {
+		const q = new FourStarRefunds({ banner, t, poolDropsBefore: 0, pool, featured4 });
+		for (let L = 0; L < pulls; L++) q.next();
+		return mean(q.next()) / (STARGLITTER.perFate * pulls);
+	};
+	const maxed = share(1);
+	// One unowned character keeps even a large Chronicled list down to two groups.
+	if (banner === 'chronicled') return { maxed, trio: 0, other: maxed - share((pool - 1) / pool) };
+	if (banner === 'weapon') {
+		// At the start, a trio member is as likely as any other character in this pool.
+		const other = (maxed - share(0)) / pool;
+		return { maxed, trio: other, other };
+	}
+	return {
+		maxed,
+		trio: maxed - share(1, [-1, 6, 6]),
+		other: (maxed - share(0, [6, 6, 6])) / pool
+	};
+}
+
+const previews = new Lru<ReturnType<typeof previewRates>>(32);
+
 /**
  * Expected 4★ Starglitter over a banner's first `pulls` pulls, as a share of their cost (5 each):
  * the slider's live readout. 5★s are left out, and so is the 4★ pull each one takes. `pool` is the
@@ -708,12 +796,16 @@ export function fourStarRefundShare(
 	pool: number,
 	pulls = 90
 ): number {
-	const q = new FourStarRefunds({ banner, t, poolDropsBefore: 0, pool });
-	for (let L = 0; L < pulls; L++) q.next();
-	const d = q.next();
-	let m = 0;
-	for (let i = 0; i < d.p.length; i++) m += (d.start + i) * d.p[i];
-	return m / (STARGLITTER.perFate * pulls);
+	if (!(t >= 0 && t <= 1)) throw new Error('Slider value outside [0, 1]');
+	const rates = previews.getOr([banner, pool, pulls].join('|'), () =>
+		previewRates(banner, pool, pulls)
+	);
+	const other = banner === 'weapon' ? pool - FEATURED_4 : pool;
+	return (
+		rates.maxed -
+		(FEATURED_4 - maxedCount(FEATURED_4, t)) * rates.trio -
+		(other - maxedCount(other, t)) * rates.other
+	);
 }
 
 /** A zeroed sum over [lo, hi], or an empty one. */

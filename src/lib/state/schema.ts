@@ -10,6 +10,7 @@ import {
 	defaultFourStarRole,
 	FIVE_STAR_RESULTS,
 	FOUR_STAR_ROLES,
+	isFeaturedFourStars,
 	MAX_HISTORY,
 	MAX_WEAPON_COPIES,
 	type ChronicledObjective,
@@ -19,6 +20,7 @@ import {
 	type CounterEvidence,
 	type CurrencyBreakdown,
 	type CurrencySource,
+	type FeaturedFourStars,
 	type FiveStarResult,
 	type FourStarRole,
 	type FourStarType,
@@ -51,6 +53,8 @@ export interface UiCharacter {
 	name: string;
 	current: ConsLevel;
 	target: number;
+	/** Optional starting levels for Starglitter, read on a phase's first character card. */
+	featured4?: FeaturedFourStars;
 	/** On the same phase as the card above it (see `UiObjective`). */
 	phaseJoined: boolean;
 }
@@ -407,25 +411,22 @@ function setPhases(list: UiObjective[], phase: number[]): void {
 }
 
 /**
- * A phase's tracked 4★ roles are those of its first character card (`fourStarRole`). After cards in
- * `before`, on phases `old`, moved or went, giving `list` with `phase` each card's phase before (−1
- * for a new one of its own), a character card that now comes first on its phase takes the roles the phase's first
- * one had set, or none where it had none, as copied before any changed. So the phase reads as it
- * did, never by a role left on a card from while it followed another; unset roles still follow
- * position. A phase moved whole, or split in two (a new phase), keeps its cards' own.
+ * Each phase reads featured levels and tracked roles from its first character card. When a
+ * move or removal changes that card, copy the old settings to the new first card, clearing
+ * any stale overrides there. A phase moved whole or split in two keeps its cards' settings.
  */
-function carryRoles(
+function carryPhaseSettings(
 	before: readonly UiObjective[],
 	old: readonly number[],
 	list: readonly UiObjective[],
 	phase: readonly number[],
 	fourStars: readonly UiFourStar[]
 ): void {
-	if (!fourStars.length) return;
 	/** Each phase's first character card before, by phase. */
-	const first = new Map<number, string>();
+	const first = new Map<number, Pick<UiCharacter, 'id' | 'featured4'>>();
 	before.forEach((o, i) => {
-		if (o.kind === 'character' && !first.has(old[i])) first.set(old[i], o.id);
+		if (o.kind === 'character' && !first.has(old[i]))
+			first.set(old[i], { id: o.id, featured4: o.featured4 });
 	});
 	// A card moved into another phase can come first there and still be read for its own.
 	const roles = fourStars.map((f) => ({ ...f.roles }));
@@ -434,8 +435,12 @@ function carryRoles(
 		const p = phase[i];
 		if (o.kind !== 'character' || p < 0 || done.has(p)) return;
 		done.add(p);
-		const holder = first.get(p);
-		if (holder === undefined || holder === o.id) return;
+		const source = first.get(p);
+		if (!source || source.id === o.id) return;
+		const holder = source.id;
+		// Moving or removing the first character must not change the phase's starting levels.
+		if (source.featured4) o.featured4 = [...source.featured4];
+		else delete o.featured4;
 		fourStars.forEach((f, j) => {
 			// Own entries only: an id like `constructor` must not read Object's.
 			if (Object.hasOwn(roles[j], holder)) f.roles[o.id] = roles[j][holder];
@@ -448,7 +453,7 @@ function carryRoles(
  * Moves the card at `from` to `to` (PLAN.md §4.2). It stays on its phase while it lands next to
  * another of its cards, joins the phase it lands inside, and is on a phase of its own anywhere else.
  * So the ↑/↓ buttons reorder a phase's cards, and take a card out past its first or last. The
- * tracked 4★s' roles on each phase stay as they were (`carryRoles`).
+ * 4★ settings on each phase stay as they were (`carryPhaseSettings`).
  */
 export function moveObjective(
 	list: UiObjective[],
@@ -468,7 +473,7 @@ export function moveObjective(
 	const after = phase[to];
 	phase.splice(to, 0, before === own || after === own ? own : before === after ? before : -1);
 	setPhases(list, phase);
-	carryRoles(cards, old, list, phase, fourStars);
+	carryPhaseSettings(cards, old, list, phase, fourStars);
 }
 
 /** Moves phase `from` to `to`, by their places in `phaseRuns`, past the phases between. */
@@ -482,7 +487,7 @@ export function movePhase(list: UiObjective[], from: number, to: number): void {
 
 /**
  * Removes the card at `index`; the cards on either side stay joined only if it was joined to both.
- * The tracked 4★s' roles on its phase stay as they were (`carryRoles`); its own are left to drop.
+ * The 4★ settings on its phase stay as they were (`carryPhaseSettings`); its own are left to drop.
  */
 export function removeObjective(
 	list: UiObjective[],
@@ -495,7 +500,7 @@ export function removeObjective(
 	phase.splice(index, 1);
 	const [o] = list.splice(index, 1);
 	setPhases(list, phase);
-	carryRoles(cards, old, list, phase, fourStars);
+	carryPhaseSettings(cards, old, list, phase, fourStars);
 	return o;
 }
 
@@ -736,7 +741,7 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 	const links = phasesRead(plan) ? characterPhaseLinks(plan.objectives) : [];
 	/** A banner's 4★ start, sent only when entered and read. */
 	const fourStar = (s: UiFourStarStart) =>
-		tracked && s.known ? { fourStar: { pity: n(s.pity), guaranteed: s.guaranteed } } : {};
+		(tracked || sgOn) && s.known ? { fourStar: { pity: n(s.pity), guaranteed: s.guaranteed } } : {};
 	const { character: ch, weapon: wp, chronicled: rp } = plan.start;
 	const input: PlanInput = {
 		start: {
@@ -760,7 +765,8 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 					name: o.name,
 					current: o.current,
 					target: o.target,
-					...(links[i] >= 0 && { samePhase: true })
+					...(links[i] >= 0 && { samePhase: true }),
+					...(sgOn && links[i] < 0 && o.featured4 && { featured4: o.featured4 })
 				};
 			}
 			if (o.kind === 'chronicled') {
@@ -805,7 +811,7 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 	if (firstChronicled >= 0) {
 		input.start.chronicled = {
 			pity: n(rp.pity),
-			...(tracked && rp.fourStar.known && { fourStar: { pity: n(rp.fourStar.pity) } })
+			...((tracked || sgOn) && rp.fourStar.known && { fourStar: { pity: n(rp.fourStar.pity) } })
 		};
 	}
 	if (sgOn) {
@@ -940,6 +946,7 @@ function sanitizeObjective(x: unknown): UiObjective | null {
 			name: str(x.name),
 			current: num(x.current, -1) as ConsLevel,
 			target: num(x.target, 0),
+			...(isFeaturedFourStars(x.featured4) && { featured4: [...x.featured4] as FeaturedFourStars }),
 			phaseJoined
 		};
 	}

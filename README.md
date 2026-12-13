@@ -4,9 +4,9 @@ Exact odds of reaching each milestone of a Genshin Impact wish plan (every chara
 copy) as a function of pulls, for the Character Event and Weapon Event banners and the Chronicled Wish
 (any number of items of one type from one wish per objective, designated for the fewest 5★s on
 average; the Lightrace Wish shares its rules and pity). An optional
-Starglitter mode counts the Masterless Starglitter the plan's own pulls refund, on every banner; it
-works in fates and is approximate, validated against a simulation to 0.2 percentage points for
-objectives that share no characters (PLAN.md §1.7). The plan can also track chosen 4★ characters
+Starglitter mode counts the Masterless Starglitter the plan's own pulls refund on every banner.
+It works in fates and is approximate. With the ownership slider and unknown 4★ pity, it was within
+0.2 percentage points of simulation for the tested plans with separate pools (PLAN.md §1.7). The plan can also track chosen 4★ characters
 and weapons: the copies its own pulls give them, as expected copies and the exact chance of each
 constellation or refinement (C0–C6, R1–R5) within N pulls (PLAN.md §1.8). Design, model and
 evidence: [`PLAN.md`](PLAN.md); the app's own "How it works" page (`/methodology`) computes its
@@ -53,6 +53,11 @@ for (const m of result.milestones) {
 
 Pass `starglitter: { maxedShare }` (the share of other characters already at C6, 0–1, plus an
 optional `leftover` of Starglitter in hand) and the budget and every curve are in fates instead.
+On the first character objective of a phase, `featured4: [-1, 2, 6]` sets the starting trio to
+unowned, C2 and C6. Linked character objectives share those levels and subsequent drops. Omit
+`featured4` to use the slider. Each banner's optional `fourStar` start applies to both refunds
+and tracked copies. For example, `start.character.fourStar = { pity: 9, guaranteed: true }`
+makes the next non-5★ a featured 4★. The Chronicled Wish takes only `pity`.
 
 - `model/`: rates and outcome chains (`character.ts`, `weapon.ts`, `chronicled.ts`), with every
   constant in `model/params.ts`;
@@ -77,7 +82,7 @@ a running Starglitter balance), used by `npm run validate`.
 `src/lib/state/` holds the editable plan (`schema.ts`), autosave, share links (`#p=…` in the URL
 hash) and the Fate Point control's view model; `plan.svelte.ts` is the reactive store. The engine
 runs in a Web Worker (`src/lib/worker/`); the 4★ copies follow the 5★ results there, as a separate
-task that a newer request stops, unless it only renames objectives. Components live in `src/lib/components/`. Routes: the
+task that carries on through changes to names or refund settings. Components live in `src/lib/components/`. Routes: the
 planner (`/`), the methodology page (`/methodology`) and a not-found page (`404.html`). Playwright
 runs axe-core accessibility checks (WCAG 2.2 A and AA) on every page in both color schemes.
 

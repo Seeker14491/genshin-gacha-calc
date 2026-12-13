@@ -715,7 +715,7 @@ describe('Chronicled cards with several targets', () => {
 		expect(chronicledRefunds(chronicledSpec(o), current).states).toBeLessThan(4000);
 		const stats = { states: 0 };
 		const starts = initialCarries(p).map((c) => c.carry);
-		starglitterSupport(p.objectives, starts, p.counter2Win, 0.5, p.pools, stats);
+		starglitterSupport(p, starts, 0.5, stats);
 		expect(stats.states).toBeLessThan(6000);
 		// The widest such card the cap allows, end to end: 4,096 combinations of copies.
 		const res = computePlan(many(12));

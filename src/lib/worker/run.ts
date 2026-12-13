@@ -45,8 +45,8 @@ export const fourStarsFollow = (msg: EngineResponse) =>
 export const SLICE_MS = 30;
 
 /**
- * The input as the 4★ task reads it: without the objectives' names, which label the 5★ milestones
- * only. Requests with the same key have the same 4★ results.
+ * Names and Starglitter refunds don't affect how many copies drop. Requests with the
+ * same key have the same tracked 4★ results.
  */
 export function fourStarKey(input: PlanInput): string {
 	const objectives = input.objectives.map((o) =>
@@ -58,9 +58,9 @@ export function fourStarKey(input: PlanInput): string {
 				}
 			: o.kind === 'chronicled'
 				? { ...o, targets: o.targets.map((x) => ({ ...x, name: '' })) }
-				: { ...o, name: '' }
+				: { ...o, name: '', featured4: undefined }
 	);
-	return JSON.stringify({ ...input, objectives });
+	return JSON.stringify({ ...input, objectives, starglitter: undefined });
 }
 
 interface Job {

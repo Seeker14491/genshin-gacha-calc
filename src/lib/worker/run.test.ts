@@ -57,6 +57,16 @@ describe('the 4★ runner (PLAN.md §2.9)', () => {
 		expect(fourStarKey(plan('Furina'))).not.toBe(fourStarKey(plan('Furina', 2)));
 	});
 
+	it('reuses tracked counts for refund edits but recomputes when 4★ pity changes', () => {
+		const p = plan('Furina');
+		const key = fourStarKey(p);
+		p.starglitter = { maxedShare: 0.5 };
+		if (p.objectives[0].kind === 'character') p.objectives[0].featured4 = [2, 3, 6];
+		expect(fourStarKey(p)).toBe(key);
+		p.start.character.fourStar = { pity: 7, guaranteed: true };
+		expect(fourStarKey(p)).not.toBe(key);
+	});
+
 	it('hands a task in flight to a newer request that only renames an objective', () => {
 		runner.run(1, plan('Furina'));
 		while (!posted.length) vi.advanceTimersToNextTimer();

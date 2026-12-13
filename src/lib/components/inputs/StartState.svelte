@@ -9,7 +9,7 @@
 		type Counter
 	} from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
-	import { pullsOn } from '#lib/state/schema.js';
+	import { phasesRead, pullsOn } from '#lib/state/schema.js';
 	import CounterHelper from './CounterHelper.svelte';
 	import FieldIssues from './FieldIssues.svelte';
 	import FourStarStart from './FourStarStart.svelte';
@@ -20,14 +20,14 @@
 	const ch = $derived(store.plan.start.character);
 	const wp = $derived(store.plan.start.weapon);
 	const rp = $derived(store.plan.start.chronicled);
-	/** Every input, or only those the plan reads: its objectives' banners, and with a 4★ tracked
+	/** Every input, or only those the plan reads: its objectives' banners, and for Starglitter or a tracked 4★
 	 * their 4★ states. */
 	const all = $derived(store.plan.settings.allStarts);
 	const shown = $derived({
 		character: all || pullsOn(store.plan, 'character'),
 		weapon: all || pullsOn(store.plan, 'weapon'),
 		chronicled: all || pullsOn(store.plan, 'chronicled'),
-		fourStar: all || store.plan.fourStars.length > 0
+		fourStar: all || phasesRead(store.plan)
 	});
 	const w2 = $derived(store.counter2Win);
 	/** The odds of each counter given the helper's 5★s (null without them, or if invalid). */

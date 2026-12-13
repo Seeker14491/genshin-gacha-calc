@@ -2,11 +2,11 @@
 // never needs a server. Display settings and the counter helper's history stay local, and so do
 // the settings the shared plan doesn't use: the starting state of a banner without an objective, a
 // budget card's currency amounts in pulls mode and its pull count in currency mode, the label of a
-// lone card, the Starglitter slider with Starglitter mode off, the 4★ starts without a tracked 4★,
-// and the Event pools with neither. The counter-2 setting and the Event pools are included only when
+// lone card, the slider and featured levels with Starglitter off, and 4★ starts and Event pools
+// without Starglitter or tracked 4★s. The counter-2 setting and Event pools are included only when
 // set, so a link made with the defaults follows future recalibrations and new characters, and a
 // card joined to the phase above says so only when it is, so links made before phases read the same.
-import { pullsOn, sanitizePlan, type UiPlan } from './schema';
+import { characterPhaseLinks, pullsOn, sanitizePlan, type UiPlan } from './schema';
 
 const BANNERS = ['character', 'weapon', 'chronicled'] as const;
 
@@ -15,17 +15,23 @@ export const SHARE_PARAM = 'p';
 /** Everything that defines the plan, without local preferences. */
 function shareable(plan: UiPlan): unknown {
 	const tracked = plan.fourStars.length > 0;
+	const sg = plan.budget.starglitter.on;
+	const links = characterPhaseLinks(plan.objectives);
 	const start = Object.fromEntries(
 		BANNERS.filter((b) => pullsOn(plan, b)).map((b) => {
 			const { fourStar, ...rest } = plan.start[b];
-			return [b, { ...rest, ...(tracked && { fourStar }) }];
+			return [b, { ...rest, ...((sg || tracked) && fourStar.known && { fourStar }) }];
 		})
 	);
 	return {
 		v: plan.v,
 		start,
-		objectives: plan.objectives.map(({ phaseJoined, ...o }) => {
+		objectives: plan.objectives.map(({ phaseJoined, ...o }, i) => {
 			const joined = phaseJoined && { phaseJoined };
+			if (o.kind === 'character') {
+				const { featured4, ...rest } = o;
+				return { ...rest, ...(sg && links[i] < 0 && featured4 && { featured4 }), ...joined };
+			}
 			if (o.kind !== 'weapon') return { ...o, ...joined };
 			const { secondary, ...rest } = o;
 			return { ...rest, ...(secondary && { secondary }), ...joined };
@@ -97,7 +103,8 @@ export function decodeShare(payload: string, keep: UiPlan): UiPlan | null {
 	for (const b of BANNERS) {
 		const kept = structuredClone(keep.start[b]);
 		if (!pullsOn(plan, b)) Object.assign(plan.start[b], kept);
-		else if (!plan.fourStars.length) Object.assign(plan.start[b], { fourStar: kept.fourStar });
+		else if (!plan.fourStars.length && !plan.budget.starglitter.on)
+			Object.assign(plan.start[b], { fourStar: kept.fourStar });
 	}
 	if (!plan.budget.starglitter.on)
 		plan.budget.starglitter = { ...structuredClone(keep.budget.starglitter), on: false };

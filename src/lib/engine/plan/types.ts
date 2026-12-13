@@ -7,13 +7,15 @@ import type { FiveStarResult } from '../model/history';
 
 /** Constellation: −1 = not owned, 0 = C0 … 6 = C6. */
 export type ConsLevel = -1 | 0 | 1 | 2 | 3 | 4 | 5 | 6;
+/** Current constellations of a Character Event phase's three featured 4★s, in any order. */
+export type FeaturedFourStars = [ConsLevel, ConsLevel, ConsLevel];
 
 export const NOT_OWNED = -1;
 
 /**
  * A banner's 4★ state (PLAN.md §1.8): pulls since the last 4★ (0–9, or 0–8 on the weapon banner) and
- * whether the next 4★ is guaranteed featured (never on the Chronicled Wish). Only tracked 4★s read
- * it; left out, it is Unknown: the long-run state given the banner's 5★ pity.
+ * whether the next 4★ is guaranteed featured (never on the Chronicled Wish). Used for Starglitter
+ * and tracked 4★s. The hard-pity value represents a 4★ pushed back by a 5★.
  */
 export interface FourStarStart {
 	pity: number;
@@ -64,6 +66,8 @@ export interface CharacterObjective {
 	 * first character objective. Default false: a fresh trio.
 	 */
 	samePhase?: boolean;
+	/** Starglitter only, on the first character card of a phase. Omit to use the C6 slider. */
+	featured4?: FeaturedFourStars;
 }
 
 export interface WeaponTarget {

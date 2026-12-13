@@ -22,6 +22,8 @@ const results = (page: Page) => page.getByRole('region', { name: /^At / });
 async function settled(page: Page) {
 	await expect(results(page).getByRole('row').first()).toBeVisible();
 	await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+	// The opacity transition outlasts the worker. Measure contrast after the panel has faded back in.
+	await expect(page.locator('#results-panel')).toHaveCSS('opacity', '1');
 }
 
 for (const colorScheme of ['light', 'dark'] as const) {
@@ -73,6 +75,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await settled(page);
 			expect(await axe(page)).toEqual([]);
 			await showInputs(page, 'Objectives');
+			await page.getByRole('combobox', { name: 'Featured 4★ 1' }).selectOption({ label: 'C2' });
+			await settled(page);
 			expect(await axe(page)).toEqual([]);
 		});
 

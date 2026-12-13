@@ -226,12 +226,18 @@ export function simulate(
 	const maxedOff = maxedCount(pools.offBanner4, t);
 	/**
 	 * The Event 4★ characters: the character banner's off-banner ones first, then the current trio,
-	 * which the weapon banner gives too (it gives all of them). Each character objective brings a
-	 * fresh trio, with the model's share maxed; so does the plan's start.
+	 * which the weapon banner gives too. Each character phase starts its trio at the entered
+	 * levels or with the slider's share maxed.
 	 */
 	const pool = new Int32Array(pools.weapon4);
 	const trio = pool.subarray(pools.offBanner4);
-	const freshTrio = () => trio.fill(0).fill(MAXED, 0, maxedTrio);
+	const freshTrio = (levels?: readonly number[]) => {
+		if (levels) levels.forEach((c, j) => (trio[j] = c + 1));
+		else trio.fill(0).fill(MAXED, 0, maxedTrio);
+	};
+	const firstTrio = options.trioFromStart
+		? objectives.find((o) => o.kind === 'character')?.featured4
+		: undefined;
 	/** The current Chronicled objective's wish: its other 5★ characters and its 4★ characters. */
 	let others = new Int32Array(0);
 	let list4 = new Int32Array(0);
@@ -247,7 +253,7 @@ export function simulate(
 		standard.fill(MAXED, 0, maxedStd);
 		pool.fill(0);
 		pool.fill(MAXED, 0, maxedOff);
-		freshTrio();
+		freshTrio(firstTrio);
 		objectives.forEach((o, oi) => {
 			if (o.kind === 'character') owned[first[oi]] = o.current + 1;
 			else if (o.kind === 'chronicled')
@@ -391,7 +397,7 @@ export function simulate(
 			}
 			if (o.kind === 'character') {
 				const opening = !objectives.slice(0, oi).some((x) => x.kind === 'character');
-				if (!o.samePhase && !(opening && options.trioFromStart)) freshTrio();
+				if (!o.samePhase && !(opening && options.trioFromStart)) freshTrio(o.featured4);
 				let copies = 0;
 				while (copies < o.copies) {
 					charPity++;

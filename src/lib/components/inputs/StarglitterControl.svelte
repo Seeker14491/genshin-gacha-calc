@@ -8,8 +8,10 @@
 		EVENT_POOL,
 		eventPool4,
 		eventPools,
+		FEATURED_4,
 		FFT_FLOOR,
 		fourStarRefundShare,
+		maxedCount,
 		sci
 	} from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
@@ -66,8 +68,12 @@
 				<span>Owns nothing</span><span>Everything at C6</span>
 			</div>
 			<FieldIssues issues={store.issuesAt('starglitter.maxedShare')} />
+			<p class="text-xs text-muted">
+				By default, {maxedCount(FEATURED_4, t)} of {FEATURED_4} featured 4★s start at C6. You can set
+				their levels on the character card and enter 4★ pity under Starting state.
+			</p>
 			<p class="text-xs text-muted" aria-live="polite">
-				4★ Starglitter over 90 pulls pays back about
+				With the slider alone, 4★ Starglitter over 90 pulls pays back about
 				<span class="tabular-nums">{pct(back.character, 1)}</span> of their cost on the character
 				banner and <span class="tabular-nums">{pct(back.weapon, 1)}</span> on the weapon banner.
 			</p>
@@ -75,25 +81,25 @@
 				<summary class="cursor-pointer py-1 font-medium">How Starglitter is counted</summary>
 				<div class="mt-1 space-y-1 text-muted">
 					<p>
-						Every 4★ and 5★ refunds Masterless Starglitter, and Paimon's Bargains sells an
-						Intertwined Fate for 5, with no monthly limit. With this on, the budget is the fates you
-						start with, and Starglitter from the plan's own pulls buys more, but only once it has
-						arrived.
+						Weapons and duplicate characters of 4★ or 5★ rarity refund Masterless Starglitter.
+						Paimon's Bargains sells an Intertwined Fate for 5, with no monthly limit. With this on,
+						the budget is the fates you start with, and Starglitter from the plan's own pulls buys
+						more, but only once it has arrived.
 					</p>
 					<p>
-						Your targets' copies are counted exactly from the cards. For everyone else, the slider
-						sets the share of each group (standard 5★s, the banner's three 4★s, the other 4★s, a
-						Chronicled Wish's own characters) already at C6; the rest start unowned, and copies
-						pulled during the plan count as they arrive. Starglitter left over from your currency
-						(under 5) joins the first refunds.
+						Your targets and any featured 4★ levels you enter use the cards. For everyone else, the
+						slider sets the share of each group (standard 5★s, the banner's three 4★s, the other
+						4★s, a Chronicled Wish's own characters) already at C6; the rest start unowned, and
+						copies pulled during the plan count as they arrive. Starglitter left over from your
+						currency (under 5) joins the first refunds.
 					</p>
 					<p>"Guaranteed" assumes the least Starglitter the pulls could give.</p>
 					<p>
-						This mode approximates the 4★ refunds and when they arrive. Checked against a
-						pull-by-pull simulation it stays within 0.2 percentage points when your objectives share
-						no characters, and when two character cards on one phase come one right after the other.
-						With another card between the two it can be off by about 0.3 points, and by several with
-						two cards on one Chronicled Wish. It does not resolve chances within {sci(
+						This mode approximates 4★ refunds and when they arrive. In tests with the slider and
+						unknown 4★ pity, the curves stayed within 0.2 percentage points of a pull-by-pull
+						simulation for separate pools and consecutive character cards on one phase. With another
+						card between the two it can be off by about 0.3 points, and by several with two cards on
+						one Chronicled Wish. It does not resolve chances within {sci(
 							FFT_FLOOR * 100,
 							1
 						)}&#8239;% of 0% or 100%. Fate Point options are compared without Starglitter.

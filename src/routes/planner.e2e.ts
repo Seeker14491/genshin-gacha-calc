@@ -1872,6 +1872,47 @@ test('Starglitter mode counts refunds, in fates, and follows the slider', async 
 	await expect(row(page, 'Character 1 C0')).toContainText('99.99');
 });
 
+test('Starglitter uses the entered 4★ start and featured levels, including in a share link', async ({
+	page
+}) => {
+	await open(page);
+	await showInputs(page, 'Budget');
+	await pulls(page).fill('1');
+	await page
+		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
+		.check({ force: true });
+	await page.getByRole('slider', { name: 'Other characters already at C6' }).fill('1');
+	await showInputs(page, 'Starting state');
+	await page.getByRole('spinbutton', { name: 'Pity', exact: true }).fill('73');
+	await page.getByRole('switch', { name: 'Next 5★ guaranteed featured' }).check({ force: true });
+	const chance = row(page, 'Character 1 C0');
+	await expect(chance).toContainText('7.75%');
+	await page.getByRole('switch', { name: 'Enter my 4★ pity' }).check({ force: true });
+	await page.getByRole('spinbutton', { name: '4★ pity' }).fill('9');
+	await expect(chance).toContainText('13.67%');
+	await page.getByRole('switch', { name: 'Next 4★ guaranteed featured' }).check({ force: true });
+	await expect(chance).toContainText('18.83%');
+
+	await showInputs(page, 'Objectives');
+	const summary = page.getByText('Featured 4★ constellations', { exact: false });
+	await expect(summary).toContainText('Slider · 3 of 3 at C6');
+	await summary.click();
+	await page.getByRole('combobox', { name: 'Featured 4★ 1' }).selectOption({ label: 'Not owned' });
+	await page.getByRole('combobox', { name: 'Featured 4★ 2' }).selectOption({ label: 'C2' });
+	await expect(summary).toContainText('Not owned · C2 · C6');
+	await expect(chance).toContainText('10.59%');
+	await page.getByRole('button', { name: 'Copy share link' }).click();
+	const url = await page.getByRole('textbox', { name: 'Share link' }).inputValue();
+	const other = await page.context().newPage();
+	await other.goto(url);
+	await expect(row(other, 'Character 1 C0')).toContainText('10.59%');
+	await expect(other.getByText('Not owned · C2 · C6')).toBeVisible();
+	await other.close();
+	await page.getByRole('button', { name: 'Use the C6 slider' }).click();
+	await expect(summary).toContainText('Slider · 3 of 3 at C6');
+	await expect(chance).toContainText('18.83%');
+});
+
 test('character cards on one phase share their featured 4★s', async ({ page }) => {
 	await open(page);
 	await page.getByRole('button', { name: '+ Character' }).click();
@@ -1900,6 +1941,10 @@ test('character cards on one phase share their featured 4★s', async ({ page })
 	await join.click();
 	await expect(split).toBeFocused();
 	await expect(frame).toBeVisible();
+	await expect(page.getByText('Featured 4★ constellations')).toHaveCount(1);
+	await expect(
+		page.getByText('Shares featured 4★s and their constellations with card 1.')
+	).toBeVisible();
 	await expect.poll(chance).toBeGreaterThan(apart);
 	const linked = await chance();
 

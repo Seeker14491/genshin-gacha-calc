@@ -9,12 +9,19 @@ import { EVENT_POOL } from '../model/params';
 import { initialOffsets, PlanCache, type Offsets } from './compose';
 import { computePlan, runPlan } from './compute';
 import { composeSgObjective, initialSgContext } from './cost';
-import type { ChronicledPath, Objective, PlanInput, PlanResult } from './types';
+import type {
+	CharacterObjective,
+	ChronicledPath,
+	FeaturedFourStars,
+	Objective,
+	PlanInput,
+	PlanResult
+} from './types';
 
 /** Narrow no-break space, as `format.ts` uses. */
 const T = '\u202f';
 
-const char = (current: number, target: number, id = 'c'): Objective => ({
+const char = (current: number, target: number, id = 'c'): CharacterObjective => ({
 	kind: 'character',
 	id,
 	name: id,
@@ -53,6 +60,62 @@ describe('Starglitter mode (PLAN.md §2.6)', () => {
 		const m = res.milestones[0];
 		expect(probAt(m, 0).exact).toBe('zero');
 		expect(probAt(m, 1).p).toBeCloseTo(0.066, 12);
+	});
+
+	it('uses entered 4★ pity, guarantee and actual levels even with cached results', () => {
+		const cache = new PlanCache();
+		const c = char(-1, 0);
+		const input = plan([c], 1, { pity: 73, guaranteed: true });
+		const chance = () => probAt(computePlan(input, cache).milestones[0], 1).p;
+		const unknown = chance();
+		input.start.character.fourStar = { pity: 0, guaranteed: true };
+		expect(chance()).toBeLessThan(unknown);
+		input.start.character.fourStar = { pity: 9, guaranteed: false };
+		const due = chance();
+		expect(due).toBeGreaterThan(unknown);
+		input.start.character.fourStar.guaranteed = true;
+		const guaranteed = chance();
+		// The first pull either wins or refunds enough for at least one more pull.
+		expect(guaranteed).toBeGreaterThanOrEqual(0.066 + (1 - 0.066) * 0.126);
+		expect(guaranteed).toBeGreaterThan(due);
+		c.featured4 = [-1, -1, -1];
+		expect(chance()).toBeCloseTo(0.066, 14);
+		c.featured4 = [-1, 2, 6];
+		expect(chance()).toBeCloseTo(0.1058641253, 9);
+		c.featured4 = [6, 6, 6];
+		expect(chance()).toBeCloseTo(guaranteed, 14);
+		delete input.start.character.fourStar;
+		expect(chance()).toBeCloseTo(unknown, 14);
+	});
+
+	it('validates all three starting levels only when the card sets the phase', () => {
+		for (const levels of [
+			[0, 1],
+			[0, 1, 2, 3],
+			[0, -2, 0],
+			[0, 7, 0],
+			[0, 0.5, 0]
+		]) {
+			const bad = { ...char(-1, 0), featured4: levels as FeaturedFourStars };
+			const input = plan([bad], 0);
+			expect(computePlan(input).issues.map((i) => i.code)).toContain('featured-four-stars');
+			expect(computePlan({ ...input, starglitter: undefined }).ok).toBe(true);
+			expect(computePlan(plan([char(-1, 0, 'a'), { ...bad, samePhase: true }], 0)).ok).toBe(true);
+		}
+	});
+
+	it('uses known pity and remaining low-refund copies for the guaranteed budget', () => {
+		const c = char(-1, 0);
+		const input = plan([c], 1, { guaranteed: true });
+		const limit = () => computePlan(input).milestones[0].guaranteedFrom;
+		expect(limit()).toBe(85);
+		input.start.character.fourStar = { pity: 9, guaranteed: true };
+		// At least nine drops, five featured. All C6 pays 25 + 8, C5 pays 16 + 8.
+		expect(limit()).toBe(84);
+		c.featured4 = [5, 5, 5];
+		expect(limit()).toBe(86);
+		c.featured4 = [-1, -1, -1];
+		expect(limit()).toBe(89);
 	});
 
 	it('counts leftover Starglitter toward the next fate', () => {
@@ -362,6 +425,79 @@ describe('Starglitter mode across objectives (PLAN.md §2.6)', () => {
 				for (let N = 0; N <= n; N++)
 					if (exceeds(probAt(after, N), probAt(before, N)))
 						expect.fail(`${name}: ${label} at ${N} fates`);
+		}
+	});
+
+	it('pushes a due 4★ past a guaranteed 5★ and carries it to the next card', () => {
+		const first = char(-1, 0);
+		const next = char(-1, 0, 'd');
+		const both = plan([first, next], 1, { pity: 89, guaranteed: true });
+		both.start.character.fourStar = { pity: 9, guaranteed: true };
+		const alone = plan([next], 1);
+		alone.start.character.fourStar = { pity: 10, guaranteed: true };
+		const [one, two] = computePlan(both).milestones;
+		expect(one.guaranteedFrom).toBe(1);
+		const rest = computePlan(alone).milestones[0];
+		// The first C0 takes one fate, gives no refund and leaves 4★ pity at 10.
+		expect(gap(two.pmf, shift(rest.pmf, 1))).toBeLessThan(1e-12);
+	});
+
+	it('passes only possible 4★ drops to the next objective after an entered guarantee', () => {
+		const stage = (input: PlanInput) => {
+			const { plan: p } = runPlan(input);
+			const ctx = initialSgContext(0, p!.pools, p!.start);
+			return composeSgObjective(
+				p!.objectives[0],
+				initialOffsets(p!),
+				{ counter2Win: p!.counter2Win },
+				ctx,
+				false,
+				true
+			).context;
+		};
+		// The next 5★ is in one or two pulls. Only the second case gives a 4★.
+		const c = plan([char(-1, 0)], 0, { pity: 88, guaranteed: true });
+		c.start.character.fourStar = { pity: 9, guaranteed: true };
+		expect(stage(c)).toMatchObject({ poolDrops: 0, trioDrops: expect.closeTo(1 - 0.966, 12) });
+		const w = plan(
+			[
+				{
+					kind: 'weapon',
+					id: 'w',
+					primary: { name: 'w', current: 0, target: 1 },
+					banner: { fatePoints: 1, charted: 'primary' }
+				}
+			],
+			0
+		);
+		w.start.weapon = { pity: 75, guaranteed: true, fourStar: { pity: 8, guaranteed: true } };
+		const after = stage(w);
+		// On the weapon banner the guaranteed drop cannot be a character.
+		expect(after.poolDrops).toBe(0);
+		expect(after.trio[0]).toBe(1);
+	});
+
+	it('uses the first trio on linked cards, including across a weapon, and resets on a new phase', () => {
+		const first = char(-1, 0);
+		first.featured4 = [6, 6, 6];
+		const next = char(-1, 0, 'd');
+		const cache = new PlanCache();
+		for (const cards of [
+			[first, next],
+			[first, weapon(1), next]
+		]) {
+			const input = plan(cards, 0);
+			const last = () => computePlan(input, cache).milestones.at(-1)!;
+			next.samePhase = true;
+			delete next.featured4;
+			const linked = last();
+			next.featured4 = [-1, -1, -1];
+			expect(last().pmf).toEqual(linked.pmf);
+			next.samePhase = false;
+			const separate = last();
+			expect(gap(linked.pmf, separate.pmf)).toBeGreaterThan(1e-4);
+			delete next.featured4;
+			expect(gap(last().pmf, separate.pmf)).toBeLessThan(1e-12);
 		}
 	});
 

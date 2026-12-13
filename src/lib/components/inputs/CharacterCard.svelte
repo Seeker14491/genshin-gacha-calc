@@ -1,6 +1,17 @@
 <script lang="ts">
+	import {
+		FEATURED_4,
+		maxedCount,
+		type ConsLevel,
+		type FeaturedFourStars
+	} from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
-	import { characterName, MAX_NAME_LENGTH, type UiCharacter } from '#lib/state/schema.js';
+	import {
+		characterName,
+		characterPhaseLinks,
+		MAX_NAME_LENGTH,
+		type UiCharacter
+	} from '#lib/state/schema.js';
 	import Chips from './Chips.svelte';
 	import FieldIssues from './FieldIssues.svelte';
 
@@ -10,6 +21,24 @@
 	const o = $derived(store.plan.objectives[index] as UiCharacter);
 	const path = $derived(`objectives.${index}`);
 	const CURRENT = [-1, 0, 1, 2, 3, 4, 5, 6] as const;
+	const sg = $derived(store.plan.budget.starglitter);
+	const first = $derived.by(() => {
+		const links = characterPhaseLinks(store.plan.objectives);
+		let i = index;
+		while (links[i] >= 0) i = links[i];
+		return i;
+	});
+	const maxed = $derived(maxedCount(FEATURED_4, sg.maxedShare));
+	const levels = $derived<FeaturedFourStars>(
+		o.featured4 ?? [maxed >= 1 ? 6 : -1, maxed >= 2 ? 6 : -1, maxed >= 3 ? 6 : -1]
+	);
+	const levelName = (c: ConsLevel) => (c < 0 ? 'Not owned' : `C${c}`);
+
+	function setLevel(slot: number, value: ConsLevel) {
+		const next: FeaturedFourStars = [...levels];
+		next[slot] = value;
+		o.featured4 = next;
+	}
 
 	// Keep the target above the current constellation when the current one moves past it.
 	function setCurrent(v: UiCharacter['current']) {
@@ -61,5 +90,47 @@
 	<FieldIssues
 		issues={[...store.issuesAt(`${path}.current`), ...store.issuesAt(`${path}.target`)]}
 	/>
+	{#if sg.on}
+		{#if first === index}
+			<details class="rounded-md bg-sunken px-3 py-2 text-xs">
+				<summary class="cursor-pointer py-1 font-medium">
+					Featured 4★ constellations
+					<span class="ml-1 text-muted">
+						{o.featured4 ? levels.map(levelName).join(' · ') : `Slider · ${maxed} of 3 at C6`}
+					</span>
+				</summary>
+				<p class="mt-1 text-muted">
+					Enter the three starting levels in any order. Editing one sets all three for this phase's
+					Starglitter refunds.
+				</p>
+				<div class="mt-2 flex flex-wrap gap-2">
+					{#each levels as level, j (j)}
+						<div class="grow">
+							<label for="featured-{uid}-{j}" class="font-medium">Featured 4★ {j + 1}</label>
+							<select
+								id="featured-{uid}-{j}"
+								class="mt-1 w-full field"
+								bind:value={() => level, (c) => setLevel(j, c)}
+							>
+								{#each CURRENT as c (c)}
+									<option value={c}>{levelName(c)}</option>
+								{/each}
+							</select>
+						</div>
+					{/each}
+				</div>
+				{#if o.featured4}
+					<button type="button" class="mt-2 link py-1" onclick={() => delete o.featured4}>
+						Use the C6 slider
+					</button>
+				{/if}
+			</details>
+			<FieldIssues issues={store.issuesAt(`${path}.featured4`)} />
+		{:else}
+			<p class="text-xs text-muted">
+				Shares featured 4★s and their constellations with card {first + 1}.
+			</p>
+		{/if}
+	{/if}
 	<Chips {o} {index} />
 </div>

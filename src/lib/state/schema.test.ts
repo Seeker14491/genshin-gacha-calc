@@ -345,6 +345,31 @@ describe('budget from currency', () => {
 		expect(uiIssues(p).map((i) => i.code)).toEqual(['too-many-four-stars']);
 	});
 
+	it('sends 4★ starts without a tracked item and the first character’s levels per phase in Starglitter mode', () => {
+		const p = defaultPlan();
+		const first = newCharacter();
+		first.featured4 = [-1, 1, 6];
+		const next = newCharacter([first.id]);
+		next.phaseJoined = true;
+		next.featured4 = [2, 4, 5];
+		p.objectives = [first, next, newWeapon(), newChronicled()];
+		p.start.character.fourStar = { known: true, pity: 9, guaranteed: true };
+		p.start.weapon.fourStar = { known: true, pity: 0, guaranteed: false };
+		p.start.chronicled.fourStar = { known: true, pity: 7 };
+		expect(toPlanInput(p).objectives[0]).not.toHaveProperty('featured4');
+		expect(toPlanInput(p).start.character).not.toHaveProperty('fourStar');
+		p.budget.starglitter.on = true;
+		const input = toPlanInput(p);
+		expect(input.start.character.fourStar).toEqual({ pity: 9, guaranteed: true });
+		expect(input.start.weapon.fourStar).toEqual({ pity: 0, guaranteed: false });
+		expect(input.start.chronicled?.fourStar).toEqual({ pity: 7 });
+		expect(input.objectives[0]).toHaveProperty('featured4', first.featured4);
+		expect(input.objectives[1]).not.toHaveProperty('featured4');
+		next.phaseJoined = false;
+		expect(toPlanInput(p).objectives[1]).toHaveProperty('featured4', next.featured4);
+		expect(sanitizePlan(JSON.parse(JSON.stringify(p)))).toEqual(p);
+	});
+
 	it('links a character card to the previous one on its phase, while Starglitter mode or a 4★ reads it', () => {
 		const p = defaultPlan();
 		const a = newCharacter();
@@ -762,6 +787,22 @@ describe('phases', () => {
 		expect(removed('a b-c', 2)).toBe('c: a b');
 	});
 
+	it('keeps the featured levels when the first character moves or leaves, even without tracked items', () => {
+		const a = newCharacter();
+		a.featured4 = [1, 2, 6];
+		const b = newCharacter([a.id]);
+		b.featured4 = [0, 0, 0];
+		b.phaseJoined = true;
+		const c = newCharacter([a.id, b.id]);
+		c.phaseJoined = true;
+		const list = [a, b, c];
+		moveObjective(list, 1, 0);
+		expect(b.featured4).toEqual([1, 2, 6]);
+		removeObjective(list, 0);
+		removeObjective(list, 0);
+		expect(c.featured4).toEqual([1, 2, 6]);
+	});
+
 	it("keeps a phase's tracked 4★ roles when another card comes first on it", () => {
 		/**
 		 * Each card with the role a tracked 4★ reads on it after `edit`, the roles in `set` by card;
@@ -810,6 +851,13 @@ describe('phases', () => {
 });
 
 describe('sanitizing saved and shared JSON', () => {
+	it('falls back to the slider for missing or invalid featured levels', () => {
+		for (const featured4 of [undefined, null, [0, 1], [-1, 2, 9], [0, '1', 2]]) {
+			const p = sanitizePlan({ objectives: [{ ...newCharacter(), featured4 }] });
+			expect(p.objectives[0]).not.toHaveProperty('featured4');
+		}
+	});
+
 	it('round-trips a valid plan', () => {
 		const p = withWeapons({ secondary: { name: 'B', current: 0, target: 1 } });
 		p.objectives.push({

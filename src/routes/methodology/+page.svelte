@@ -17,7 +17,6 @@
 	} from '#lib/engine/methodology.js';
 	import {
 		CHRONICLED_POOL,
-		COPIES_TO_C6,
 		DEFAULT_COUNTER2_WIN,
 		EVENT_POOL,
 		eventPools,
@@ -178,9 +177,9 @@
 					<p class="font-semibold">One clear exception</p>
 					<p class="mt-1.5 text-sm text-muted">
 						<a class="link" href="#starglitter">Starglitter mode</a> uses a fast approximation. It
-						stayed within {worstGap.toFixed(3)} percentage points of a full pull-by-pull simulation on
-						every tested plan whose objectives share no characters, or are two character cards of one
-						phase back to back; other overlaps can be several points off.
+						stayed within {worstGap.toFixed(3)} percentage points of the simulation in the benchmark below,
+						which uses the slider and unknown 4★ pity. Overlapping character pools can shift the odds
+						by several points.
 					</p>
 				</div>
 			</div>
@@ -763,8 +762,8 @@
 		<section id="starglitter" aria-labelledby="starglitter-title">
 			<h2 id="starglitter-title">Starglitter refunds</h2>
 			<p>
-				Every 4★ and 5★ you pull gives <strong>Masterless Starglitter</strong>, and Paimon's
-				Bargains lets you trade
+				4★ and 5★ weapons and duplicate characters give <strong>Masterless Starglitter</strong>. A
+				new character gives none. Paimon's Bargains lets you trade
 				<strong>{STARGLITTER.perFate} Starglitter for 1 Intertwined Fate</strong>
 				with no monthly cap. When you turn on <strong>"Count Starglitter from these pulls"</strong>,
 				your budget represents the fates you <em>start</em> with, and Starglitter earned along the
@@ -822,20 +821,32 @@
 
 			<h3>The "Other characters already at C6" slider</h3>
 			<p>
-				The calculator knows how many copies of your <em>target</em> characters you already own from
-				your objective cards. For everyone else (the {eventPool.standard5} standard 5★s, the
-				{FEATURED_4} featured 4★s, the {offBanner} off-banner 4★s, and any Chronicled Wish pool characters),
-				the slider sets what fraction start at C6 while the rest start unowned. Copies you pull
-				<em>during</em>
-				the plan update ownership as you go: a character's first copy pays 0, the next {COPIES_TO_C6 -
-					1} pay the duplicate rate, and anything past C6 pays the full bonus. So even if you start at
-				0%, refunds naturally climb over a long wish session.
+				Your objective cards set the starting levels of your targets. For other characters, the
+				slider sets how many start at C6, rounded to a whole number in each group. The groups are
+				the {eventPool.standard5} standard 5★s, the {FEATURED_4} featured 4★s, the
+				{offBanner} other 4★s and each Chronicled Wish's characters. The rest start unowned. The 90-pull
+				previews use these settings and assume unknown 4★ pity.
+			</p>
+			<h3>Using your own 4★ levels and pity</h3>
+			<p>
+				Open <strong>Featured 4★ constellations</strong> on a phase's first character card. Choose
+				Not owned or C0–C6 for each character in any order. Changing one level sets all three
+				independently of the slider. Cards on the same phase share the trio. For example, if you
+				start at C5, the next copy brings you to C6 and pays {STARGLITTER.char4[1]}. Each later copy
+				pays {STARGLITTER.char4[2]}. Choose <strong>Use the C6 slider</strong>
+				to go back to the estimate.
+			</p>
+			<p>
+				Under <strong>Starting state</strong>, you can enter 4★ pity for each banner and the
+				featured guarantee for each Event Wish. These settings apply even if you aren't tracking a
+				specific 4★. A 5★ takes priority over a due 4★, which waits for the next pull without a 5★.
+				If you leave pity unknown, Starglitter uses the banner's long-run 4★ averages.
 			</p>
 
 			<h3>Where Starglitter mode is approximate</h3>
 			<p>
-				Tracking every single 4★ character's constellation alongside 5★ pity across hundreds of
-				pulls would be far too slow to solve exactly, so Starglitter mode makes a smart trade-off:
+				The calculator tracks the characters most likely to repeat in detail. For the larger
+				off-banner pools it estimates how many copies you own from earlier drops.
 			</p>
 			<ul>
 				<li>
@@ -845,7 +856,8 @@
 				<li>
 					<strong>4★ refunds are modeled from their pull-count distribution</strong> (using the 4★ pity
 					curve and Paimon.moe's measured 4★ character/weapon mix), tracking featured 4★s and Chronicled
-					4★s copy by copy.
+					4★s copy by copy. When you return to a banner with entered pity, the model carries the odds
+					of each 4★ pity and guarantee state forward separately from how much you spent.
 				</li>
 				<li>
 					<strong>Starglitter is spent only after it arrives</strong>, checked at every 5★. What a
@@ -855,11 +867,12 @@
 					simulation below.
 				</li>
 				<li>
-					<strong>Accuracy:</strong> tested across {STARGLITTER_VALIDATION.rows.length} plans against
-					a full pull-by-pull Monte Carlo simulator ({STARGLITTER_VALIDATION.scale}–{2 *
-						STARGLITTER_VALIDATION.scale} million runs each), the curves stay within
-					<strong>{worstGap.toFixed(3)} percentage points</strong> of the simulation whenever objectives
-					don't share characters, and for two character cards of one phase back to back.
+					The <strong>simulation benchmark</strong> below covers {STARGLITTER_VALIDATION.rows
+						.length}
+					plans with the slider and unknown 4★ pity ({STARGLITTER_VALIDATION.scale}–{2 *
+						STARGLITTER_VALIDATION.scale} million runs each). The largest gap was
+					<strong>{worstGap.toFixed(3)} percentage points</strong> for plans with separate pools or two
+					consecutive character cards on the same phase.
 				</li>
 				<li>
 					<strong>Two characters from one phase:</strong> a phase's two Character Event Wishes feature
@@ -950,9 +963,9 @@
 						All pool sizes can be adjusted in the planner as new characters release.
 					</p>
 					<p>
-						Below is the largest difference between Starglitter mode and the pull-by-pull simulator
-						across all {STARGLITTER_VALIDATION.rows.length} test plans (objectives that share no characters,
-						or two character cards of one phase back to back):
+						Each row shows the largest difference between Starglitter mode and a pull-by-pull
+						simulation across all budgets for that plan. These tests use slider estimates for
+						ownership and unknown 4★ pity.
 					</p>
 					<ScrollTable label="Starglitter mode against the simulation">
 						<table>
@@ -1061,14 +1074,12 @@
 				</table>
 			</ScrollTable>
 			<p>
-				You can also enter your starting 4★ pity and 4★ guarantee for extra accuracy. If you leave
-				them blank, the calculator uses the typical 4★ pity state at your current 5★ pity (for
-				instance, right after pulling a 5★, a 4★ is more likely to be due because the 5★ bumped it
-				to the next pull). Starting a C0 with a guaranteed featured 4★ due on the very next pull
-				raises the average from {copies.C0.copies.toFixed(2)} to {copies.C0due.copies.toFixed(2)},
-				while starting fresh right after a featured 4★ lowers it to {copies.C0fresh.copies.toFixed(
-					2
-				)}.
+				The same 4★ pity and guarantee settings apply here. When they are unknown, the tracked copy
+				calculation uses the typical 4★ pity state at your current 5★ pity (for instance, right
+				after pulling a 5★, a 4★ is more likely to be due because the 5★ bumped it to the next
+				pull). Starting a C0 with a guaranteed featured 4★ due on the very next pull raises the
+				average from {copies.C0.copies.toFixed(2)} to {copies.C0due.copies.toFixed(2)}, while
+				starting fresh right after a featured 4★ lowers it to {copies.C0fresh.copies.toFixed(2)}.
 			</p>
 		</section>
 

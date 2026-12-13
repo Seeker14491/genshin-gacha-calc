@@ -5,6 +5,7 @@ export {
 	FEATURED_COUNT,
 	FOUR_STAR_ROLES,
 	fourStarName,
+	isFeaturedFourStars,
 	validatePlan
 } from './plan/normalize';
 export { computeFourStars, finish, fourStarTask, type FourStarTask } from './plan/fourstar';
@@ -38,7 +39,7 @@ export {
 	type FiveStarResult,
 	type HistoryReplay
 } from './model/history';
-export { fourStarRefundShare } from './model/starglitter';
+export { fourStarRefundShare, maxedCount } from './model/starglitter';
 export * from './currency';
 export {
 	MODEL_VERSION,

@@ -4,6 +4,7 @@ import {
 	copyTier,
 	fiveStarPullLoss,
 	fourStarRates,
+	fourStarRefundShare,
 	FourStarRefunds,
 	maxedCount,
 	FiveStarPool,
@@ -20,7 +21,7 @@ import {
 	fourStarWalk,
 	type TrioStart
 } from '../testing/fourstar';
-import { eventPool4, eventPools } from './params';
+import { eventPool4, eventPools, STARGLITTER } from './params';
 
 /** The default 4★ characters of an Event banner's non-featured drops. */
 const OFF = eventPools().offBanner4;
@@ -30,7 +31,7 @@ const at = (d: Dist, x: number) =>
 	x >= d.start && x < d.start + d.p.length ? d.p[x - d.start] : 0;
 const meanOf = (d: Dist) => d.p.reduce((s, p, i) => s + (d.start + i) * p, 0);
 
-/** Q_L for a stream from the stationary start. */
+/** Q_L for a stream from the specified start (stationary by default). */
 function refundsAfter(spec: Omit<FourStarSpec, 'poolDropsBefore'>, L: number): Dist {
 	const q = new FourStarRefunds({ ...spec, poolDropsBefore: 0 });
 	for (let i = 0; i < L; i++) q.next();
@@ -109,6 +110,51 @@ describe('standard 5★ losses (exact ownership)', () => {
 });
 
 describe('4★ refunds', () => {
+	it('matches the full refund mean at every slider step and for custom pools', () => {
+		for (const [banner, pool, pulls] of [
+			['character', OFF, 90],
+			['weapon', pool4('weapon'), 90],
+			['chronicled', 4, 90],
+			['character', 37, 11],
+			['weapon', 99, 17],
+			['chronicled', 99, 10]
+		] as const) {
+			for (let i = 0; i <= 100; i++) {
+				const t = i / 100;
+				const full =
+					meanOf(refundsAfter({ banner, t, pool }, pulls)) / (STARGLITTER.perFate * pulls);
+				expect(fourStarRefundShare(banner, t, pool, pulls)).toBeCloseTo(full, 13);
+			}
+		}
+		expect(() => fourStarRefundShare('character', NaN, OFF)).toThrow();
+	});
+
+	it('pays each featured character by the actual level and counts later duplicates', () => {
+		// Hard pity with a guarantee. The first drop must be one of the three.
+		const start = new Float64Array(22);
+		start[9 * 2 + 1] = 1;
+		const spec = { banner: 'character', t: 1, pool: OFF, start } as const;
+		const first = refundsAfter({ ...spec, featured4: [-1, 2, 6] }, 1);
+		for (const sg of [0, 2, 5]) expect(at(first, sg)).toBeCloseTo(1 / 3, 14);
+		// C5 pays two on reaching C6. Only another copy of that same character pays five.
+		const second = refundsAfter({ ...spec, t: 0, featured4: [5, 5, 5] }, 2);
+		expect(at(second, 7)).toBeCloseTo((0.051 * 0.5) / 3, 14);
+		const a = refundsAfter({ ...spec, featured4: [0, 6, 5] }, 80);
+		const b = refundsAfter({ ...spec, featured4: [6, 5, 0] }, 80);
+		expect(dense(a)).toEqual(dense(b));
+	});
+
+	it('includes actual levels in the weapon banner character pool', () => {
+		const start = new Float64Array(20);
+		start[8 * 2] = 1;
+		const pool = pool4('weapon');
+		const spec = { banner: 'weapon', t: 0, pool, start } as const;
+		const d = refundsAfter({ ...spec, featured4: [-1, 0, 6] }, 1);
+		const newOnly = refundsAfter(spec, 1);
+		expect(at(d, 5)).toBeCloseTo(at(newOnly, 0) / pool, 14);
+		expect(at(d, 2) - at(newOnly, 2)).toBeCloseTo(at(newOnly, 0) / pool, 14);
+	});
+
 	it('starts from a stationary 4★ chain', () => {
 		for (const b of ['character', 'weapon'] as const) {
 			expect(stationary4(b).reduce((s, x) => s + x, 0)).toBeCloseTo(1, 12);

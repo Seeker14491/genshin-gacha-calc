@@ -33,6 +33,7 @@ import { MAX_WEAPON_COPIES, ORDER_CURVES, type Decision, type Slot } from '../mo
 import {
 	NOT_OWNED,
 	type ChronicledPath,
+	type FeaturedFourStars,
 	type FourStarRole,
 	type FourStarStart,
 	type FourStarType,
@@ -59,6 +60,8 @@ export interface NormCharacterObjective {
 	 * character objective's, any other brings a new one.
 	 */
 	trioGroup: number;
+	/** Override for a fresh trio. A linked objective continues the previous one. */
+	featured4?: FeaturedFourStars;
 	/**
 	 * Starglitter mode only: the constellation each copy brings, in order, when linked objectives
 	 * pulled one after another are composed as one (`linkedRuns`). Left out: current + 1, + 2, ….
@@ -243,6 +246,12 @@ export const fourStarName = (name: string, type: FourStarType, index: number) =>
 	name.trim() || `4★ ${type} ${index + 1}`;
 
 const isInt = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x);
+
+/** A complete starting trio, also used to read saved plans. */
+export const isFeaturedFourStars = (levels: unknown): levels is FeaturedFourStars =>
+	Array.isArray(levels) &&
+	levels.length === FEATURED_4 &&
+	Array.from(levels).every((c) => isInt(c) && c >= NOT_OWNED && c <= 6);
 
 export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; issues: Issue[] } {
 	const issues: Issue[] = [];
@@ -627,6 +636,15 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 			);
 		} else samePhase = o.samePhase === true;
 		if (!samePhase) trioGroup++;
+		const featured4 = starglitter && !samePhase ? o.featured4 : undefined;
+		if (featured4 !== undefined && !isFeaturedFourStars(featured4)) {
+			error(
+				`${path}.featured4`,
+				'featured-four-stars',
+				'Choose Not owned or C0–C6 for each of the three featured 4★ characters.'
+			);
+			return;
+		}
 		if (copies === null) return;
 		const name = o.name.trim() || `Character ${i + 1}`;
 		objectives.push({
@@ -637,7 +655,8 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 			target,
 			copies,
 			samePhase,
-			trioGroup
+			trioGroup,
+			...(featured4 && { featured4: [...featured4] as FeaturedFourStars })
 		});
 	});
 
@@ -737,7 +756,7 @@ function normalizeFourStars(
 	return out;
 }
 
-/** The start state as the 5★ results read it (their cache keys): the 4★ states never change them. */
+/** Pull-mode cache keys only need the 5★ starts. Starglitter refunds also depend on 4★ starts. */
 export function fiveStarStart(plan: NormalizedPlan) {
 	const { character, weapon, chronicled } = plan.start;
 	return {

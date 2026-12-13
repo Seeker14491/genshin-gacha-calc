@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A banner's 4★ state at the start (PLAN.md §1.8, §4.2), which only tracked 4★s read: Unknown by
+	// A banner's 4★ state at the start (PLAN.md §1.8, §4.2), for Starglitter and tracked 4★s. Unknown by
 	// default, or the 4★ pity and, on the Event Wishes, the 4★ guarantee.
 	import { FOUR_STAR } from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';

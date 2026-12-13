@@ -288,11 +288,11 @@ function starglitterCurves(
 ): Curves {
 	let offsets = initialOffsets(plan);
 	const { standard5, offBanner4, weapon4 } = plan.pools;
-	let context = initialSgContext(sg.t, plan.pools);
+	let context = initialSgContext(sg.t, plan.pools, plan.start);
 	let fft = false;
 	// Refunds also depend on what pull counts don't: each character's starting constellation (a
 	// first copy pays nothing), the Event pools, and a Chronicled objective's path and wish.
-	let prefix = `sg${sg.t}|${JSON.stringify({ pools: [standard5, offBanner4, weapon4], model, start: fiveStarStart(plan) })}`;
+	let prefix = `sg${sg.t}|${JSON.stringify({ pools: [standard5, offBanner4, weapon4], model, start: plan.start })}`;
 	const { objectives } = plan;
 	const requirements: Dist[][] = [];
 	// Linked character objectives pulled one after another are composed as one (PLAN.md §1.7).
@@ -319,7 +319,7 @@ function starglitterCurves(
 		}
 	}
 	const starts = initialCarries(plan).map((c) => c.carry);
-	const support = starglitterSupport(objectives, starts, plan.counter2Win, sg.t, plan.pools);
+	const support = starglitterSupport(plan, starts, sg.t);
 	const out: Curves = { milestones: [], progress: [] };
 	objectives.forEach((o, i) => {
 		const curves = requirements[i].map((R, m) => {
@@ -336,7 +336,7 @@ function starglitterCurves(
 
 /** What a Starglitter-mode objective adds to its pull-mode key. */
 function sgSpecKey(o: NormObjective): string {
-	if (o.kind === 'character') return `@${o.current}${o.samePhase ? '~' : ''}`;
+	if (o.kind === 'character') return `@${o.current}${o.samePhase ? '~' : ''}:${o.featured4 ?? ''}`;
 	if (o.kind === 'chronicled')
 		return `@${o.path}${o.targets.map((x) => x.current)}:${o.pool.characters5},${o.pool.characters4}`;
 	return '';

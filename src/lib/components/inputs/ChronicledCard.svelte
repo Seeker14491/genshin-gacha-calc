@@ -288,7 +288,7 @@
 			</p>
 			{#if payback !== null}
 				<p class="text-xs text-muted" aria-live="polite">
-					4★ Starglitter over 90 pulls here pays back about
+					With the slider alone, 4★ Starglitter over 90 pulls here pays back about
 					<span class="tabular-nums">{(payback * 100).toFixed(1)}%</span> of their cost.
 				</p>
 			{/if}

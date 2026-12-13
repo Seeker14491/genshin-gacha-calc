@@ -19,7 +19,7 @@ later.
 | Capturing Radiance | OneBST's **counter model** (counter 0–3, starts at 1 at v5.0, −1 on a 50/50 win, +1 on a loss, reset to 1 on Radiance, Radiance guaranteed at 3), with the official base rate of 0.018%. The uncertain counter-2 rate defaults to the value that gives the **official 55% long-run featured rate**: ≈ 9% Radiance on a would-be loss at counter 2, i.e. **54.49% featured**. Paimon.moe's higher post-5.5 rates come from an upload filter that drops Mizuki losses, so they can't calibrate it (§1.2). That one number, the **50/50 win chance at counter 2**, is an advanced UI setting. The rest of the model is fixed. All parameters live in one versioned config and are recalibrated by a script. |
 | Fate Point strategy | Two-weapon objectives follow the fixed **min-E** policy (fewest expected 5★s), deciding before the first pull and after every 5★. It gives up a Fate Point when the other weapon needs enough more copies. On the tested grid it is within **4.52 pp** of the true per-pull optimum, and within 1.81 pp outside A×1 + B×1 with a Fate Point and no guarantee (§2.4). A budget-dependent switch timing was built, then removed: hard to understand, complex, and it only matters with 3 or more featured weapons from one banner, where players top up rather than hold a fixed budget. |
 | Exact 0% / 100% | A separate **exact support analysis** in integer arithmetic gives, per milestone, the smallest budget at which it becomes possible and the budget from which it is guaranteed. "0%" and "100%" appear only from that analysis. In Starglitter mode, "100%" uses a conservative worst case: never early, possibly slightly late. Every other value is shown from whichever of *p* (success) or *q* (failure) is smaller. Both are computed with sums of non-negative terms only, so tiny values keep their precision. |
-| Starglitter | Optional; the budget is then in fates. 5★ Starglitter is modeled **exactly** per outcome. The current constellation of each target is known; for everyone else the slider sets the share of each group already at C6 at plan start ("owns nothing" ↔ "everything at C6"). 4★ Starglitter is a **random refund** with its distribution given the pull count, from the 4★ pity chain and Paimon.moe's measured 4★ mix. A Chronicled card asks for its wish's 5★ and 4★ character counts, which each card takes afresh. It is **pigeonhole-aware**: copies pulled during the plan become duplicates, so at low t the refund grows over a long run. Refunds fund pulls only after they arrive. The mode is approximate, **validated against a pull-by-pull simulation to 0.2 pp** for objectives that share no characters (§1.7). "Guaranteed" uses the **worst-case Starglitter** the mechanics allow (fewest 4★s, cheapest types under pigeonhole limits), which is usually not zero. |
+| Starglitter | Optional; the budget is then in fates. 5★ Starglitter is modeled **exactly** per outcome. The current constellation of each target is known. A phase can use the three featured 4★s' actual starting levels. Otherwise the slider sets the share of each group already at C6 at plan start ("owns nothing" ↔ "everything at C6"). 4★ Starglitter is a **random refund** with its distribution given the pull count, from the 4★ pity chain and Paimon.moe's measured 4★ mix. A Chronicled card asks for its wish's 5★ and 4★ character counts, which each card takes afresh. It is **pigeonhole-aware**: copies pulled during the plan become duplicates, so at low t the refund grows over a long run. Refunds fund pulls only after they arrive. The mode is approximate, **validated against a pull-by-pull simulation to 0.2 pp** for objectives that share no characters (§1.7). "Guaranteed" uses the **worst-case Starglitter** the mechanics allow (fewest 4★s, cheapest types under pigeonhole limits), which is usually not zero. |
 | 4★ copies (phase 9) | The expected copies of a chosen 4★ character or weapon that the 5★ plan's pulls give, within N pulls and by the plan's end, by objective. Its role on each objective (featured, off-banner, none) is an input. **Exact** in pull mode: one pull-by-pull DP per banner over (5★s so far, 5★ pity, 4★ pity, 4★ guarantee), placed in the plan by the other banners' pull counts (§2.10). Checked against Paimon.moe: one featured item drops at 2.89% (character banner) and 2.37% (weapon banner) per pull, as modeled. Also the **copy counts**, exact as well: the chance of each constellation or refinement (C0–C6, R1–R5) within N pulls, on a "4★ copies" results tab with its own panel, curves, pulls needed and table (§2.11). Not a 4★ objective: the pulls stay the 5★ plan's. |
 | Charts | Hand-built SVG Svelte components on `d3-scale` and `d3-shape`, with **linear axes only**. Near-0% and near-100% values are told apart in numeric labels and tooltips, never by distorting the chart. |
 | Hosting | `@sveltejs/adapter-static`, fully client-side, no backend. |
@@ -266,7 +266,7 @@ fp = 0. With Starglitter off this keeps the carried state tiny (§2.5).
 
 With Starglitter on, some extra state also carries over:
 - ownership of standard 5★ characters
-- expected 4★ ownership (for the averages)
+- the current trio and expected off-banner 4★ ownership, plus the 4★ state of each banner with entered pity
 - 4★ pity, 4★ guarantee and 4★ ownership (for the worst-case walk)
 - the funding "headroom" (§2.6)
 
@@ -284,7 +284,7 @@ The player's starting state applies to the **first** objective on each banner:
   (re-charting is free), so it is hidden and the engine gets A.
 - Chronicled: pity. Fate Points toward the item are set on the **first Chronicled card**, for the
   wish running now; every later one starts at 0, whether on the same wish or a new one.
-- Phase 9, with a 4★ tracked: each banner's 4★ pity and 4★ guarantee (none on the Chronicled
+- With Starglitter or a tracked 4★, each banner's 4★ pity and 4★ guarantee (none on the Chronicled
   Wish), optional, Unknown by default (§1.8).
 
 ### 1.5 Starglitter (Masterless Starglitter, Fandom table)
@@ -314,6 +314,12 @@ the start of the plan**. Copies pulled during the plan count toward ownership; t
   `round(t · size)` characters start at C6 and the rest start unowned. Copies pulled during the plan
   then count as at t = 0. (Phase 5 replaced the planned linear interpolation of values, §8.)
 
+**Featured levels.** A phase's first character objective can set `featured4` to three levels,
+−1 (unowned) or C0–C6, in any order. This replaces the slider for this trio alone. A member at
+C6 always pays 5. Each other member enters the existing sorted trio state with `level + 1` copies.
+For example, C5 has six copies and pays 2 once, then 5. Linked cards share those starting levels
+and any copies gained during the phase.
+
 The two Event pools are inputs with the current figures as defaults (`EVENT_POOL` in `params.ts`;
 decided 2026-11-09). New characters raise them, and the app fetches no game data, so Starglitter mode
 takes newer counts under Advanced: **standard 5★ characters** (1–20) and **4★ characters** on a
@@ -323,10 +329,8 @@ Kaeya and Lisa are on no Event Wish. The weapon banner gives every 4★ characte
 banner's featured three included (Paimon.moe: 48 on each 7.1 weapon banner, the trio as often as the
 rest), so its pool is all of them (`eventPool4`); during a debut phase it really holds one fewer.
 Ownership is shared between the banners (expected drops so far over the banner's pool size). Three of
-the weapon banner's are the character banner's current trio: they start maxed as the trio does
-(round(3t)), the rest as the off-banner pool, and their ownership there adds the latest character
-objective's featured drops (each brings a fresh trio), and those of the objectives linked to its
-phase before it (phase 12, §1.7).
+the weapon banner's are the character banner's current trio. They use the phase's starting levels
+or the slider, plus expected featured drops from that phase's character objectives (§1.7).
 
 Known values stay exact:
 - **target character copies:** from the current constellation (0 for the first copy, 10 for each
@@ -360,22 +364,23 @@ duplicates.
   (`FourStarRefunds`, planned as a deterministic expected table `E(L)`). It is built from:
   - the measured mix (66.5% featured, 5.1% off-banner characters, 28.4% off-banner weapons on
     character banners; 79.9% / 18.4% / 1.7% on weapon banners)
-  - the 4★ pity chain (pity count and 4★ guarantee), from its stationary state
+  - the 4★ pity chain, from the banner’s entered or carried state, or its stationary state when unknown
   - the objective's featured trio (a fresh trio per character objective, since future banners'
     4★s are unknown, unless it is linked to the previous one's phase, §1.7), tracked **exactly**:
     each state carries the copies pulled of every unmaxed member, so a featured drop pays 0, 2 or 5
     by the copies its character really has. A linked objective's stream starts from the trio the
-    plan left (`trioStart`, a distribution over those states); an unlinked one from the slider
-    alone
+    plan left (`trioStart`, a distribution over those states); an unlinked one from its entered levels or the slider
   - on the weapon banner, the current trio among its 4★ characters, by expected ownership that adds
     the featured drops of the latest character objective and of those linked before it
   - the off-banner pool by its **expected** ownership (Poisson) after the 4★s so far, which carries
     over between objectives as an expected drop count
 - When 4★s drop depends only on 4★ pity, and what drops (featured or not, which character) only on
   the drops before, so the stream runs the two separately: `Q_L = Σ_n P(n 4★s in L pulls) · D_n`,
-  where `D_n` is the refund of the first n 4★s. At the stationary start, pity and the 4★ guarantee
-  are independent.
-- At t = 1 the refund is constant: 0.542 SG/pull (character banner), 0.379 (weapon banner).
+  where `D_n` is the refund of the first n 4★s. At a fixed or stationary start, pity and the 4★ guarantee
+  are independent. On a return to a banner with entered pity the stream uses their separate
+  marginals (§2.6). With entered pity the expected Event drops carried to the next card
+  come from the same refund rows. A guaranteed 4★ weapon adds no character copies.
+- With slider defaults and unknown pity at t = 1 the expected refund per pull is constant at 0.542 SG/pull (character banner), 0.379 (weapon banner).
 - `research/pigeonhole_starglitter.py` shows the effect at t = 0 on a character banner (cumulative
   4★ Starglitter):
 
@@ -412,7 +417,10 @@ duplicates.
 
 The UI shows the expected 4★ refund over 90 pulls on each banner, as a share of their cost, under
 the slider (3.7% / 4.9% at t = 0, 10.8% / 7.6% at t = 1), and each Chronicled card shows its own
-wish's in Starglitter mode.
+wish's in Starglitter mode. These previews use the slider and unknown pity. Ownership never
+changes who drops, so the mean is the all-C6 refund minus a fixed difference for each unowned
+member of a group. The preview caches those differences per banner, pool size and pull count,
+then applies the same integer rounding as the plan. Only means use this shortcut.
 
 ### 1.6 Turning currency into pulls
 
@@ -695,7 +703,8 @@ and 17 weapon banners from 6.1 to 7.1):
   are optional inputs. The top value is the count after a 5★ takes the pull a 4★ was due on, and
   stands for any count past it: from it, as from one below, a 4★ is certain on the next pull that
   isn't a 5★.
-  - Known, they move a C0 run by up to 0.30 copies early on and by 0.17 at its end.
+  - Known, they apply to both Starglitter and tracked copies. They move a C0 run by up to
+    0.30 copies early on and by 0.17 at its end.
   - Unknown, the prior is the joint chain's long-run 4★ state given the entered 5★ pity: just after
     a 5★, a pushed 4★ is likely. Starglitter mode uses the 4★-only stationary state instead, and so
     does the simulator when no 4★ is tracked.
@@ -945,6 +954,11 @@ at the end.
   one to the next pull, so it loses only part of a pull: `c ≈ 0.291` (character banner), `0.307`
   (weapon banner), from the stationary 4★ chain (`fiveStarPullLoss`). Fractional L interpolates
   two rows of Q.
+- For an entered 4★ start the first 5★ uses the actual pre-drop pity distribution for its loss
+  in the formula above. The first short interval after it starts from the state just after that
+  5★ and includes only the following non-5★ pulls. This preserves a due 4★ bumped by the 5★.
+  Later gaps use the usual correction. To carry pity between objectives, advance the 4★ state
+  over each 5★ interval on that banner, then mix over the count of 5★s at completion.
 - 5★ refunds before the n-th 5★ follow from n. Target copies are known per milestone. A character
   objective's losses number `n − 1 − (copies so far)`, and their refunds come from
   `FiveStarPool`: the copy counts of the unmaxed standard 5★s, tracked exactly given the plan's
@@ -1010,7 +1024,9 @@ at the end.
 - Each Chronicled objective's wish starts afresh, apart from every other pool (§1.7). For objectives
   that share no characters that only lowers refunds (copies pulled elsewhere never count); with
   overlapping ones they can run either way (§1.7).
-- 4★ refunds are independent of 5★ timing apart from the fractional pull loss c.
+- The 4★ state carried to another objective is a marginal over timing, independent of cost,
+  ownership and 5★ outcomes. Within an objective the model approximates 5★ collisions by the
+  fractional pull loss above, except for the first short interval with entered pity.
 - Within an objective, headroom looks one 5★ back; what older refunds leave is ignored, which can
   only lower a requirement. The headroom an objective ends with, as the model has it, carries into
   the next.
@@ -1066,8 +1082,10 @@ Starglitter and gives two requirements per milestone:
     the cheapest (unowned, unmaxed standard 5★s first: at t = 0 the first 8 losses can all be new;
     every other character target counts as one, in place of a non-target member, and the slider's
     share covers the rest)
-  - on each banner at least `⌊(pulls − 5★ pulls) / hard pity⌋` 4★s, at most every other one
-    off-banner (the 4★ guarantee), each the cheapest the pigeonhole limits allow
+  - on each banner at least `⌊(starting 4★ pity + pulls − 5★ pulls) / hard pity⌋` 4★s, counting
+    unknown pity as zero and capping a pushed 4★ at hard pity minus one. At most every other drop
+    can be off-banner, starting with a featured one if guaranteed. A trio with entered levels has
+    only its remaining first copies and C1–C6 copies available before duplicates pay 5
   - relaxations that can only raise the bound: each checkpoint picks its own cheapest 4★s, featured
     trios are pooled across objectives, and the 4★ stabilization rule is ignored
   - Chronicled objectives: misses from the wish's fresh pool, holding the other targets likewise,
@@ -1085,7 +1103,7 @@ Starglitter and gives two requirements per milestone:
   off-banner ones and every trio a weapon objective may see (one per character objective not
   linked to the previous one's phase, and the one at the start), so the worst case never runs out
   of new ones early. A linked objective adds no trio: as with pity, the link is taken as entered.
-- In both cases item values come from the slider, taken as given. Only luck (which items drop,
+- In both cases item values come from the entered levels and the slider, taken as given. Only luck (which items drop,
   when, and how many 4★s) is pushed to its extremes.
 
 The curve can therefore read "> 99.99%" at budgets where average Starglitter would almost surely
@@ -1186,6 +1204,9 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
     C1, R1, C0, and the C6 + R5/R5 plan reached the budget with 17 stages. Without headroom
     they held 4.4 and 92 MiB.
   - The slider commits on release, and the previous result stays visible (dimmed) meanwhile.
+    Dragging reads cached means (§1.5). Within a Chronicled objective, all records at a given
+    5★ count and miss count share the same long-interval convolution. The composer releases
+    the temporary record and short-interval results when moving to the next 5★ count.
   - The 4★ stream splits when 4★s drop from what they pay (§2.6): the drop types run once per 4★
     count, over 120 trio states at t = 0, and each pull mixes them by the chance of each count.
     On character banners that beats walking every 4★ state with approximate C6 odds, as before
@@ -1514,7 +1535,7 @@ it.
     or the odds from the "Calculate my counter" helper, shown as e.g. "1 or 2").
   - Weapon Event: pity, guaranteed.
   - Chronicled Wish: pity, shared with the Lightrace Wish.
-  - Phase 9, read only with a 4★ tracked: "4★ pity" and "4★ guaranteed" per banner (no guarantee
+  - With Starglitter or a tracked 4★, "4★ pity" and "4★ guaranteed" per banner (no guarantee
     on the Chronicled Wish), Unknown by default (§1.8).
 - **Objectives**: an ordered list of cards. Reorder by drag handle, with ↑/↓ buttons for keyboard and
   touch.
@@ -1535,7 +1556,10 @@ it.
     reorder a phase's cards and take one out past its first or last. Removing a card keeps the cards
     on either side joined only if it was joined to both (`removeObjective`).
   - *Character card*: name (free text), current (Not owned, C0…C6), target (C0…C6, must be above
-    current).
+    current). In Starglitter mode the phase's first character card shows "Featured 4★
+    constellations". Editing one fixes all three levels, initially filled from the slider.
+    "Use the C6 slider" clears the override. When the first character moves or leaves, its
+    phase retains its starting levels.
   - *Weapon card*: primary weapon (name as free text, current None/R1–R5, target R1–R5). "+ Also want the other
     featured weapon" adds secondary fields. On the first weapon card: Fate Points 0/1, then at 1
     which weapon is charted. They are the running banner's, and a later card starts at 0, which the
@@ -1690,6 +1714,8 @@ at most four, and the results table for everything.
 - Phase 12: saved plans and share links carry the phases: each card joined to the one above says
   so (`phaseJoined`). Links carry it only while joined, and a plan without it reads every card as on
   a phase of its own, so older plans and links read the same and the schema version stays 1.
+- Starglitter links carry entered 4★ starts and each phase's active featured levels. An older
+  link without them uses unknown pity and the slider, regardless of the reader's saved starts.
 
 ---
 
