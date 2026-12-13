@@ -23,7 +23,7 @@
 
 <!-- Wide screens: the page widens and the results split in two (Results.svelte); ultrawide: the
      inputs split too (the objectives, then starting state and budget), so everything fits. -->
-<div class="mx-auto max-w-7xl px-4 pt-6 pb-20 sm:pt-10 lg:pb-10 3xl:max-w-[220rem] 3xl:px-6">
+<div class="mx-auto max-w-7xl px-4 pt-6 pb-20 sm:pt-10 lg:pb-10 3xl:max-w-[160rem] 3xl:px-6">
 	{#if store.ready}
 		<!-- The results column exists only once the plan has loaded. -->
 		<a

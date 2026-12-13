@@ -2,7 +2,7 @@
 	// "At your budget" (PLAN.md §4.3, item 2): every milestone's chance within the budget as a big
 	// number with exact Impossible / Guaranteed badges, and where you'll end up. Or at another pull
 	// count picked on the charts, with a way back that takes the place of the "your budget" badge, so
-	// nothing moves. Milestones run down two columns when the panel is wide enough. On the 4★ tab the
+	// nothing moves. Long lists can run down two columns on wide panels. On the 4★ tab the
 	// header stays and the tracked 4★s' copies take the body (FourStarPanel).
 	// Each chain milestone with one after it can be assumed reached (§2.12): those it implies read
 	// "Reached", the later ones read given it, within the same count or in pulls after it.
@@ -202,7 +202,14 @@
 		</p>
 	{:else}
 		<!-- ARIA tables of divs, so their rows can flow down columns. -->
-		<div class="gap-x-8 {series.length > 1 ? '@xl:columns-2' : ''}" aria-live="polite">
+		<div
+			class={[
+				'gap-x-8',
+				series.length >= 8 && '@xl:columns-2',
+				series.length >= 6 && '@xl:[@media(max-height:64rem)]:columns-2'
+			]}
+			aria-live="polite"
+		>
 			{#each groups as g, gi (g.index)}
 				<div role="table" class={gi > 0 ? 'mt-4' : ''}>
 					<div role="row" class="sr-only">

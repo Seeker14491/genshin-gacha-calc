@@ -1494,8 +1494,8 @@ it.
 - Wide screens (≥ 100rem): the page widens past 80rem and the results split in two (a container
   query at 68rem): the budget panel and the table on the left, the curves above pulls needed on
   the right. The curves grow to fill that column when the left one is taller.
-- Ultrawide (≥ 128rem): the inputs split too, the objectives beside starting state and budget, so a
-  3440 × 1440 screen shows the whole planner at once.
+- On ultrawide screens (≥ 128rem), the objectives sit beside starting state and budget. The planner
+  stays centered and stops growing at 160rem to keep the results readable.
 - Phone width: stacked, with a sticky budget bar (pulls, slider, Starglitter on/off) so results stay
   one tap away. 16 px side gutters, no horizontal scroll (charts resize to their container).
 - Dark and light themes from Tailwind v4 `@theme` tokens. A restrained palette with a gold accent.
@@ -1618,8 +1618,8 @@ it.
    - **Cumulative | Per-pull** toggle (the pmf view shows the soft-pity spikes)
    - the x range runs to the last guarantee, or to the budget or the gold line if they are further
 2. **At your budget** panel:
-   - big-number probability per milestone, with Guaranteed / Impossible badges, read down two
-     columns when the panel is wide enough
+   - big-number probability per milestone, with Guaranteed / Impossible badges. Wide panels switch
+     to two columns at eight milestones, or six when the viewport is at most 64rem tall.
    - **"Furthest milestone reached"**: a stacked bar of the distribution over the furthest
      milestone reached. A two-weapon objective has a step for only A finished, one for only B, and
      one for both. When it needs more than one copy of a weapon, the step before them says "neither

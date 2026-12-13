@@ -1747,7 +1747,7 @@ test('the input tabs keep edits and selection across the ultrawide breakpoint', 
 	await expect(pulls(page)).toBeHidden();
 });
 
-test('an ultrawide screen shows the whole planner at once', async ({ page }) => {
+test('an ultrawide screen centers the whole planner with room on both sides', async ({ page }) => {
 	await page.setViewportSize({ width: 3440, height: 1300 });
 	await open(page);
 	await page.getByRole('button', { name: '+ Weapon' }).click();
@@ -1758,6 +1758,36 @@ test('an ultrawide screen shows the whole planner at once', async ({ page }) => 
 	}));
 	expect(width).toBe(3440);
 	expect(height).toBeLessThanOrEqual(1300);
+	const main = (await page.getByRole('main').boundingBox())!;
+	expect(main.width).toBeLessThanOrEqual(2560);
+	expect(main.x).toBe((width - main.width) / 2);
+});
+
+test('budget milestones stay in one column until the list needs more space', async ({ page }) => {
+	await page.setViewportSize({ width: 3440, height: 1440 });
+	await open(page);
+	const add = page.getByRole('button', { name: '+ Character' });
+	await add.click();
+	await add.click();
+	const milestones = results(page).locator('[data-milestone]');
+	const columns = () =>
+		milestones.evaluateAll((rows) => new Set(rows.map((r) => r.getBoundingClientRect().x)).size);
+	await expect(milestones).toHaveCount(3);
+	expect(await columns()).toBe(1);
+
+	const target = page.getByRole('combobox', { name: 'Target' }).first();
+	await target.selectOption('C3');
+	await expect(milestones).toHaveCount(6);
+	expect(await columns()).toBe(1);
+	await page.setViewportSize({ width: 3440, height: 900 });
+	expect(await columns()).toBe(2);
+
+	await page.setViewportSize({ width: 3440, height: 1440 });
+	await target.selectOption('C5');
+	await expect(milestones).toHaveCount(8);
+	expect(await columns()).toBe(2);
+	await page.setViewportSize({ width: 390, height: 844 });
+	expect(await columns()).toBe(1);
 });
 
 test('pointing at a milestone marks it in every view', async ({ page }) => {
