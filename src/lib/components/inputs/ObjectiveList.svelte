@@ -370,7 +370,7 @@
 {/snippet}
 
 <section class="space-y-3" aria-labelledby="objectives-title">
-	<h2 id="objectives-title" class="text-base font-semibold">Objectives</h2>
+	<h2 id="objectives-title" class="text-base font-semibold max-4xl:hidden">Objectives</h2>
 
 	<ol bind:this={list} class={[!showPhases && 'space-y-3']}>
 		{#each objectives as o, i (o.id)}

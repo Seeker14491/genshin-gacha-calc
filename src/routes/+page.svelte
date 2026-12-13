@@ -1,10 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import AdvancedSettings from '#lib/components/AdvancedSettings.svelte';
-	import BudgetPanel from '#lib/components/inputs/BudgetPanel.svelte';
-	import FourStarList from '#lib/components/inputs/FourStarList.svelte';
-	import ObjectiveList from '#lib/components/inputs/ObjectiveList.svelte';
-	import StartState from '#lib/components/inputs/StartState.svelte';
+	import PlanInputs from '#lib/components/inputs/PlanInputs.svelte';
 	import BudgetBar from '#lib/components/inputs/BudgetBar.svelte';
 	import Results from '#lib/components/results/Results.svelte';
 	import PlanNotices from '#lib/components/PlanNotices.svelte';
@@ -58,16 +55,7 @@
 			<div
 				class="grid gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] 4xl:grid-cols-[minmax(0,53.5rem)_minmax(0,1fr)]"
 			>
-				<div
-					class="flex min-w-0 flex-col gap-6 4xl:grid 4xl:grid-cols-2 4xl:grid-rows-[auto_1fr] 4xl:items-start"
-				>
-					<div class="min-w-0 space-y-6 4xl:col-start-1 4xl:row-span-2 4xl:row-start-1">
-						<ObjectiveList />
-						<FourStarList />
-					</div>
-					<StartState />
-					<BudgetPanel />
-				</div>
+				<PlanInputs />
 				<div id="results" class="@container min-w-0 scroll-mt-4" tabindex="-1">
 					<Results />
 				</div>

@@ -20,6 +20,7 @@
 		seriesOf,
 		type Assumption
 	} from '#lib/state/results.js';
+	import { onTabKey } from '../tabKeys';
 	import PullCharts from '../charts/PullCharts.svelte';
 	import AtBudget from './AtBudget.svelte';
 	import ResultsTable from './ResultsTable.svelte';
@@ -68,26 +69,6 @@
 	/** The result the charts' range and unit follow: in pulls after the milestone, its curves. */
 	const shownResult = $derived(assumption?.rest ?? result);
 	const charts = $derived(!copiesTab || (result?.unit === 'pulls' && copySeries.length > 0));
-
-	let tablist: HTMLDivElement | undefined = $state();
-	/** Arrow keys, Home and End move between the tabs (the ARIA tabs pattern). */
-	function onTabKey(e: KeyboardEvent) {
-		const i = TABS.findIndex((t) => t.value === tab);
-		const next =
-			e.key === 'ArrowRight'
-				? (i + 1) % TABS.length
-				: e.key === 'ArrowLeft'
-					? (i + TABS.length - 1) % TABS.length
-					: e.key === 'Home'
-						? 0
-						: e.key === 'End'
-							? TABS.length - 1
-							: null;
-		if (next === null) return;
-		e.preventDefault();
-		store.resultsTab = TABS[next].value;
-		tablist?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
-	}
 </script>
 
 {#if errors.length}
@@ -127,7 +108,7 @@
 	</section>
 {:else}
 	{#if tracked}
-		<div bind:this={tablist} role="tablist" aria-label="Results" class="mb-4 segments">
+		<div role="tablist" aria-label="Results" class="mb-4 segments">
 			{#each TABS as t (t.value)}
 				<button
 					type="button"

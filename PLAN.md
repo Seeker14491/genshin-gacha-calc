@@ -1486,6 +1486,8 @@ it.
 
 ### 4.1 Layout
 
+- Below 128rem, the inputs share one tabbed container. **Objectives** opens first and includes
+  the tracked 4★s. **Starting state** and **Budget** each have their own tab.
 - Desktop: two columns.
   - Left (inputs): **Objectives**, **Starting state**, **Budget**.
   - Right (results): budget summary, then charts.

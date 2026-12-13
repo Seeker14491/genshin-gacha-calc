@@ -88,7 +88,7 @@
 
 <section class="space-y-5 card" aria-labelledby="start-title">
 	<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-		<h2 id="start-title" class="text-base font-semibold">Starting state</h2>
+		<h2 id="start-title" class="text-base font-semibold max-4xl:hidden">Starting state</h2>
 		<Toggle label="Show all inputs" bind:checked={store.plan.settings.allStarts} />
 	</div>
 

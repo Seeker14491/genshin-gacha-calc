@@ -2,6 +2,7 @@
 // color schemes. WCAG 2.2 A and AA rules.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { showInputs } from './inputTabs';
 
 async function axe(page: Page) {
 	const { violations } = await new AxeBuilder({ page })
@@ -62,6 +63,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 				.getByRole('switch', { name: 'Also want the other featured weapon' })
 				.check({ force: true });
 			await page.getByRole('group', { name: 'Fate Points' }).getByText('1').click();
+			await showInputs(page, 'Budget');
 			await page.getByRole('tab', { name: 'From currency' }).click();
 			await page.getByRole('switch', { name: 'Count Starglitter from these pulls' }).check({
 				force: true
@@ -70,10 +72,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
 				await d.evaluate((e) => e.setAttribute('open', ''));
 			await settled(page);
 			expect(await axe(page)).toEqual([]);
+			await showInputs(page, 'Objectives');
+			expect(await axe(page)).toEqual([]);
 		});
 
 		test('planner: budget cards, one from currency and one switched off', async ({ page }) => {
 			await page.goto('/');
+			await showInputs(page, 'Budget');
 			await page.getByRole('button', { name: '+ Budget' }).click();
 			await page.getByRole('button', { name: '+ Budget' }).click();
 			const first = page.getByRole('group', { name: 'Budget 1' });
@@ -106,9 +111,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await page.getByRole('group', { name: 'Fate Points' }).getByText('1').click();
 			await page.getByRole('combobox', { name: 'Toward' }).selectOption({ index: 1 });
 			await page.getByText('How it designates').click();
+			await showInputs(page, 'Budget');
 			await page.getByRole('switch', { name: 'Count Starglitter from these pulls' }).check({
 				force: true
 			});
+			await showInputs(page, 'Objectives');
 			await expect(page.getByRole('spinbutton', { name: '4★ characters' })).toHaveCount(2);
 			await settled(page);
 			expect(await axe(page)).toEqual([]);
@@ -132,11 +139,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
 				.last()
 				.getByText('In this wish')
 				.click();
+			await showInputs(page, 'Starting state');
 			const known = page.getByRole('switch', { name: 'Enter my 4★ pity' });
 			await expect(known).toHaveCount(3);
 			for (let i = 0; i < 3; i++) await known.nth(i).check({ force: true });
+			await settled(page);
+			expect(await axe(page)).toEqual([]);
 			for (const d of await page.locator('details').all())
 				await d.evaluate((e) => e.setAttribute('open', ''));
+			await showInputs(page, 'Objectives');
 			await expect(page.getByRole('spinbutton', { name: '4★ weapons', exact: true })).toBeVisible();
 			await settled(page);
 			expect(await axe(page)).toEqual([]);
@@ -165,6 +176,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
 		test('planner: input errors', async ({ page }) => {
 			await page.goto('/');
+			await showInputs(page, 'Starting state');
 			await page.getByRole('spinbutton', { name: 'Pity' }).first().fill('95');
 			await expect(results(page).getByRole('alert')).toBeVisible();
 			expect(await axe(page)).toEqual([]);
@@ -172,6 +184,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
 		test('planner: counter helper dialog', async ({ page }) => {
 			await page.goto('/');
+			await showInputs(page, 'Starting state');
 			await page.getByRole('button', { name: 'Calculate my counter' }).click();
 			const dialog = page.getByRole('dialog', { name: 'Calculate Radiance counter' });
 			for (const r of ['Lost 50/50', 'Featured', 'Lost 50/50', 'Featured'])

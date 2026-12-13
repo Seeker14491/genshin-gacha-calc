@@ -1,5 +1,6 @@
 // The theme switch (light, dark or the system's scheme) and the selected segment's contrast.
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { showInputs } from './inputTabs';
 
 const LIGHT_PAGE = 'oklch(0.985 0.003 85)';
 const DARK_PAGE = 'oklch(0.17 0.006 85)';
@@ -66,10 +67,14 @@ test('in the dark theme the selected segment and tab stand out from their track'
 }) => {
 	await page.goto('/');
 	await theme(page).getByTitle('Dark theme').click();
+	await showInputs(page, 'Starting state');
 	const segment = page
 		.getByRole('group', { name: 'Capturing Radiance counter' })
 		.locator('label:has(input:checked)');
-	const tab = page.getByRole('tab', { name: 'Total pulls', selected: true });
-	for (const selected of [segment, tab])
-		expect(await contrastWithTrack(selected)).toBeGreaterThanOrEqual(3);
+	expect(await contrastWithTrack(segment)).toBeGreaterThanOrEqual(3);
+	await showInputs(page, 'Budget');
+	for (const name of ['Budget', 'Total pulls']) {
+		const tab = page.getByRole('tab', { name, selected: true });
+		expect(await contrastWithTrack(tab)).toBeGreaterThanOrEqual(3);
+	}
 });

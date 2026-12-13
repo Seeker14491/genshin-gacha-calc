@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import { showInputs } from './inputTabs';
 
 const pulls = (page: Page) => page.getByRole('spinbutton', { name: 'Total pulls' });
 const results = (page: Page) => page.getByRole('region', { name: /^At / });
@@ -36,12 +37,14 @@ async function weaponPlan(page: Page, budget: number) {
 		.check({ force: true });
 	await page.getByRole('textbox', { name: 'Other featured weapon', exact: true }).fill('Uraku');
 	await page.getByRole('group', { name: 'Fate Points' }).getByText('1').click();
+	await showInputs(page, 'Budget');
 	await pulls(page).fill(String(budget));
 }
 
 test('the default plan computes, with exact Guaranteed flags', async ({ page }) => {
 	await open(page);
 	await expect(row(page, 'Character 1 C0')).toContainText('%');
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('180');
 	await expect(row(page, 'Character 1 C0')).toContainText('100%');
 	await expect(row(page, 'Character 1 C0')).toContainText('Guaranteed');
@@ -53,6 +56,7 @@ test('the default plan computes, with exact Guaranteed flags', async ({ page }) 
 test('two-weapon objective: the card states the fewest-5★s strategy', async ({ page }) => {
 	await open(page);
 	await weaponPlan(page, 193);
+	await showInputs(page, 'Objectives');
 	const strategy = page.locator('p', { hasText: 'Strategy:' });
 	await expect(strategy).toHaveText(
 		'Strategy: Give up the Fate Point toward Splendor and chart Splendor again, then chart for the fewest 5★s on average.'
@@ -64,8 +68,10 @@ test('two-weapon objective: the card states the fewest-5★s strategy', async ({
 	);
 
 	// The budget doesn't change it: keeping would give 99.55% at 206 pulls.
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('206');
 	await expect(row(page, 'Splendor \\+ Uraku')).toContainText('95.03%');
+	await showInputs(page, 'Objectives');
 	await expect(strategy).toContainText(
 		'Give up the Fate Point toward Splendor and chart Splendor again'
 	);
@@ -85,6 +91,7 @@ test('two-weapon objective: the card states the fewest-5★s strategy', async ({
 	);
 
 	// An input error stops the computing, so no strategy shows for inputs the card no longer has.
+	await showInputs(page, 'Starting state');
 	const pity = page.getByRole('spinbutton', { name: 'Pity' });
 	await pity.fill('95');
 	await expect(pity).toHaveAttribute('aria-invalid', 'true');
@@ -101,6 +108,7 @@ test('a milestone assumed reached reads the later ones given it, for this visit 
 	await open(page);
 	await page.getByRole('combobox', { name: 'Target' }).first().selectOption({ label: 'C1' });
 	await page.getByRole('button', { name: '+ Weapon' }).click();
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('160');
 	await expect(row(page, 'Weapon 2 R1')).toContainText('%');
 	const before = await row(page, 'Weapon 2 R1').innerText();
@@ -146,6 +154,7 @@ test('a milestone assumed reached reads the later ones given it, for this visit 
 
 test('invalid inputs are flagged and block the results', async ({ page }) => {
 	await open(page);
+	await showInputs(page, 'Starting state');
 	const pity = page.getByRole('spinbutton', { name: 'Pity' }).first();
 	await pity.fill('95');
 	await expect(pity).toHaveAttribute('aria-invalid', 'true');
@@ -171,18 +180,26 @@ test("the starting state follows the objectives, showing their banners' inputs o
 	page
 }) => {
 	await open(page);
+	await showInputs(page, 'Starting state');
 	const start = page.getByRole('region', { name: 'Starting state' });
 	const banners = start.getByRole('heading', { level: 3 });
 	const all = start.getByRole('switch', { name: 'Show all inputs' });
 	await expect(all).not.toBeChecked();
 	await expect(banners).toHaveText(['Character Event Wish']);
+	await showInputs(page, 'Objectives');
 	await page.getByRole('button', { name: '+ Weapon' }).click();
+	await showInputs(page, 'Starting state');
 	await expect(banners).toHaveText(['Character Event Wish', 'Weapon Event Wish']);
 
 	// A value out of range blocks the results only while an objective reads it.
 	await start.getByRole('spinbutton', { name: 'Pity' }).last().fill('95');
 	await expect(results(page).getByRole('alert')).toContainText('Fix the highlighted inputs');
+	await showInputs(page, 'Objectives');
+	const startTab = page.getByRole('tab', { name: 'Starting state' });
+	await expect(startTab).toHaveAccessibleDescription('Contains errors');
 	await page.getByRole('button', { name: 'Remove Weapon 2' }).click();
+	await expect(startTab).toHaveAccessibleDescription('');
+	await showInputs(page, 'Starting state');
 	await expect(banners).toHaveText(['Character Event Wish']);
 	await expect(results(page).getByRole('alert')).toHaveCount(0);
 
@@ -199,8 +216,11 @@ test("the starting state follows the objectives, showing their banners' inputs o
 	// The choice is kept, and with no objective the relevant inputs are none.
 	await page.waitForTimeout(400); // the autosave
 	await page.reload();
+	await showInputs(page, 'Starting state');
 	await expect(all).toBeChecked();
+	await showInputs(page, 'Objectives');
 	await page.getByRole('button', { name: /^Remove / }).click();
+	await showInputs(page, 'Starting state');
 	await expect(banners).toHaveCount(3);
 	await all.uncheck({ force: true });
 	await expect(banners).toHaveCount(0);
@@ -212,27 +232,37 @@ test('a Chronicled objective pulls on its own pity, with Fate Points on the live
 }) => {
 	await open(page);
 	await page.getByRole('button', { name: /^Remove / }).click();
+	await showInputs(page, 'Starting state');
 	const pity = page.getByRole('spinbutton', { name: 'Pity' });
 	await expect(pity).toHaveCount(0);
+	await showInputs(page, 'Objectives');
 	await page.getByRole('button', { name: '+ Chronicled' }).click();
+	await showInputs(page, 'Starting state');
 	await expect(pity).toHaveCount(1);
+	await showInputs(page, 'Objectives');
 	await page.getByRole('textbox', { name: 'Character', exact: true }).fill('Albedo');
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('180');
 	await expect(row(page, 'Albedo C0')).toContainText('Guaranteed');
 	await pulls(page).fill('179');
 	await expect(row(page, 'Albedo C0')).not.toContainText('Guaranteed');
 
 	// A Fate Point toward it makes the next 5★ the item; its own pity shortens the wait.
+	await showInputs(page, 'Objectives');
 	await page.getByRole('group', { name: 'Fate Points toward this item' }).getByText('1').click();
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('90');
 	await expect(row(page, 'Albedo C0')).toContainText('Guaranteed');
+	await showInputs(page, 'Starting state');
 	await pity.fill('80');
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('10');
 	await expect(row(page, 'Albedo C0')).toContainText('Guaranteed');
 
 	// A weapon path counts refinements. Picking another item loses the Fate Point toward Albedo.
 	// From pity 80, the 5★ within 10 pulls is the weapon half the time, and an early one leaves
 	// pulls for a second (52.38%). It is certain only after one more 5★ in 90.
+	await showInputs(page, 'Objectives');
 	const fatePoints = page.getByRole('group', { name: 'Fate Points toward this item' });
 	await page
 		.getByRole('group', { name: 'Designated Items' })
@@ -241,6 +271,7 @@ test('a Chronicled objective pulls on its own pity, with Fate Points on the live
 	await expect(fatePoints.getByRole('radio', { name: '0' })).toBeChecked();
 	await page.getByRole('textbox', { name: 'Weapon', exact: true }).fill('Absolution');
 	await expect(row(page, 'Absolution R1')).toContainText('52.38%');
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('99');
 	await expect(row(page, 'Absolution R1')).not.toContainText('Guaranteed');
 	await pulls(page).fill('100');
@@ -251,19 +282,24 @@ test('a Chronicled objective pulls on its own pity, with Fate Points on the live
 	await page
 		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
 		.check({ force: true });
+	await showInputs(page, 'Objectives');
 	const fourStars = page.getByRole('spinbutton', { name: '4★ characters' });
 	const fiveStars = page.getByRole('spinbutton', { name: '5★ characters' });
 	await expect(fourStars).toHaveValue('4');
 	await expect(fiveStars).toHaveCount(0);
 	await expect(page.getByText(/over 90 pulls here pays back about 6\.5% /)).toBeVisible();
+	await showInputs(page, 'Budget');
 	const fates = page.getByRole('spinbutton', { name: 'Total fates' });
 	await fates.fill('96');
 	await expect(row(page, 'Absolution R1')).toContainText('Guaranteed');
 	// More 4★ characters to collect: more of the 4★s can be first copies, which pay nothing.
+	await showInputs(page, 'Objectives');
 	await fourStars.fill('50');
 	await expect(row(page, 'Absolution R1')).not.toContainText('Guaranteed');
+	await showInputs(page, 'Budget');
 	await fates.fill('98');
 	await expect(row(page, 'Absolution R1')).toContainText('Guaranteed');
+	await showInputs(page, 'Objectives');
 	await page
 		.getByRole('group', { name: 'Designated Items' })
 		.getByText('Characters', { exact: true })
@@ -289,8 +325,10 @@ test('a Chronicled card wants several items, designating them by min-E', async (
 	);
 	await expect(fiveStars).toHaveValue('5');
 	await page.getByRole('combobox', { name: 'Target' }).nth(1).selectOption('C1');
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('300');
 	await expect(row(page, 'Navia \\+ Clorinde')).toBeVisible();
+	await showInputs(page, 'Objectives');
 	await expect(page.locator('p', { hasText: 'Strategy:' })).toContainText(
 		'Designate Clorinde, then designate for the fewest 5★s on average.'
 	);
@@ -338,11 +376,13 @@ test('the plan autosaves and survives a reload', async ({ page }) => {
 	await open(page);
 	await page.getByRole('textbox', { name: 'Character', exact: true }).fill('Furina');
 	await page.getByRole('combobox', { name: 'Target' }).selectOption('C2');
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('250');
 	await expect(row(page, 'Furina C2')).toBeVisible();
 	await page.waitForTimeout(400); // autosave debounce
 	await page.reload();
 	await expect(page.getByRole('textbox', { name: 'Character', exact: true })).toHaveValue('Furina');
+	await showInputs(page, 'Budget');
 	await expect(pulls(page)).toHaveValue('250');
 	await expect(row(page, 'Furina C2')).toBeVisible();
 });
@@ -353,6 +393,7 @@ test('share links round-trip, and restore the reader’s own plan on request', a
 }) => {
 	await open(page);
 	await page.getByRole('textbox', { name: 'Character', exact: true }).fill('Mavuika');
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('120');
 	await page.getByRole('button', { name: 'Copy share link' }).click();
 	const link = await page.getByRole('textbox', { name: 'Share link' }).inputValue();
@@ -364,11 +405,13 @@ test('share links round-trip, and restore the reader’s own plan on request', a
 	await expect(fresh.getByRole('textbox', { name: 'Character', exact: true })).toHaveValue(
 		'Mavuika'
 	);
+	await showInputs(fresh, 'Budget');
 	await expect(pulls(fresh)).toHaveValue('120');
 	await expect(fresh).toHaveURL(/\/$/);
 	await expect(fresh.getByText('You opened a shared plan')).toHaveCount(0);
 
 	// A visitor with a different plan of their own can go back to it.
+	await showInputs(fresh, 'Objectives');
 	await fresh.getByRole('textbox', { name: 'Character', exact: true }).fill('Neuvillette');
 	await fresh.waitForTimeout(400);
 	await fresh.goto(link);
@@ -487,6 +530,7 @@ test('a dragged card follows the pointer and lets go on release, both ways', asy
 
 test('budget from currency', async ({ page }) => {
 	await open(page);
+	await showInputs(page, 'Budget');
 	await page.getByRole('tab', { name: 'From currency' }).click();
 	await page.getByRole('spinbutton', { name: 'Intertwined Fates' }).fill('12');
 	await page.getByRole('spinbutton', { name: 'Primogems' }).fill('3000');
@@ -513,9 +557,11 @@ test('budget from currency', async ({ page }) => {
 
 test('budget cards add up while switched on, their currency together', async ({ page }) => {
 	await open(page);
+	await showInputs(page, 'Budget');
 	const heading = results(page).getByRole('heading');
 	await expect(page.getByRole('textbox', { name: /^Name of budget/ })).toHaveCount(0);
 	await page.getByRole('button', { name: '+ Budget' }).click();
+	await expect(page.getByRole('heading', { name: 'Budget', exact: true })).toBeHidden();
 	const name = page.getByRole('textbox', { name: 'Name of budget 2' });
 	await expect(name).toBeFocused();
 	await name.fill('Next version');
@@ -558,6 +604,7 @@ test('budget cards add up while switched on, their currency together', async ({ 
 
 test('the counter helper works the counter out from the latest 5★s', async ({ page }) => {
 	await open(page);
+	await showInputs(page, 'Starting state');
 	await page.getByRole('button', { name: 'Calculate my counter' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Calculate Radiance counter' });
 	// An empty row at the top of the list takes the next, earlier 5★.
@@ -670,6 +717,7 @@ test('the counter helper works the counter out from the latest 5★s', async ({ 
 
 test('the counter helper can forget the 5★s it was given', async ({ page }) => {
 	await open(page);
+	await showInputs(page, 'Starting state');
 	const helperButton = page.getByRole('button', { name: 'Calculate my counter' });
 	const dialog = page.getByRole('dialog', { name: 'Calculate Radiance counter' });
 	const entries = dialog
@@ -726,6 +774,7 @@ test('the counter helper can forget the 5★s it was given', async ({ page }) =>
 async function linkAt120(browser: Browser) {
 	const other = await browser.newPage();
 	await open(other);
+	await showInputs(other, 'Budget');
 	await pulls(other).fill('120');
 	await other.getByRole('button', { name: 'Copy share link' }).click();
 	const link = await other.getByRole('textbox', { name: 'Share link' }).inputValue();
@@ -742,6 +791,7 @@ async function helperWithOneFiveStar(page: Page) {
 		.getByRole('listitem');
 	const counter = page.getByRole('group', { name: 'Capturing Radiance counter' });
 	await open(page);
+	await showInputs(page, 'Starting state');
 	await helperButton.click();
 	await dialog.getByRole('button', { name: 'Capturing Radiance', exact: true }).click();
 	await dialog.getByRole('button', { name: 'Use counter 1' }).click();
@@ -757,7 +807,9 @@ async function helperWithOneFiveStar(page: Page) {
 	/** Restores the plan a share link set aside, and checks its 5★s are gone. */
 	const restoreForgotten = async () => {
 		await page.getByRole('button', { name: 'Restore my plan' }).click();
+		await showInputs(page, 'Budget');
 		await expect(pulls(page)).toHaveValue('100');
+		await showInputs(page, 'Starting state');
 		await expect(counter.getByRole('radio', { name: 'Unknown' })).toBeChecked();
 		await helperButton.click();
 		await expect(entries).toHaveCount(0);
@@ -773,7 +825,9 @@ test('forgetting the 5★s forgets them in the plan a share link set aside too',
 	const helper = await helperWithOneFiveStar(page);
 	// The link sets this plan aside; the shared one keeps this browser's 5★s, which are forgotten.
 	await page.goto(link);
+	await showInputs(page, 'Budget');
 	await expect(pulls(page)).toHaveValue('120');
+	await showInputs(page, 'Starting state');
 	await helper.forget();
 	await helper.restoreForgotten();
 });
@@ -785,7 +839,9 @@ test('5★s forgotten just before a share link opens stay forgotten', async ({ p
 	await holdTimers(page);
 	await helper.forget();
 	await page.goto(link);
+	await showInputs(page, 'Budget');
 	await expect(pulls(page)).toHaveValue('120');
+	await showInputs(page, 'Starting state');
 	await helper.helperButton.click();
 	await expect(helper.entries).toHaveCount(0);
 	await page.keyboard.press('Escape');
@@ -808,18 +864,22 @@ test('the planner keeps its plan across pages when storage refuses writes', asyn
 			throw new DOMException('Full', 'QuotaExceededError');
 		};
 	});
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('150');
 	await page.goto(link);
+	await showInputs(page, 'Budget');
 	await expect(pulls(page)).toHaveValue('120');
 	// To the methodology and back, in the app: the shared plan is still the one shown.
 	await page.getByRole('link', { name: 'How the odds are computed' }).click();
 	await page.getByRole('link', { name: '← Back to the planner' }).click();
+	await showInputs(page, 'Budget');
 	await expect(pulls(page)).toHaveValue('120');
 	await page.getByRole('button', { name: 'Restore my plan' }).click();
 	await expect(pulls(page)).toHaveValue('150');
 	await page.getByRole('link', { name: 'How the odds are computed' }).click();
 	await expect(page.getByRole('heading', { name: 'How the odds are computed' })).toBeVisible();
 	await page.goBack();
+	await showInputs(page, 'Budget');
 	await expect(pulls(page)).toHaveValue('150');
 });
 
@@ -838,7 +898,9 @@ test('a share link opens over the plan on the page when storage refuses writes',
 	await helper.forget();
 	await page.waitForTimeout(400); // the autosave tries, and fails
 	await page.goto(link);
+	await showInputs(page, 'Budget');
 	await expect(pulls(page)).toHaveValue('120');
+	await showInputs(page, 'Starting state');
 	await helper.helperButton.click();
 	await expect(helper.entries).toHaveCount(0);
 	await page.keyboard.press('Escape');
@@ -898,6 +960,7 @@ test('a counter settled by the latest 5★s follows the counter-2 setting', asyn
 	await openSettings(page);
 	await w2.fill('100');
 	await page.keyboard.press('Escape');
+	await showInputs(page, 'Starting state');
 	await page.getByRole('button', { name: 'Calculate my counter' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Calculate Radiance counter' });
 	// At 100% counter 2 can't lose, so the oldest loss came from counter 1.
@@ -921,6 +984,7 @@ test('the 5★s behind a counter travel with share links and are checked against
 	browser
 }) => {
 	await open(page);
+	await showInputs(page, 'Starting state');
 	await page.getByRole('button', { name: 'Calculate my counter' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Calculate Radiance counter' });
 	for (const r of ['Lost 50/50', 'Featured', 'Lost 50/50']) {
@@ -941,6 +1005,7 @@ test('the 5★s behind a counter travel with share links and are checked against
 	const fresh = await browser.newPage();
 	await fresh.goto(link);
 	// At 100% counter 2 can't lose, so the same 5★s turn impossible.
+	await showInputs(fresh, 'Starting state');
 	await openSettings(fresh);
 	await fresh
 		.getByRole('spinbutton', { name: '50/50 win chance at Radiance counter 2' })
@@ -967,6 +1032,7 @@ test('the 5★s behind a counter travel with share links and are checked against
 test('5★s that leave the counter open give the planner its odds', async ({ page }) => {
 	await open(page);
 	const before = await results(page).innerText();
+	await showInputs(page, 'Starting state');
 	await page.getByRole('button', { name: 'Calculate my counter' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Calculate Radiance counter' });
 	// Featured twice, then lost: the second won its 50/50, leaving 0 or 1 before the loss.
@@ -991,6 +1057,7 @@ test('5★s that leave the counter open give the planner its odds', async ({ pag
 
 test('the counter-2 setting is out of the way, shows when custom and resets', async ({ page }) => {
 	await open(page);
+	await showInputs(page, 'Starting state');
 	// Not in the starting state: behind the header's gear.
 	await expect(
 		page.getByRole('region', { name: 'Starting state' }).getByText('Advanced')
@@ -1048,10 +1115,13 @@ test('phone width has no horizontal scroll', async ({ page }) => {
 	await open(page);
 	await weaponPlan(page, 193);
 	await page.getByRole('tab', { name: 'From currency' }).click();
-	const overflow = await page.evaluate(
-		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
-	);
-	expect(overflow).toBe(0);
+	for (const section of ['Budget', 'Starting state', 'Objectives'] as const) {
+		await showInputs(page, section);
+		const overflow = await page.evaluate(
+			() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+		);
+		expect(overflow).toBe(0);
+	}
 });
 
 // -- Charts (phase 4) -----------------------------------------------------------------------------
@@ -1063,6 +1133,7 @@ const heading = (page: Page) => results(page).getByRole('heading', { level: 2 })
 async function twoCopies(page: Page, budget: number) {
 	await open(page);
 	await page.getByRole('combobox', { name: 'Target' }).selectOption('C1');
+	await showInputs(page, 'Budget');
 	await pulls(page).fill(String(budget));
 	await expect(row(page, 'Character 1 C1')).toBeVisible();
 }
@@ -1135,6 +1206,7 @@ test('the gold line shows other pull counts and leaves the budget alone', async 
 
 test('a currency budget can be explored too', async ({ page }) => {
 	await open(page);
+	await showInputs(page, 'Budget');
 	await page.getByRole('tab', { name: 'From currency' }).click();
 	await page.getByRole('spinbutton', { name: 'Intertwined Fates' }).fill('90');
 	await expect(heading(page)).toHaveText('At 90 pulls, your budget');
@@ -1150,6 +1222,7 @@ test('a currency budget can be explored too', async ({ page }) => {
 
 test('with budget cards, a direct card can take the count from the charts', async ({ page }) => {
 	await open(page);
+	await showInputs(page, 'Budget');
 	await page.getByRole('button', { name: '+ Budget' }).click();
 	const first = page.getByRole('group', { name: 'Budget 1' });
 	const second = page.getByRole('group', { name: 'Budget 2' });
@@ -1177,6 +1250,7 @@ test('the explored count stays through a card not counted, but not a new Stargli
 	page
 }) => {
 	await open(page);
+	await showInputs(page, 'Budget');
 	await page.getByRole('button', { name: '+ Budget' }).click();
 	await page
 		.getByRole('group', { name: 'Budget 2' })
@@ -1209,6 +1283,7 @@ test('budget tabs take the arrow keys, and a removed card leaves the focus in th
 	page
 }) => {
 	await open(page);
+	await showInputs(page, 'Budget');
 	const tab = (name: string) => page.getByRole('tab', { name });
 	await tab('Total pulls').focus();
 	await page.keyboard.press('ArrowRight');
@@ -1272,6 +1347,7 @@ test('with every budget switched off, the 4★ tab and the phone bar ask for one
 	await open(page);
 	await page.getByRole('button', { name: '+ 4★' }).click();
 	await page.getByRole('tab', { name: '4★ copies' }).click();
+	await showInputs(page, 'Budget');
 	await page.getByRole('button', { name: '+ Budget' }).click();
 	for (const name of ['Budget 1', 'Budget 2'])
 		await page
@@ -1304,6 +1380,7 @@ test('budget edits send no computation, except the Starglitter left over', async
 		};
 	});
 	await open(page);
+	await showInputs(page, 'Budget');
 	const posts = () =>
 		page.evaluate(() => (window as unknown as { enginePosts: number }).enginePosts);
 	await page
@@ -1328,6 +1405,7 @@ test('budget edits send no computation, except the Starglitter left over', async
 
 test('dragging the gold line keeps the range until release', async ({ page }) => {
 	await open(page);
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('150');
 	const fig = curves(page);
 	const handle = goldLine(page);
@@ -1423,6 +1501,7 @@ test('exploring moves nothing on the page', async ({ page }) => {
 
 test('the budget field steps by one and takes any whole number', async ({ page }) => {
 	await open(page);
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('5');
 	expect(await pulls(page).evaluate((el: HTMLInputElement) => el.validity.valid)).toBe(true);
 	await page.getByRole('button', { name: 'Increase total pulls' }).click();
@@ -1462,6 +1541,7 @@ test('the curves switch view, span every guarantee, hide series, and read out by
 	const paths = fig.locator('svg g.series path');
 	await c0.click();
 	await expect(paths).toHaveCount(1);
+	await showInputs(page, 'Objectives');
 	await page.getByRole('combobox', { name: 'Target' }).selectOption('C0');
 	await expect(c0).toBeHidden(); // one milestone: no legend
 	await expect(paths).toHaveCount(1);
@@ -1576,6 +1656,7 @@ test('the phone budget bar slides the pull count shown', async ({ page }) => {
 	await slide(150);
 	await expect(heading(page)).toHaveText('At 150 pulls');
 	await expect(bar).toContainText('150 pulls');
+	await showInputs(page, 'Budget');
 	await expect(pulls(page)).toHaveValue('100');
 	await bar.getByRole('button', { name: 'Reset to your budget' }).click();
 	await expect(heading(page)).toHaveText('At 100 pulls, your budget');
@@ -1609,6 +1690,7 @@ test('the phone bar holds still as the count changes, and reaches any count show
 	await goldLine(page).focus();
 	await page.keyboard.press('End'); // C1's last guarantee
 	await expect(heading(page)).toHaveText('At 360 pulls');
+	await showInputs(page, 'Objectives');
 	await page.getByRole('combobox', { name: 'Target' }).selectOption('C0');
 	await expect(row(page, 'Character 1 C1')).toHaveCount(0);
 	await expect(heading(page)).toHaveText('At 360 pulls');
@@ -1617,6 +1699,52 @@ test('the phone bar holds still as the count changes, and reaches any count show
 	await slider.focus();
 	await page.keyboard.press('ArrowLeft');
 	await expect(heading(page)).toHaveText('At 359 pulls');
+});
+
+test('the input tabs keep edits and selection across the ultrawide breakpoint', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 360, height: 800 });
+	await open(page);
+	const tabs = page.getByRole('tablist', { name: 'Plan inputs' });
+	const tab = (name: string) => tabs.getByRole('tab', { name });
+	const sectionHeading = (name: string) => page.getByRole('heading', { name, exact: true });
+	const character = page.getByRole('textbox', { name: 'Character', exact: true });
+	const pity = page.getByRole('spinbutton', { name: 'Pity' });
+	await expect(tabs.getByRole('tab')).toHaveText(['Objectives', 'Starting state', 'Budget']);
+	await expect(tab('Objectives')).toHaveAttribute('aria-selected', 'true');
+	await expect(sectionHeading('Objectives')).toBeHidden();
+	await expect(sectionHeading('Also count a 4★')).toBeVisible();
+	await expect(page.getByRole('tabpanel')).toHaveCount(1);
+	await character.fill('Furina');
+	await tab('Objectives').press('ArrowRight');
+	await expect(tab('Starting state')).toBeFocused();
+	await expect(sectionHeading('Starting state')).toBeHidden();
+	await expect(page.getByRole('tabpanel', { name: 'Starting state' })).toBeVisible();
+	await expect(character).toBeHidden();
+	await pity.fill('25');
+	await tab('Starting state').press('End');
+	await expect(tab('Budget')).toBeFocused();
+	await expect(sectionHeading('Budget')).toBeHidden();
+	await expect(pity).toBeHidden();
+	await pulls(page).fill('120');
+	await expect(heading(page)).toHaveText('At 120 pulls, your budget');
+
+	await page.setViewportSize({ width: 2048, height: 1100 });
+	await expect(tabs).toHaveCount(0);
+	for (const name of ['Objectives', 'Starting state', 'Budget'])
+		await expect(sectionHeading(name)).toBeVisible();
+	await expect(character).toHaveValue('Furina');
+	await expect(pity).toHaveValue('25');
+	await expect(pulls(page)).toHaveValue('120');
+
+	await page.setViewportSize({ width: 2047, height: 1100 });
+	await expect(tab('Budget')).toHaveAttribute('aria-selected', 'true');
+	await expect(pulls(page)).toHaveValue('120');
+	await tab('Budget').press('ArrowRight');
+	await expect(tab('Objectives')).toBeFocused();
+	await expect(character).toHaveValue('Furina');
+	await expect(pulls(page)).toBeHidden();
 });
 
 test('an ultrawide screen shows the whole planner at once', async ({ page }) => {
@@ -1634,6 +1762,7 @@ test('an ultrawide screen shows the whole planner at once', async ({ page }) => 
 
 test('pointing at a milestone marks it in every view', async ({ page }) => {
 	await twoCopies(page, 150);
+	await showInputs(page, 'Objectives');
 	const id = await row(page, 'Character 1 C1').getAttribute('data-milestone');
 	const marked = async () => {
 		await expect(row(page, 'Character 1 C1')).toHaveClass(/bg-sunken/);
@@ -1677,6 +1806,7 @@ test('Starglitter mode counts refunds, in fates, and follows the slider', async 
 	await open(page);
 	const chance = async () =>
 		Number((await row(page, 'Character 1 C0').innerText()).match(/[\d.]+(?=%)/)![0]);
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('70');
 	await expect(results(page)).toContainText('70 pulls');
 	const withoutSg = await chance();
@@ -1722,6 +1852,7 @@ test('character cards on one phase share their featured 4★s', async ({ page })
 	const frame = page.getByText('Phase 1: objectives 1 to 2');
 	// Nothing reads the phases without Starglitter mode or a tracked 4★.
 	await expect(join).toHaveCount(0);
+	await showInputs(page, 'Budget');
 	await page
 		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
 		.check({ force: true });
@@ -1734,6 +1865,7 @@ test('character cards on one phase share their featured 4★s', async ({ page })
 		Number((await row(page, 'Character 2 C0').innerText()).match(/[\d.]+(?=%)/)![0]);
 	const apart = await chance();
 	// The first card's own copies of the featured three pay more on the second: its chance rises.
+	await showInputs(page, 'Objectives');
 	await expect(frame).toHaveCount(0);
 	await join.click();
 	await expect(split).toBeFocused();
@@ -1757,9 +1889,11 @@ test('character cards on one phase share their featured 4★s', async ({ page })
 	await other.close();
 
 	// Off Starglitter mode, a tracked 4★ reads them: its role there is card 1's.
+	await showInputs(page, 'Budget');
 	await page
 		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
 		.uncheck({ force: true });
+	await showInputs(page, 'Objectives');
 	await expect(split).toHaveCount(0);
 	await expect(frame).toHaveCount(0);
 	await page.getByRole('button', { name: '+ 4★' }).click();
@@ -1904,6 +2038,7 @@ test('Starglitter mode takes newer Event pools under Advanced', async ({ page })
 	await open(page);
 	const chance = async () =>
 		Number((await row(page, 'Character 1 C0').innerText()).match(/[\d.]+(?=%)/)![0]);
+	await showInputs(page, 'Budget');
 	await page
 		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
 		.check({ force: true });

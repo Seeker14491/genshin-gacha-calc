@@ -5,6 +5,7 @@
 	import { CURRENCY_SOURCES, type CurrencySource } from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
 	import { budgetPartName, MAX_BUDGET_AMOUNT, MAX_NAME_LENGTH } from '#lib/state/schema.js';
+	import { onTabKey } from '../tabKeys';
 	import NumberField from './NumberField.svelte';
 	import Toggle from './Toggle.svelte';
 
@@ -39,26 +40,6 @@
 	const fromCharts = $derived(store.exploreFor(index));
 	const fmt = (n: number) => n.toLocaleString('en-US');
 
-	let tablistEl: HTMLDivElement | undefined = $state();
-	/** Arrow keys, Home and End move between the tabs (the ARIA tabs pattern). */
-	function onTabKey(e: KeyboardEvent) {
-		const i = tabs.findIndex((t) => t.mode === p.mode);
-		const next =
-			e.key === 'ArrowRight'
-				? (i + 1) % tabs.length
-				: e.key === 'ArrowLeft'
-					? (i + tabs.length - 1) % tabs.length
-					: e.key === 'Home'
-						? 0
-						: e.key === 'End'
-							? tabs.length - 1
-							: null;
-		if (next === null) return;
-		e.preventDefault();
-		p.mode = tabs[next].mode;
-		tablistEl?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
-	}
-
 	let grid: HTMLDivElement | undefined = $state();
 	// Empty fields count as 0. Focus goes to the first one, ready for new amounts.
 	function clearAmounts() {
@@ -69,7 +50,6 @@
 
 {#snippet tablist()}
 	<div
-		bind:this={tablistEl}
 		role="tablist"
 		aria-label={multi ? `How ${title} is entered` : 'Budget input'}
 		class="segments"
@@ -118,7 +98,7 @@
 		<div>{@render tablist()}</div>
 	{:else}
 		<div class="flex flex-wrap items-center justify-between gap-2">
-			<h2 id="budget-title" class="text-base font-semibold">Budget</h2>
+			<h2 id="budget-title" class="text-base font-semibold max-4xl:hidden">Budget</h2>
 			{@render tablist()}
 		</div>
 	{/if}

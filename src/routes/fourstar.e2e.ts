@@ -2,6 +2,7 @@
 // pools, and the results' 4★ tab: expected copies and copy milestones in the panel, the charts and the
 // table.
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { showInputs } from './inputTabs';
 
 const pulls = (page: Page) => page.getByRole('spinbutton', { name: 'Total pulls' });
 const results = (page: Page) => page.getByRole('region', { name: /^At / });
@@ -45,17 +46,20 @@ test('a tracked 4★ shows its expected copies at the gold line and by plan end'
 	page
 }) => {
 	await open(page);
+	await showInputs(page, 'Starting state');
 	await page
 		.getByRole('group', { name: 'Capturing Radiance counter' })
 		.getByText('1', { exact: true })
 		.click();
 	await expect(page.getByRole('switch', { name: 'Enter my 4★ pity' })).toHaveCount(0);
+	await showInputs(page, 'Objectives');
 	await page.getByRole('button', { name: '+ 4★' }).click();
 	await fourStars(page).getByRole('textbox', { name: '4★ character' }).fill('Xiangling');
 	await copiesTab(page).click();
 	const item = copiesOf(page, 'Xiangling');
 
 	// From pity 0, 4★ state unknown: the long-run rate (2.889% a pull) × E[pulls] (§1.8).
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('1000');
 	await expect(item).toContainText('2.70 expected copies (2.70 by plan end)');
 	await pulls(page).fill('60');
@@ -66,6 +70,7 @@ test('a tracked 4★ shows its expected copies at the gold line and by plan end'
 	await expect(item).toContainText('Character 1 (featured)');
 
 	// A 4★ due and guaranteed featured on the first pull.
+	await showInputs(page, 'Starting state');
 	await page.getByRole('switch', { name: 'Enter my 4★ pity' }).first().check({ force: true });
 	await page.getByRole('spinbutton', { name: '4★ pity' }).fill('9');
 	await page.getByRole('switch', { name: 'Next 4★ guaranteed featured' }).check({ force: true });
@@ -73,6 +78,7 @@ test('a tracked 4★ shows its expected copies at the gold line and by plan end'
 	await expect(table4(page).getByRole('columnheader', { name: 'At 60 pulls' })).toHaveCount(2);
 	await expect(expectedTable(page).getByRole('row', { name: /^Xiangling/ })).toContainText('2.87');
 
+	await showInputs(page, 'Objectives');
 	await page
 		.getByRole('group', { name: '1. Character 1 · Character Event' })
 		.getByText('None')
@@ -84,6 +90,7 @@ test('a tracked 4★ shows its expected copies at the gold line and by plan end'
 	await expect(results(page).locator('[data-four-star]')).toHaveCount(0);
 	await expect(page.getByRole('tablist', { name: 'Results' })).toHaveCount(0);
 	await expect(page.getByRole('region', { name: 'All milestones' })).toBeVisible();
+	await showInputs(page, 'Starting state');
 	await expect(page.getByRole('switch', { name: 'Enter my 4★ pity' })).toHaveCount(0);
 });
 
@@ -147,6 +154,7 @@ test('a 4★ in a Chronicled Wish asks for its list, and the Event pools show ou
 	await expect(wishWeapons).toHaveValue('22');
 
 	// Copies by objective scale with one over the pool sizes.
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('1000');
 	await copiesTab(page).click();
 	const item = copiesOf(page, '4★ weapon 1');
@@ -161,6 +169,7 @@ test('a 4★ in a Chronicled Wish asks for its list, and the Event pools show ou
 	await expect(item.locator('details li')).toHaveCount(2);
 	await expect(item).toContainText("Character 2 (in the wish's list)");
 	const [, offBanner, , inList] = await byObjective();
+	await showInputs(page, 'Objectives');
 	await wishWeapons.fill('11');
 	await expect
 		.poll(async () => Math.abs((await byObjective())[3] - 2 * inList))
@@ -183,10 +192,13 @@ test('a 4★ in a Chronicled Wish asks for its list, and the Event pools show ou
 	await expect(standard).toHaveValue('18');
 
 	// Starglitter mode takes the pools into its own settings, the 4★ weapons included.
+	await showInputs(page, 'Budget');
 	await page
 		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
 		.check({ force: true });
+	await showInputs(page, 'Objectives');
 	await expect(fourStars(page).getByText('Advanced: Event pools')).toHaveCount(0);
+	await showInputs(page, 'Budget');
 	await page.getByText('Advanced: Event pools').click();
 	await expect(page.getByRole('spinbutton', { name: 'Standard 5★ characters' })).toBeVisible();
 	await expect(standard).toBeVisible();
@@ -199,6 +211,7 @@ test('a share link carries the tracked 4★s, their roles and 4★ starts', asyn
 	await page.getByRole('button', { name: '+ 4★' }).click();
 	await fourStars(page).getByRole('textbox', { name: '4★ character' }).fill('Bennett');
 	await page.getByRole('group', { name: '2. Weapon 2 · Weapon Event' }).getByText('None').click();
+	await showInputs(page, 'Starting state');
 	await page.getByRole('switch', { name: 'Enter my 4★ pity' }).nth(1).check({ force: true });
 	await page.getByRole('spinbutton', { name: '4★ pity' }).fill('3');
 	await copiesTab(page).click();
@@ -212,6 +225,7 @@ test('a share link carries the tracked 4★s, their roles and 4★ starts', asyn
 	await other.goto(link);
 	await expect(results(other)).toBeVisible();
 	await expect(roleOf(other, '2. Weapon 2 · Weapon Event', 'None')).toBeChecked();
+	await showInputs(other, 'Starting state');
 	await expect(other.getByRole('spinbutton', { name: '4★ pity' })).toHaveValue('3');
 	await copiesTab(other).click();
 	await expect(copiesOf(other, 'Bennett')).toContainText(text);
@@ -222,8 +236,10 @@ test('the 4★ tab charts and tabulates the copy milestones, at the gold line an
 }) => {
 	await open(page);
 	await page.getByRole('button', { name: '+ Weapon' }).click();
+	await showInputs(page, 'Budget');
 	await pulls(page).fill('150');
 	await expect(page.getByRole('tablist', { name: 'Results' })).toHaveCount(0);
+	await showInputs(page, 'Objectives');
 	await page.getByRole('button', { name: '+ 4★' }).click();
 	await fourStars(page).getByRole('textbox', { name: '4★ character' }).fill('Xiangling');
 	const objectivesTab = page.getByRole('tab', { name: '5★ objectives' });
@@ -300,6 +316,7 @@ test('the 4★ tab charts and tabulates the copy milestones, at the gold line an
 	await expect(table4(page).getByRole('row', { name: /^4★ weapon 2 R5/ })).toBeVisible();
 
 	// Starglitter mode's budget is in fates: the copies are read at the plan's end, without charts.
+	await showInputs(page, 'Budget');
 	await page
 		.getByRole('switch', { name: 'Count Starglitter from these pulls' })
 		.check({ force: true });
@@ -328,6 +345,7 @@ test('the 4★ tab marks its results as updating from the edit on, and copies on
 
 	// Hold the edit in its debounce: the previous counts are on screen, but no newer plan has come
 	// back yet to say the 4★ results are pending (Codex review).
+	await showInputs(page, 'Starting state');
 	await page.clock.install();
 	await page.getByRole('spinbutton', { name: 'Pity' }).first().fill('40');
 	await expect(table4(page)).toHaveAttribute('aria-busy', 'true');
@@ -338,6 +356,7 @@ test('the 4★ tab marks its results as updating from the edit on, and copies on
 	await expect(table4(page).getByText('Updating…')).toHaveCount(0);
 
 	// A type change keeps the item's id: until its own counts come, it is counting, not uncountable.
+	await showInputs(page, 'Objectives');
 	await page.getByRole('button', { name: '+ Weapon' }).click();
 	await page.clock.runFor(1000);
 	await expect(copy).toBeEnabled();

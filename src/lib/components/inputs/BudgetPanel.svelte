@@ -54,7 +54,7 @@
 
 <section class="space-y-4 card" aria-labelledby="budget-title">
 	{#if parts.length > 1}
-		<h2 id="budget-title" class="text-base font-semibold">Budget</h2>
+		<h2 id="budget-title" class="text-base font-semibold max-4xl:hidden">Budget</h2>
 		<ul bind:this={list} class="space-y-3">
 			{#each parts as p, i (p.id)}
 				<!-- A card not counted has a dashed border. -->
