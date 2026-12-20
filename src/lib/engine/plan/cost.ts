@@ -90,15 +90,13 @@ export interface SgContext {
 	losses: Dist;
 	/** Expected off-banner 4★ character drops on the Event banners earlier in the plan. */
 	poolDrops: number;
-	/**
-	 * Expected featured 4★ drops of the current trio: the latest character objective's, and those of
-	 * the objectives linked before it (PLAN.md §1.7), which the weapon banner gives too.
-	 */
+	/** The current character phase, which may have started with a weapon, or −1 before it. */
+	trioGroup: number;
+	/** Expected featured 4★ drops of this trio on its character objectives so far. */
 	trioDrops: number;
 	/**
 	 * The current trio's state, over `trioMovesFor(t)`'s states: the copies pulled of its unmaxed
-	 * members, as a marginal distribution that a linked character objective starts from. Fresh
-	 * before the first character objective.
+	 * members, as a marginal distribution that a later character objective starts from.
 	 */
 	trio: Float64Array;
 	/** Levels at the beginning of this phase, before any of the plan's drops. */
@@ -148,6 +146,7 @@ export function initialSgContext(
 		pools,
 		losses: pointMass(0),
 		poolDrops: 0,
+		trioGroup: -1,
 		trioDrops: 0,
 		trio: freshTrio(t),
 		fourStars
@@ -627,8 +626,10 @@ export function composeSgObjective(
 	const banner: PityBanner = o.kind;
 	const chronicled = o.kind === 'chronicled';
 	const start = ctx.fourStars[banner];
-	const freshPhase = o.kind === 'character' && !o.samePhase;
-	const featured4 = freshPhase ? o.featured4 : ctx.featured4;
+	const trioGroup = chronicled ? ctx.trioGroup : (o.trioGroup ?? ctx.trioGroup);
+	const freshPhase = trioGroup !== ctx.trioGroup;
+	const featured4 = !chronicled && freshPhase ? o.featured4 : ctx.featured4;
+	const trioDropsBefore = freshPhase ? 0 : ctx.trioDrops;
 	const initialTrio = freshPhase ? freshTrio(ctx.t, featured4) : ctx.trio;
 	const spec: FourStarSpec = {
 		banner,
@@ -636,8 +637,8 @@ export function composeSgObjective(
 		start,
 		pool: chronicled ? o.pool.characters4 : eventPool4(ctx.pools, o.kind),
 		poolDropsBefore: chronicled ? 0 : ctx.poolDrops,
-		...(!chronicled && { featured4, trioDropsBefore: ctx.trioDrops }),
-		...(o.kind === 'character' && o.samePhase && { trioStart: ctx.trio })
+		...(!chronicled && { featured4, trioDropsBefore }),
+		...(o.kind === 'character' && !freshPhase && { trioStart: ctx.trio })
 	};
 	const Q = refundTable(spec);
 	// The short gap follows a 5★. Never award the entered guarantee a second time there.
@@ -1148,8 +1149,8 @@ export function composeSgObjective(
 			pools: ctx.pools,
 			losses,
 			poolDrops: ctx.poolDrops + off,
-			trioDrops:
-				o.kind === 'character' ? (o.samePhase ? ctx.trioDrops : 0) + featured : ctx.trioDrops,
+			trioGroup,
+			trioDrops: trioDropsBefore + (o.kind === 'character' ? featured : 0),
 			trio,
 			featured4,
 			fourStars

@@ -370,6 +370,28 @@ describe('budget from currency', () => {
 		expect(sanitizePlan(JSON.parse(JSON.stringify(p)))).toEqual(p);
 	});
 
+	it('starts a phase’s trio at its first earlier weapon only for Starglitter', () => {
+		const p = defaultPlan();
+		const w = newWeapon();
+		const c = { ...newCharacter(), phaseJoined: true };
+		p.objectives = [
+			newWeapon(),
+			w,
+			{ ...newChronicled(), phaseJoined: true },
+			{ ...newWeapon(), phaseJoined: true },
+			c,
+			{ ...newCharacter(), phaseJoined: true }
+		];
+		expect(toPlanInput(p).objectives[4]).not.toHaveProperty('trioFromWeapon');
+		p.budget.starglitter.on = true;
+		const input = toPlanInput(p);
+		expect(input.objectives[4]).toHaveProperty('trioFromWeapon', w.id);
+		expect(input.objectives[5]).not.toHaveProperty('trioFromWeapon');
+		expect(validatePlan(input)).toEqual([]);
+		c.phaseJoined = false;
+		expect(toPlanInput(p).objectives[4]).not.toHaveProperty('trioFromWeapon');
+	});
+
 	it('links a character card to the previous one on its phase, while Starglitter mode or a 4★ reads it', () => {
 		const p = defaultPlan();
 		const a = newCharacter();
@@ -750,6 +772,7 @@ describe('phases', () => {
 		expect(movedPhase('a-b c d-e', 2, 1)).toBe('a-b d-e c');
 		expect(movedPhase('a-b c d-e', 2, 0)).toBe('d-e a-b c');
 		expect(movedPhase('a-b c d-e', 1, 3)).toBe('a-b c d-e');
+		expect(movedPhase('a-b c d-e', 3, 1)).toBe('a-b c d-e');
 	});
 
 	it('moves a card within its phase, and takes it out past either end', () => {
@@ -851,6 +874,44 @@ describe('phases', () => {
 });
 
 describe('sanitizing saved and shared JSON', () => {
+	it('migrates the old character links across intervening cards and keeps the phase’s roles', () => {
+		const p = sanitizePlan({
+			v: 1,
+			objectives: [
+				{ kind: 'weapon' },
+				{ kind: 'character', id: 'a', samePhase: true },
+				{ kind: 'weapon' },
+				{ kind: 'chronicled' },
+				{ kind: 'character', id: 'b', samePhase: true },
+				{ kind: 'character', id: 'c', samePhase: true },
+				{ kind: 'character', id: 'd', samePhase: false },
+				{ kind: 'character', samePhase: 'yes' }
+			],
+			fourStars: [{ id: 'f', type: 'character', roles: { a: 'featured', b: 'none' } }]
+		});
+		expect(phaseOf(p.objectives)).toEqual([0, 1, 1, 1, 1, 1, 2, 3]);
+		const input = toPlanInput(p);
+		expect(input.objectives[4]).toHaveProperty('samePhase', true);
+		expect(input.fourStars![0].roles).toMatchObject({
+			a: 'featured',
+			b: 'featured',
+			c: 'featured'
+		});
+		expect(sanitizePlan(JSON.parse(JSON.stringify(p)))).toEqual(p);
+	});
+
+	it('respects explicit phase boundaries over stale character links', () => {
+		const p = sanitizePlan({
+			objectives: [
+				{ kind: 'character' },
+				{ kind: 'weapon', phaseJoined: false },
+				{ kind: 'character', samePhase: true, phaseJoined: true },
+				{ kind: 'character', samePhase: true, phaseJoined: false }
+			]
+		});
+		expect(phaseOf(p.objectives)).toEqual([0, 1, 1, 2]);
+	});
+
 	it('falls back to the slider for missing or invalid featured levels', () => {
 		for (const featured4 of [undefined, null, [0, 1], [-1, 2, 9], [0, '1', 2]]) {
 			const p = sanitizePlan({ objectives: [{ ...newCharacter(), featured4 }] });

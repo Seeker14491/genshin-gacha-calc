@@ -6,6 +6,7 @@ import {
 	newCharacter,
 	newChronicled,
 	newWeapon,
+	toPlanInput,
 	type UiPlan
 } from './schema';
 
@@ -106,6 +107,22 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(samePlan(got, p)).toBe(true);
 	});
 
+	it('migrates a version 1 share link that joined characters across a weapon', () => {
+		const old = {
+			v: 1,
+			objectives: [
+				{ kind: 'character', id: 'a' },
+				{ kind: 'weapon', id: 'w' },
+				{ kind: 'character', id: 'b', samePhase: true }
+			],
+			budget: { starglitter: { on: true, maxedShare: 0 } }
+		};
+		const got = decodeShare(btoa(JSON.stringify(old)), defaultPlan())!;
+		expect(got.objectives.map((o) => o.phaseJoined)).toEqual([false, true, true]);
+		expect(toPlanInput(got).objectives[2]).toHaveProperty('samePhase', true);
+		expect(decodeShare(encodeShare(got), defaultPlan())!.objectives).toEqual(got.objectives);
+	});
+
 	it('mark a card joined to the phase above only when it is, so older links read the same', () => {
 		const p = plan();
 		const json = (q: UiPlan) => atob(encodeShare(q).replace(/-/g, '+').replace(/_/g, '/'));
@@ -174,6 +191,42 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(got.objectives[0]).toHaveProperty('featured4', first.featured4);
 		expect(got.objectives[1]).not.toHaveProperty('featured4');
 		expect(samePlan(got, p)).toBe(true);
+	});
+
+	it('keeps inactive featured levels locally by card id, including when reopening the same link', () => {
+		const mine = defaultPlan();
+		const a = newCharacter();
+		a.featured4 = [1, 3, 6];
+		const b = newCharacter([a.id]);
+		b.phaseJoined = true;
+		b.featured4 = [-1, 2, 4];
+		mine.objectives = [a, b];
+		const own = encodeShare(mine);
+		const reopened = decodeShare(own, mine)!;
+		expect(samePlan(reopened, mine)).toBe(true);
+		expect(reopened.objectives).toEqual(mine.objectives);
+		expect(decodeShare(own, defaultPlan())!.objectives[0]).not.toHaveProperty('featured4');
+
+		const link = structuredClone(mine);
+		link.budget.starglitter.on = true;
+		link.objectives[0] = { ...newCharacter(), id: a.id };
+		link.objectives.unshift(newWeapon([a.id, b.id]));
+		const got = decodeShare(encodeShare(link), mine)!;
+		// The active card uses the sender's slider. Only the linked card keeps its local override.
+		expect(got.objectives[1]).not.toHaveProperty('featured4');
+		expect(got.objectives[2]).toHaveProperty('featured4', b.featured4);
+		expect(toPlanInput(got).objectives[2]).not.toHaveProperty('featured4');
+		got.objectives[2].phaseJoined = false;
+		expect(toPlanInput(got).objectives[2]).toHaveProperty('featured4', b.featured4);
+	});
+
+	it('retains a saved but switched-off 4★ start without enabling it', () => {
+		const mine = defaultPlan();
+		mine.budget.starglitter.on = true;
+		mine.start.character.fourStar = { known: false, pity: 9, guaranteed: true };
+		const reopened = decodeShare(encodeShare(mine), mine)!;
+		expect(reopened.start).toEqual(mine.start);
+		expect(toPlanInput(reopened).start.character).not.toHaveProperty('fourStar');
 	});
 
 	it('keeps 4★ pity unknown on older Starglitter links regardless of the reader’s account', () => {

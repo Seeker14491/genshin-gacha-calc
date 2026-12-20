@@ -81,6 +81,9 @@ export interface NormWeaponObjective {
 	b: number;
 	/** Fate Points and chart when the objective starts (the live banner for the first one). */
 	start: Decision;
+	/** Set only on a weapon that starts a character phase's trio before its first character. */
+	trioGroup?: number;
+	featured4?: FeaturedFourStars;
 }
 
 /** One item a Chronicled card wants. */
@@ -646,6 +649,19 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 			return;
 		}
 		if (copies === null) return;
+		if (starglitter && !samePhase && o.trioFromWeapon !== undefined) {
+			const first = objectives.findLast((x) => x.kind === 'character' || x.id === o.trioFromWeapon);
+			if (first?.kind !== 'weapon') {
+				error(
+					`${path}.trioFromWeapon`,
+					'trio-from-weapon',
+					'The phase must start on a weapon before this card and after any previous character.'
+				);
+			} else {
+				first.trioGroup = trioGroup;
+				if (featured4) first.featured4 = [...featured4];
+			}
+		}
 		const name = o.name.trim() || `Character ${i + 1}`;
 		objectives.push({
 			kind: 'character',

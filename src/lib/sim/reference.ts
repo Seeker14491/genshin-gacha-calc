@@ -254,6 +254,7 @@ export function simulate(
 		pool.fill(0);
 		pool.fill(MAXED, 0, maxedOff);
 		freshTrio(firstTrio);
+		let trioGroup = options.trioFromStart ? 0 : -1;
 		objectives.forEach((o, oi) => {
 			if (o.kind === 'character') owned[first[oi]] = o.current + 1;
 			else if (o.kind === 'chronicled')
@@ -395,9 +396,11 @@ export function simulate(
 				}
 				return;
 			}
+			if (o.trioGroup !== undefined && o.trioGroup !== trioGroup) {
+				trioGroup = o.trioGroup;
+				freshTrio(o.featured4);
+			}
 			if (o.kind === 'character') {
-				const opening = !objectives.slice(0, oi).some((x) => x.kind === 'character');
-				if (!o.samePhase && !(opening && options.trioFromStart)) freshTrio(o.featured4);
 				let copies = 0;
 				while (copies < o.copies) {
 					charPity++;

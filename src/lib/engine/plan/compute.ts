@@ -337,6 +337,8 @@ function starglitterCurves(
 /** What a Starglitter-mode objective adds to its pull-mode key. */
 function sgSpecKey(o: NormObjective): string {
 	if (o.kind === 'character') return `@${o.current}${o.samePhase ? '~' : ''}:${o.featured4 ?? ''}`;
+	if (o.kind === 'weapon' && o.trioGroup !== undefined)
+		return `@${o.trioGroup}:${o.featured4 ?? ''}`;
 	if (o.kind === 'chronicled')
 		return `@${o.path}${o.targets.map((x) => x.current)}:${o.pool.characters5},${o.pool.characters4}`;
 	return '';

@@ -881,8 +881,9 @@
 					card between them pulls off-banner. Two such cards back to back are computed as one, within
 					the accuracy above. With a weapon or Chronicled card between them, the shared 4★s carry over
 					without their tie to how many pulls the first card took, and the curves read up to 0.3 percentage
-					points low in our tests. A weapon card before the phase's first character card doesn't pass
-					its copies of the three on, which read about 0.3 points low too.
+					points low in our tests. If you pull for a weapon first on the same phase, the calculator uses
+					the levels on the first character card for its off-banner refunds and estimates how many copies
+					carry over to that character card.
 				</li>
 				<li>
 					<strong>Watch out for other shared banners:</strong> the calculator assumes each Chronicled

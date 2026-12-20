@@ -264,11 +264,10 @@
 		clearTimeout(landTimer);
 	});
 
-	// The list can change under a drag (a card removed or moved from the keyboard, a plan restored),
-	// which leaves its indices behind: put the card back.
-	const order = $derived(objectives.map((o) => o.id).join(' '));
+	// The drag's indices and measurements go stale when the cards change order, or when
+	// the keyboard joins, splits or hides phases even if every card stays in place.
 	$effect(() => {
-		void order;
+		void frames;
 		untrack(() => end(false));
 	});
 

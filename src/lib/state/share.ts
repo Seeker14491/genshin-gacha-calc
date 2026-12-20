@@ -6,7 +6,7 @@
 // without Starglitter or tracked 4★s. The counter-2 setting and Event pools are included only when
 // set, so a link made with the defaults follows future recalibrations and new characters, and a
 // card joined to the phase above says so only when it is, so links made before phases read the same.
-import { characterPhaseLinks, pullsOn, sanitizePlan, type UiPlan } from './schema';
+import { characterPhaseLinks, phasesRead, pullsOn, sanitizePlan, type UiPlan } from './schema';
 
 const BANNERS = ['character', 'weapon', 'chronicled'] as const;
 
@@ -47,7 +47,7 @@ function shareable(plan: UiPlan): unknown {
 			...(plan.budget.starglitter.on && { starglitter: plan.budget.starglitter })
 		},
 		...(tracked && { fourStars: plan.fourStars }),
-		...(plan.pools && (tracked || plan.budget.starglitter.on) && { pools: plan.pools }),
+		...(plan.pools && (tracked || sg) && { pools: plan.pools }),
 		...(plan.settings.counter2Win !== null && {
 			settings: { counter2Win: plan.settings.counter2Win }
 		})
@@ -98,18 +98,25 @@ export function decodeShare(payload: string, keep: UiPlan): UiPlan | null {
 		if (p.mode === 'pulls') p.currency = structuredClone(kept.currency);
 		else p.pulls = kept.pulls;
 	});
+	// A card's hidden levels stay local even when opening our own link. An active
+	// card without levels in the link must use the sender's slider.
+	const links = characterPhaseLinks(plan.objectives);
+	plan.objectives.forEach((o, i) => {
+		if (o.kind !== 'character' || (plan.budget.starglitter.on && links[i] < 0)) return;
+		const local = keep.objectives.find((x) => x.id === o.id);
+		if (local?.kind === 'character' && local.featured4) o.featured4 = [...local.featured4];
+	});
 	// What a link leaves out because it doesn't use it stays the reader's: the starting state of the
 	// other banners, the 4★ starts, the slider (off) and the pools.
 	for (const b of BANNERS) {
 		const kept = structuredClone(keep.start[b]);
 		if (!pullsOn(plan, b)) Object.assign(plan.start[b], kept);
-		else if (!plan.fourStars.length && !plan.budget.starglitter.on)
+		else if (!phasesRead(plan) || (!plan.start[b].fourStar.known && !kept.fourStar.known))
 			Object.assign(plan.start[b], { fourStar: kept.fourStar });
 	}
 	if (!plan.budget.starglitter.on)
 		plan.budget.starglitter = { ...structuredClone(keep.budget.starglitter), on: false };
-	if (!plan.fourStars.length && !plan.budget.starglitter.on)
-		plan.pools = structuredClone(keep.pools);
+	if (!phasesRead(plan)) plan.pools = structuredClone(keep.pools);
 	return plan;
 }
 

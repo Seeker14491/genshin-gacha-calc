@@ -562,6 +562,10 @@ the Dawn Breeze 6 and 13 (12 on its first run), Heavenlit Prophecy (Lightrace) 5
   the two character banners share the trio: the weapon banner features 4★ weapons, and its 4★
   characters come from the general pool, which holds every 4★ character from the version after
   their debut (§1.8), the trio included.
+  - **Weapon first.** If the phase starts with weapon pulls, the first character objective's
+    `trioFromWeapon` names the first weapon objective on that phase. Its off-banner refunds
+    use the trio's starting levels. The first character objective receives the estimated copies
+    from the weapon pulls by the same Poisson update used between character objectives.
   - **Back to back:** a run of linked character objectives with nothing between them is composed as
     one objective (`linkedRuns`, `mergeRun` in `plan/cost.ts`): one 5★ chain over all their copies
     in order, each priced by the level it brings to its own character, on one unbroken 4★ stream.
@@ -585,11 +589,8 @@ the Dawn Breeze 6 and 13 (12 on its first run), Heavenlit Prophecy (Lightrace) 5
   holds only without them. Targets of one type from one wish belong on one card (phase 11), which
   models them together; a character card and a weapon card on one wish then overlap only through
   its 4★ list. Real plans overlap often: a character and their signature weapon can be two cards
-  on one wish, and wishes hold standard 5★s (Jean, Diluc and Mona on the Mondstadt wish). A weapon
-  objective before its phase's first character objective gives the trio copies the character
-  objective doesn't see, even on one phase: links run from character objective to character
-  objective. With an overlap the curves can be off by
-  several points either way. Measured with the overlap simulated
+  on one wish, and wishes hold standard 5★s (Jean, Diluc and Mona on the Mondstadt wish).
+  With an overlap the curves can be off by several points either way. Measured with the overlap simulated
   (`SimOptions` in `sim/reference.ts`, where every target's copies carry across the plan; "Known
   limit: overlapping objectives" in `reference.validate.ts`, scale 1):
 
@@ -602,7 +603,7 @@ the Dawn Breeze 6 and 13 (12 on its first run), Heavenlit Prophecy (Lightrace) 5
   | A card of C0 + C0, then a third character's C0 on its own card, on one wish (5 and 4) | ½ | 2.7 pp high |
   | C1, R1, then C0 linked to the C1's phase (scale 10) | ¼ | 0.30 pp low |
   | C2, Chronicled C0, then C0 linked to the C2's phase (scale 10) | 0 | 0.30 pp low |
-  | R5 then C6 on one phase (the weapon card before the phase's first character card) | 0 | 0.27 pp low |
+  | R5 then C6 on one phase, counting the weapon banner's off-banner copies | 0 | 0.16 pp high |
   | C0, then a Chronicled C0 that is a standard 5★ (Keqing) | 1 | 1.4 pp high |
 
   Before phase 12, C6 then C6 on one phase read 4.7 pp low; linked, back to back, it is within the
@@ -981,7 +982,8 @@ at the end.
   Every other objective ends by leaving the trio's state for a linked one after it: on the
   character banner the stream's trio states given its 4★ count (`trioAfter`), on the weapon banner
   §1.7's Poisson update, both mixed over where its pull count ends. It is worked out only when an
-  objective follows, and not at t = 1, where the trio is maxed.
+  objective follows and the trio has at least one member below C6. A weapon starting a trio
+  includes its group and starting levels in its stage cache key.
 - **One step of headroom within an objective.** The last checkpoint dominates unless the last 5★
   interval is short. For intervals of at most 15 pulls the requirement is
   `D_{n−1} + max(0, Δ − h)`, where h is the previous 5★'s refund and Δ the net cost of the interval
@@ -1016,9 +1018,9 @@ at the end.
 **Documented approximations** (Starglitter mode only):
 - The off-banner 4★ pool pays by its expected ownership after the 4★s so far, carried between
   objectives as an expected drop count; on the weapon banner the current trio's three pay by
-  theirs, which adds the featured drops of the latest character objective and those linked before
-  it. The featured trio is exact on its own banner (every member's copies), across linked
-  objectives back to back too, and so is a Chronicled Wish's 4★ list.
+  theirs, which adds the phase's featured drops so far. The featured trio is exact on its own
+  banner (every member's copies), across linked objectives back to back too, and so is a
+  Chronicled Wish's 4★ list.
 - A character objective linked to a phase across another objective starts from the trio's
   marginal distribution, not jointly with the deficit (§1.7).
 - Each Chronicled objective's wish starts afresh, apart from every other pool (§1.7). For objectives
@@ -1103,6 +1105,9 @@ Starglitter and gives two requirements per milestone:
   off-banner ones and every trio a weapon objective may see (one per character objective not
   linked to the previous one's phase, and the one at the start), so the worst case never runs out
   of new ones early. A linked objective adds no trio: as with pity, the link is taken as entered.
+  Before the first character objective of a phase, a weapon may already drop an unowned member
+  of its entered trio for zero Starglitter. The bound allows these first copies only on off-banner
+  weapon pulls until that character objective starts, even for inputs that omit the weapon link.
 - In both cases item values come from the entered levels and the slider, taken as given. Only luck (which items drop,
   when, and how many 4★s) is pushed to its extremes.
 
@@ -1551,6 +1556,7 @@ it.
     not sent.
   - Moving a phase: its handle drags its cards together, and its ↑/↓ take it past the phase before
     or after, a lone card counting as one (`movePhase`); the focus stays on its buttons.
+    Joining or splitting phases during a drag cancels the drag and keeps the new grouping.
   - Moving a card: it stays on its phase while it lands next to another of its cards, joins the
     phase it lands inside, and is on a phase of its own anywhere else (`moveObjective`). So ↑/↓
     reorder a phase's cards and take one out past its first or last. Removing a card keeps the cards
@@ -1712,10 +1718,14 @@ at most four, and the results table for everything.
 - Phase 10: a milestone assumed reached (§2.12) is for the visit only: neither saved nor shared, and
   opening a share link clears it.
 - Phase 12: saved plans and share links carry the phases: each card joined to the one above says
-  so (`phaseJoined`). Links carry it only while joined, and a plan without it reads every card as on
-  a phase of its own, so older plans and links read the same and the schema version stays 1.
+  so (`phaseJoined`). Links carry it only while joined. Earlier version 1 plans used
+  `samePhase: true` on a character to link it to the previous character. Loading one joins
+  the whole span, including intervening weapon and Chronicled cards. Cards without either
+  kind of link start their own phases.
 - Starglitter links carry entered 4★ starts and each phase's active featured levels. An older
   link without them uses unknown pity and the slider, regardless of the reader's saved starts.
+  Inactive featured levels stay local by card id, including on linked followers. A switched-off
+  4★ start retains its saved values when the link also leaves that pity unknown.
 
 ---
 

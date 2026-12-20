@@ -1913,6 +1913,57 @@ test('Starglitter uses the entered 4★ start and featured levels, including in 
 	await expect(chance).toContainText('18.83%');
 });
 
+test('a weapon first on a phase can pull an unowned 4★ instead of funding the next fate', async ({
+	page
+}) => {
+	const plan = {
+		v: 1,
+		start: { weapon: { pity: 75, fourStar: { known: true, pity: 8 } } },
+		objectives: [
+			{ kind: 'weapon', id: 'w', banner: { fatePoints: 1, charted: 'primary' } },
+			{ kind: 'character', id: 'c', phaseJoined: true, featured4: [-1, -1, -1] }
+		],
+		budget: {
+			parts: [{ mode: 'currency', currency: { amounts: { fates: 1, starglitter: 3 } } }],
+			starglitter: { on: true, maxedShare: 1 }
+		}
+	};
+	await page.goto('/#p=' + Buffer.from(JSON.stringify(plan)).toString('base64url'));
+	const r1 = row(page, 'Weapon 1 R1');
+	await expect(r1).toContainText('99.98%');
+	await expect(r1).not.toContainText('Guaranteed');
+	await page.getByText('Featured 4★ constellations').click();
+	await page.getByRole('button', { name: 'Use the C6 slider' }).click();
+	await expect(r1).toContainText('Guaranteed');
+});
+
+test('reopening a migrated phase keeps hidden levels when it is split again', async ({ page }) => {
+	const old = {
+		v: 1,
+		objectives: [
+			{ kind: 'character', id: 'a' },
+			{ kind: 'weapon', id: 'w' },
+			{ kind: 'character', id: 'b', samePhase: true }
+		],
+		budget: { starglitter: { on: true, maxedShare: 1 } }
+	};
+	await page.goto('/#p=' + Buffer.from(JSON.stringify(old)).toString('base64url'));
+	await expect(page.getByText('Phase 1: objectives 1 to 3')).toBeVisible();
+	const split = page.getByRole('button', { name: 'Split phase between Weapon 2 and Character 3' });
+	await split.click();
+	const levels = page.getByText('Featured 4★ constellations').last();
+	await levels.click();
+	await page.getByRole('combobox', { name: 'Featured 4★ 1' }).selectOption({ label: 'C2' });
+	await page.getByRole('button', { name: 'Same phase: Weapon 2 and Character 3' }).click();
+	await page.getByRole('button', { name: 'Copy share link' }).click();
+	await page.goto(await page.getByRole('textbox', { name: 'Share link' }).inputValue());
+	await expect(page).not.toHaveURL(/#p=/);
+	await page.reload();
+	await expect(page.getByRole('button', { name: 'Restore my plan' })).toHaveCount(0);
+	await split.click();
+	await expect(levels).toContainText('C2 · C6 · C6');
+});
+
 test('character cards on one phase share their featured 4★s', async ({ page }) => {
 	await open(page);
 	await page.getByRole('button', { name: '+ Character' }).click();
@@ -2067,6 +2118,44 @@ test('dragging an objective leaves its phase frame in place and passes over the 
 	await expect(
 		page.getByRole('button', { name: 'Split phase between Weapon 1 and Character 2' })
 	).toBeVisible();
+});
+
+test('joining or splitting another phase from the keyboard cancels a phase drag', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1280, height: 1600 });
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await open(page);
+	const errors: Error[] = [];
+	page.on('pageerror', (e) => errors.push(e));
+	for (let i = 0; i < 3; i++) await page.getByRole('button', { name: '+ Character' }).click();
+	await page.getByRole('button', { name: '+ 4★' }).click();
+	const gaps = page.locator('[data-gap]');
+	await gaps.last().click();
+	await gaps.first().click();
+	await expect(gaps.first()).toHaveAccessibleName(/^Split phase/);
+	const order = () =>
+		page
+			.locator('[data-objective]')
+			.evaluateAll((cards) => cards.map((el) => el.getAttribute('data-objective')));
+	const before = await order();
+	// Splitting 1–2 renumbers the dragged phase. Joining again removes its old index.
+	for (const phase of [2, 3]) {
+		await expect(gaps.first()).toBeFocused();
+		await page.waitForFunction(() => document.getAnimations().length === 0);
+		const handle = page.getByRole('button', { name: `Drag to reorder phase ${phase}` });
+		const h = (await handle.boundingBox())!;
+		const [x, y] = [h.x + h.width / 2, h.y + h.height / 2];
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		await page.mouse.move(x, 100, { steps: 4 });
+		expect((await handle.boundingBox())!.y).toBeLessThan(h.y);
+		await gaps.first().press('Enter');
+		await expect(gaps.first()).toHaveAccessibleName(phase === 2 ? /^Same phase/ : /^Split phase/);
+		await page.mouse.up();
+		expect(await order()).toEqual(before);
+		expect(errors).toEqual([]);
+	}
 });
 
 test('a phase is numbered among all phases, and moves as a whole by its buttons or its handle', async ({

@@ -656,9 +656,27 @@ describe('Known limit: overlapping objectives', () => {
 		},
 		{
 			name: 'R5 then C6 on one phase (the weapon banner gave the trio first), t = 0',
-			input: sgPlan([weapon('w', 5), char('c', -1, 6)], 0),
+			input: sgPlan([weapon('w', 5), { ...char('c', -1, 6), trioFromWeapon: 'w' }], 0),
 			runs: 5e5,
 			sim: { trioFromStart: true }
+		},
+		{
+			name: 'R1 before an unowned trio, weapon 4★ due with 3 Starglitter left, t = 1',
+			input: sgPlan(
+				[
+					weapon('w', 1, 0, 1),
+					{ ...char('c', -1, 0), featured4: [-1, -1, -1], trioFromWeapon: 'w' }
+				],
+				1,
+				{
+					start: {
+						...start(),
+						weapon: { pity: 75, guaranteed: false, fourStar: { pity: 8, guaranteed: false } }
+					},
+					starglitter: { maxedShare: 1, leftover: 3 }
+				}
+			),
+			runs: 1e5
 		},
 		{
 			name: 'C0, then a Chronicled C0 that is a standard 5★, t = 1',

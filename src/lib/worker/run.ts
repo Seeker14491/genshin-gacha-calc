@@ -58,7 +58,7 @@ export function fourStarKey(input: PlanInput): string {
 				}
 			: o.kind === 'chronicled'
 				? { ...o, targets: o.targets.map((x) => ({ ...x, name: '' })) }
-				: { ...o, name: '', featured4: undefined }
+				: { ...o, name: '', featured4: undefined, trioFromWeapon: undefined }
 	);
 	return JSON.stringify({ ...input, objectives, starglitter: undefined });
 }

@@ -118,6 +118,68 @@ describe('Starglitter mode (PLAN.md §2.6)', () => {
 		expect(limit()).toBe(89);
 	});
 
+	it('allows a weapon to give an unowned 4★ before the phase’s first character card', () => {
+		const c = char(-1, 0);
+		const w: Objective = {
+			kind: 'weapon',
+			id: 'w',
+			primary: { name: 'w', current: 0, target: 1 },
+			banner: { fatePoints: 1, charted: 'primary' }
+		};
+		const input = plan([w, c], 1, { leftover: 3 });
+		input.start.weapon = { pity: 75, guaranteed: false, fourStar: { pity: 8, guaranteed: false } };
+		const cache = new PlanCache();
+		const r1 = () => computePlan(input, cache).milestones[0];
+		// R1 takes at most two pulls. The first, if a 4★, must pay 2 to fund the second.
+		expect(r1().guaranteedFrom).toBe(1);
+		c.featured4 = [0, 2, 6];
+		expect(r1().guaranteedFrom).toBe(1);
+		c.featured4 = [-1, -1, -1];
+		const unowned = r1();
+		expect(unowned.guaranteedFrom).toBe(2);
+		expect(probAt(unowned, 1).exact).toBeNull();
+		expect(probAt(unowned, 2).exact).toBe('one');
+
+		// Once the phase is known, the odds can price that first copy too. Changing
+		// the trio changes the cached weapon result even though its card comes first.
+		c.trioFromWeapon = w.id;
+		const offCharacter = (1 - 0.987) * 0.25 * (18.4 / 20.1);
+		expect(probAt(r1(), 1).q).toBeCloseTo((offCharacter * 3) / 49, 12);
+		c.featured4 = [6, 0, -1];
+		expect(probAt(r1(), 1).q).toBeCloseTo(offCharacter / 49, 12);
+		input.start.weapon.fourStar!.guaranteed = true;
+		expect(r1().guaranteedFrom).toBe(1);
+	});
+
+	it('keeps a weapon’s trio within its own phase', () => {
+		const c = char(-1, 0);
+		c.trioFromWeapon = 'w';
+		c.featured4 = [-1, 2, 6];
+		const earlier = char(-1, 0, 'a');
+		earlier.featured4 = [6, 6, 6];
+		const input = plan([earlier, weapon(1), c], 1, { pity: 89, guaranteed: true });
+		const { plan: p, result } = runPlan(input);
+		expect(p!.objectives[1]).toMatchObject({ trioGroup: 1, featured4: c.featured4 });
+		// The earlier C0 costs exactly one fate and has no 4★ pulls. It cannot
+		// change the second phase's weapon refunds or its starting levels.
+		const alone = computePlan(plan([weapon(1), c], 1));
+		expect(gap(result.milestones[1].pmf, shift(alone.milestones[0].pmf, 1))).toBeLessThan(1e-12);
+		input.objectives = [weapon(1), earlier, c];
+		expect(computePlan(input).issues.map((i) => i.code)).toContain('trio-from-weapon');
+	});
+
+	it('carries off-banner copies from the opening weapon to the character on its phase', () => {
+		const c = char(-1, 0);
+		const input = plan([weapon(1), c], 0);
+		const cache = new PlanCache();
+		const [r1, c0] = computePlan(input, cache).milestones;
+		c.trioFromWeapon = 'w';
+		const [sameR1, sameC0] = computePlan(input, cache).milestones;
+		// Both trios begin unowned. Only the later card benefits from the link.
+		expect(sameR1.pmf).toEqual(r1.pmf);
+		expect(probAt(sameC0, 190).p).toBeGreaterThan(probAt(c0, 190).p);
+	});
+
 	it('counts leftover Starglitter toward the next fate', () => {
 		const res = computePlan(plan([char(0, 1)], 0, { pity: 73, guaranteed: true, leftover: 5 }));
 		expect(res.milestones[0].possibleFrom).toBe(0);

@@ -479,7 +479,7 @@ export function moveObjective(
 /** Moves phase `from` to `to`, by their places in `phaseRuns`, past the phases between. */
 export function movePhase(list: UiObjective[], from: number, to: number): void {
 	const runs = phaseRuns(list);
-	if (to < 0 || to >= runs.length || from === to) return;
+	if (!runs[from] || !runs[to] || from === to) return;
 	const { start, end } = runs[from];
 	const cards = list.splice(start, end - start + 1);
 	list.splice(to < from ? runs[to].start : runs[to].end + 1 - cards.length, 0, ...cards);
@@ -739,6 +739,8 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 	const tracked = plan.fourStars.length > 0;
 	/** Phase links, read only by Starglitter mode and tracked 4★s. */
 	const links = phasesRead(plan) ? characterPhaseLinks(plan.objectives) : [];
+	/** A weapon can pull the phase's featured characters before its first character card. */
+	let phaseWeapon: string | undefined;
 	/** A banner's 4★ start, sent only when entered and read. */
 	const fourStar = (s: UiFourStarStart) =>
 		(tracked || sgOn) && s.known ? { fourStar: { pity: n(s.pity), guaranteed: s.guaranteed } } : {};
@@ -758,6 +760,7 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 				: { pity: 0, guaranteed: false }
 		},
 		objectives: plan.objectives.map((o, i) => {
+			if (sgOn && !o.phaseJoined) phaseWeapon = undefined;
 			if (o.kind === 'character') {
 				return {
 					kind: 'character',
@@ -766,6 +769,7 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 					current: o.current,
 					target: o.target,
 					...(links[i] >= 0 && { samePhase: true }),
+					...(sgOn && links[i] < 0 && phaseWeapon && { trioFromWeapon: phaseWeapon }),
 					...(sgOn && links[i] < 0 && o.featured4 && { featured4: o.featured4 })
 				};
 			}
@@ -794,6 +798,7 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 					...(Object.keys(sent).length && { pool: sent })
 				};
 			}
+			phaseWeapon ??= o.id;
 			return {
 				kind: 'weapon',
 				id: o.id,
@@ -935,8 +940,7 @@ function sanitizeTarget(x: unknown, fallback: WeaponTarget): WeaponTarget {
 const savedId = (x: unknown): string =>
 	typeof x === 'string' && /^[\w-]{1,32}$/.test(x) && !(x in Object.prototype) ? x : '';
 
-function sanitizeObjective(x: unknown): UiObjective | null {
-	if (!isObj(x)) return null;
+function sanitizeObjective(x: Obj): UiObjective | null {
 	const id = savedId(x.id);
 	const phaseJoined = bool(x.phaseJoined, false);
 	if (x.kind === 'character') {
@@ -1021,18 +1025,31 @@ export function sanitizePlan(raw: unknown): UiPlan {
 
 	const objectives: UiObjective[] = [];
 	const ids = new Set<string>();
+	let previousCharacter = -1;
 	/** Objective ids replaced on the way in, for the 4★ roles saved under them. */
 	const renamed = new Map<string, string>();
 	for (const o of Array.isArray(raw.objectives) ? raw.objectives : []) {
+		if (!isObj(o)) continue;
 		const s = sanitizeObjective(o);
 		if (!s) continue;
 		if (!s.id || ids.has(s.id)) {
-			const was = isObj(o) && typeof o.id === 'string' ? o.id : null;
+			const was = typeof o.id === 'string' ? o.id : null;
 			s.id = newId(ids);
 			// An invalid id's roles follow it; a repeated one's stay with its first objective.
 			if (was !== null && !ids.has(was) && !renamed.has(was)) renamed.set(was, s.id);
 		}
 		ids.add(s.id);
+		// Earlier v1 plans linked to the previous character, skipping other banners.
+		// Join the whole span, unless the saved cards already specify their boundaries.
+		if (typeof o.phaseJoined === 'boolean') previousCharacter = -1;
+		if (s.kind === 'character') {
+			if (previousCharacter >= 0 && o.samePhase === true) {
+				for (let i = previousCharacter + 1; i < objectives.length; i++)
+					objectives[i].phaseJoined = true;
+				s.phaseJoined = true;
+			}
+			previousCharacter = objectives.length;
+		}
 		objectives.push(s);
 		if (objectives.length === MAX_OBJECTIVES) break;
 	}

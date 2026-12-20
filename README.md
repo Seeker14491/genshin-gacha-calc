@@ -54,8 +54,10 @@ for (const m of result.milestones) {
 Pass `starglitter: { maxedShare }` (the share of other characters already at C6, 0–1, plus an
 optional `leftover` of Starglitter in hand) and the budget and every curve are in fates instead.
 On the first character objective of a phase, `featured4: [-1, 2, 6]` sets the starting trio to
-unowned, C2 and C6. Linked character objectives share those levels and subsequent drops. Omit
-`featured4` to use the slider. Each banner's optional `fourStar` start applies to both refunds
+unowned, C2 and C6. Omit `featured4` to use the slider. If weapon objectives come first on that
+phase, set `trioFromWeapon` on the first character objective to the first such weapon's id.
+Later character objectives with `samePhase: true` share the trio and its drops.
+Each banner's optional `fourStar` start applies to both refunds
 and tracked copies. For example, `start.character.fourStar = { pity: 9, guaranteed: true }`
 makes the next non-5★ a featured 4★. The Chronicled Wish takes only `pity`.
 
