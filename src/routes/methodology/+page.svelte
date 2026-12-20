@@ -896,10 +896,10 @@
 				<li>
 					<strong>Guaranteed still means guaranteed.</strong> The "Guaranteed" threshold uses the
 					least Starglitter the game's rules allow—fewest 4★s, cheapest drops—so it may be slightly
-					conservative, never overly optimistic. Tiny chances within {sci(
-						FFT_FLOOR * 100,
-						1
-					)}&#8239;% of 0% or 100% are shown at that floor instead of resolved further.
+					conservative. A 4★ you mark as unowned may already drop on an earlier banner for no
+					Starglitter. The guarantee allows for this even across phases. The odds estimate uses that
+					4★'s level only within its phase. Tiny chances within {sci(FFT_FLOOR * 100, 1)}&#8239;% of
+					0% or 100% are shown at that floor instead of resolved further.
 				</li>
 			</ul>
 

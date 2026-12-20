@@ -19,11 +19,11 @@
 //   is one, unowned, in place of a non-target member, so the slider's share covers the rest, and
 //   the wish's other characters are fresh for each Chronicled objective. On each banner there are
 //   at least ⌊(initial 4★ pity + pulls − 5★ pulls) / hard pity⌋ 4★s, with initial pity capped
-//   one below hard and at most every other drop off-banner on the Event
-//   banners (the 4★ guarantee); on the Chronicled Wish any of them can be a new character of the
-//   wish's list, then 2 each. Each checkpoint takes its own cheapest 4★s, featured trios and
-//   Chronicled lists are pooled across objectives and kept apart from the other pools, and the 4★
-//   stabilization rule is ignored. Each relaxation can only raise rMax.
+//   one below hard. At most every other Event drop can be off-banner. A 4★ marked unowned
+//   can drop off-banner or on a Chronicled list even before its featured phase. Featured drops
+//   use only the trios reached so far. Each checkpoint takes its own cheapest 4★s, allows a
+//   first copy in each pool and ignores the 4★ stabilization rule. Each relaxation can only
+//   raise rMax.
 import { characterOutcomes, radianceRates, type CharState } from '../model/character';
 import {
 	chronicledMove,
@@ -353,32 +353,36 @@ export function starglitterSupport(
 
 	// -- Worst case ---------------------------------------------------------------------------------
 	const sliderFresh = FEATURED_4 - maxedCount(FEATURED_4, t);
-	// Prefix totals let all featured drops use the cheapest copies on any phase so far.
-	// Explicit starts have a finite number of copies left at the C1–C6 rate. For a
-	// slider-only trio keep the original conservative allowance for duplicates.
-	const triosSoFar: { fresh: number; duplicates: number; upcoming: number }[] = [];
-	let fresh = 0;
+	// A 4★ entered as unowned may already be in either Event Wish's off-banner pool
+	// or on a Chronicled list. Count each entered trio once, even if a weapon starts it.
+	// Letting the same first copy pay zero in each pool can only raise the bound.
+	let enteredFresh = 0;
+	let featured = 0;
 	let duplicates = 0;
-	let firstWeapon: { index: number; linked: boolean } | undefined;
-	for (const [i, o] of objectives.entries()) {
-		if (o.kind === 'weapon' && (!firstWeapon || o.trioGroup !== undefined))
-			firstWeapon = { index: i, linked: o.trioGroup !== undefined };
+	let offBanner = pools.offBanner4 - maxedCount(pools.offBanner4, t) + sliderFresh;
+	let group = -1;
+	let listed = 0;
+	let listFresh = 0;
+	const fourStarPools = objectives.map((o) => {
+		if (o.kind === 'chronicled') {
+			listed += o.pool.characters4;
+			listFresh += o.pool.characters4 - maxedCount(o.pool.characters4, t);
+		} else if (o.trioGroup !== undefined && o.trioGroup !== group) {
+			// A slider trio enters the weapon pool when its phase starts.
+			group = o.trioGroup;
+			if (!o.featured4) offBanner += sliderFresh;
+		}
+		// Only character phases reached so far can supply featured drops.
 		if (o.kind === 'character' && !o.samePhase) {
 			const unowned = o.featured4?.filter((c) => c < 0).length ?? sliderFresh;
-			fresh += unowned;
+			featured += unowned;
 			if (o.featured4) {
+				enteredFresh += unowned;
 				for (const c of o.featured4) duplicates += 6 - Math.max(0, c);
 			} else if (unowned) duplicates = Infinity;
-			// Before the character card, only off-banner weapon pulls can give this
-			// trio. Allow for an overlap with entered levels even in older inputs
-			// that don't say which phase the weapon is on.
-			if (firstWeapon && (firstWeapon.linked || o.featured4)) {
-				for (let j = firstWeapon.index; j < i; j++) triosSoFar[j].upcoming = unowned;
-			}
 		}
-		if (o.kind === 'character') firstWeapon = undefined;
-		triosSoFar.push({ fresh, duplicates, upcoming: 0 });
-	}
+		return { featured, duplicates, offBanner, listed, listFresh };
+	});
 	const maxOff = (k: number, b: 'character' | 'weapon') =>
 		start[b].fourStar?.guaranteed ? Math.floor(k / 2) : Math.ceil(k / 2);
 	const MAX_4STAR_REFUND = Math.max(...STARGLITTER.char4, STARGLITTER.weapon4);
@@ -414,26 +418,15 @@ export function starglitterSupport(
 		const { size } = others(o);
 		return worstOf(st.misses, size, worstMaxed(size, o));
 	};
-	/** New 4★ characters on a Chronicled objective's list. */
-	const newChronicled4 = (o: NormObjective | undefined) =>
-		o?.kind === 'chronicled' ? o.pool.characters4 - maxedCount(o.pool.characters4, t) : 0;
 	const refundCache = new Map<number, number>();
 	/** Cheapest refund of kc character-banner and kw weapon-banner 4★s through objective i. */
 	const minRefund4 = (kc: number, kw: number, i: number): number => {
 		const key = (kc * 4096 + kw) * objectives.length + i;
 		let best = refundCache.get(key);
 		if (best !== undefined) return best;
-		const { fresh: newTrio, duplicates, upcoming } = triosSoFar[i];
-		// Both banners may use every unowned off-banner character and every trio
-		// so far, including the initial slider trio. Reserve at most uw first
-		// copies from an upcoming trio for the weapon banner alone.
+		const { featured: newTrio, duplicates, offBanner } = fourStarPools[i];
+		const newPool = offBanner + enteredFresh;
 		const uw = maxOff(kw, 'weapon');
-		const newPool =
-			pools.offBanner4 -
-			maxedCount(pools.offBanner4, t) +
-			sliderFresh +
-			newTrio +
-			Math.min(uw, upcoming);
 		best = Infinity;
 		for (let uc = 0; uc <= maxOff(kc, 'character'); uc++) {
 			const paid = Math.max(0, kc - uc - newTrio);
@@ -445,11 +438,11 @@ export function starglitterSupport(
 		refundCache.set(key, best);
 		return best;
 	};
-	/**
-	 * Cheapest refund of k Chronicled 4★s with `fresh` new characters on the lists so far: those pay
-	 * 0, any other 4★ pays at least what a 4★ weapon pays.
-	 */
-	const minChronicled4 = (k: number, fresh: number) => Math.max(0, k - fresh) * STARGLITTER.weapon4;
+	/** Each new character needs a place on a list reached so far. Other 4★s pay at least 2. */
+	const minChronicled4 = (k: number, i: number) => {
+		const { listed, listFresh } = fourStarPools[i];
+		return Math.max(0, k - Math.min(listed, listFresh + enteredFresh)) * STARGLITTER.weapon4;
+	};
 	const fourStarFloor = (banner: PityBanner, pulls: number, fives: number) => {
 		const hard = FOUR_STAR[banner].hard;
 		const pity = Math.min(hard - 1, start[banner].fourStar?.pity ?? 0);
@@ -464,8 +457,6 @@ export function starglitterSupport(
 		nw: number;
 		pr: number;
 		nr: number;
-		/** New 4★ characters on the Chronicled lists so far. */
-		fresh: number;
 		/** 5★ refunds received. */
 		G: number;
 	}
@@ -489,7 +480,7 @@ export function starglitterSupport(
 		{ w: b, R: Rb, losses: lb, misses: mb }: Visit
 	) => {
 		// Fewer losses so far: each later loss refunds no more.
-		if (Ra < Rb || a.fresh !== b.fresh || la > lb || ma > mb) return false;
+		if (Ra < Rb || la > lb || ma > mb) return false;
 		const extra4 = (dp: number, dn: number, banner: PityBanner) =>
 			Math.max(0, Math.ceil((dp - dn) / FOUR_STAR[banner].hard));
 		const margin =
@@ -528,13 +519,12 @@ export function starglitterSupport(
 		const kr = fourStarFloor('chronicled', pr - on('chronicled'), w.nr);
 		const R2 = Math.max(
 			R,
-			5 * (pc + pw + pr) - minRefund4(kc, kw, st.i) - minChronicled4(kr, w.fresh) - w.G
+			5 * (pc + pw + pr) - minRefund4(kc, kw, st.i) - minChronicled4(kr, st.i) - w.G
 		);
 		for (const x of stepsOf(st.i, st.inner).slice().reverse()) {
 			const refund = typeof x.refund === 'number' ? x.refund : worstLoss(o, st);
 			for (const m of x.reached) out[st.i][m].rMax = Math.max(out[st.i][m].rMax, R2);
 			for (const next of advance(st, o, x, false)) {
-				const entered = next.i !== st.i ? objectives[next.i] : undefined;
 				walkMax(
 					next,
 					{
@@ -544,7 +534,6 @@ export function starglitterSupport(
 						nc: w.nc + on('character'),
 						nw: w.nw + on('weapon'),
 						nr: w.nr + on('chronicled'),
-						fresh: w.fresh + newChronicled4(entered),
 						G: w.G + refund
 					},
 					R2
@@ -565,11 +554,10 @@ export function starglitterSupport(
 			pulled: 0,
 			low: 0
 		};
-		const fresh = newChronicled4(objectives[0]);
 		for (const inner of startInners(objectives[0], base)) {
 			const st: PathState = { ...base, i: 0, inner };
 			walkMin(st, 0, 0);
-			walkMax(st, { pc: 0, nc: 0, pw: 0, nw: 0, pr: 0, nr: 0, fresh, G: 0 }, 0);
+			walkMax(st, { pc: 0, nc: 0, pw: 0, nw: 0, pr: 0, nr: 0, G: 0 }, 0);
 		}
 	}
 	if (stats) stats.states = seenMin.size + seenMax.size;

@@ -473,6 +473,8 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 
 	const objectives: NormObjective[] = [];
 	const seen = new Set<string>();
+	// A weapon with invalid refinements still exists for checking phase links.
+	const weaponsSinceCharacter = new Map<string, NormWeaponObjective | null>();
 	let firstWeapon = true;
 	let firstChronicled = true;
 	/** The latest character objective's trio group, −1 before the first. */
@@ -505,8 +507,11 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				}
 			}
 			firstWeapon = false;
-			if (!A || !B) return;
-			objectives.push({
+			if (!A || !B) {
+				weaponsSinceCharacter.set(o.id, null);
+				return;
+			}
+			const weapon: NormWeaponObjective = {
 				kind: 'weapon',
 				id: o.id,
 				names: {
@@ -517,7 +522,9 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				a: A[1],
 				b: B[1],
 				start
-			});
+			};
+			weaponsSinceCharacter.set(o.id, weapon);
+			objectives.push(weapon);
 			return;
 		}
 		if (o.kind === 'chronicled') {
@@ -640,6 +647,9 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 		} else samePhase = o.samePhase === true;
 		if (!samePhase) trioGroup++;
 		const featured4 = starglitter && !samePhase ? o.featured4 : undefined;
+		const fromWeapon = starglitter && !samePhase ? o.trioFromWeapon : undefined;
+		const first = fromWeapon === undefined ? undefined : weaponsSinceCharacter.get(fromWeapon);
+		weaponsSinceCharacter.clear();
 		if (featured4 !== undefined && !isFeaturedFourStars(featured4)) {
 			error(
 				`${path}.featured4`,
@@ -649,18 +659,15 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 			return;
 		}
 		if (copies === null) return;
-		if (starglitter && !samePhase && o.trioFromWeapon !== undefined) {
-			const first = objectives.findLast((x) => x.kind === 'character' || x.id === o.trioFromWeapon);
-			if (first?.kind !== 'weapon') {
-				error(
-					`${path}.trioFromWeapon`,
-					'trio-from-weapon',
-					'The phase must start on a weapon before this card and after any previous character.'
-				);
-			} else {
-				first.trioGroup = trioGroup;
-				if (featured4) first.featured4 = [...featured4];
-			}
+		if (fromWeapon !== undefined && first === undefined) {
+			error(
+				`${path}.trioFromWeapon`,
+				'trio-from-weapon',
+				'The phase must start on a weapon before this card and after any previous character.'
+			);
+		} else if (first) {
+			first.trioGroup = trioGroup;
+			if (featured4) first.featured4 = [...featured4];
 		}
 		const name = o.name.trim() || `Character ${i + 1}`;
 		objectives.push({

@@ -68,7 +68,10 @@ export interface CharacterObjective {
 	samePhase?: boolean;
 	/** Starglitter only, on the first character card of a phase. Omit to use the C6 slider. */
 	featured4?: FeaturedFourStars;
-	/** Starglitter only: id of the first weapon on this phase if it precedes its first character. */
+	/**
+	 * Id of the first weapon on this phase if it precedes the first character.
+	 * Read only on the phase's first character objective with Starglitter enabled.
+	 */
 	trioFromWeapon?: string;
 }
 

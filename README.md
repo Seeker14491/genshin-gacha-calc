@@ -57,6 +57,8 @@ On the first character objective of a phase, `featured4: [-1, 2, 6]` sets the st
 unowned, C2 and C6. Omit `featured4` to use the slider. If weapon objectives come first on that
 phase, set `trioFromWeapon` on the first character objective to the first such weapon's id.
 Later character objectives with `samePhase: true` share the trio and its drops.
+The guaranteed budget allows for unowned 4★s you enter to drop on earlier banners, even
+across phases. The odds estimate only tracks a trio's levels within its phase.
 Each banner's optional `fourStar` start applies to both refunds
 and tracked copies. For example, `start.character.fourStar = { pity: 9, guaranteed: true }`
 makes the next non-5★ a featured 4★. The Chronicled Wish takes only `pity`.

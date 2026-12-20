@@ -1932,6 +1932,11 @@ test('a weapon first on a phase can pull an unowned 4★ instead of funding the 
 	const r1 = row(page, 'Weapon 1 R1');
 	await expect(r1).toContainText('99.98%');
 	await expect(r1).not.toContainText('Guaranteed');
+	await page.getByRole('button', { name: 'Split phase between Weapon 1 and Character 2' }).click();
+	await expect(r1).toContainText('> 99.99%');
+	await expect(r1).not.toContainText('Guaranteed');
+	await page.getByRole('button', { name: 'Same phase: Weapon 1 and Character 2' }).click();
+	await expect(r1).toContainText('99.98%');
 	await page.getByText('Featured 4★ constellations').click();
 	await page.getByRole('button', { name: 'Use the C6 slider' }).click();
 	await expect(r1).toContainText('Guaranteed');

@@ -140,7 +140,7 @@ describe('Starglitter mode (PLAN.md §2.6)', () => {
 		expect(probAt(unowned, 1).exact).toBeNull();
 		expect(probAt(unowned, 2).exact).toBe('one');
 
-		// Once the phase is known, the odds can price that first copy too. Changing
+		// On the same phase, the odds can price that first copy too. Changing
 		// the trio changes the cached weapon result even though its card comes first.
 		c.trioFromWeapon = w.id;
 		const offCharacter = (1 - 0.987) * 0.25 * (18.4 / 20.1);
@@ -149,6 +149,63 @@ describe('Starglitter mode (PLAN.md §2.6)', () => {
 		expect(probAt(r1(), 1).q).toBeCloseTo(offCharacter / 49, 12);
 		input.start.weapon.fourStar!.guaranteed = true;
 		expect(r1().guaranteedFrom).toBe(1);
+	});
+
+	it('allows an unowned rerun to drop before its phase, even with another trio in between', () => {
+		const first = char(-1, 0, 'first');
+		first.featured4 = [6, 6, 6];
+		const later = char(-1, 0, 'later');
+		later.featured4 = [-1, 6, 6];
+		const w: Objective = {
+			kind: 'weapon',
+			id: 'w',
+			primary: { name: 'w', current: 0, target: 1 },
+			banner: { fatePoints: 1, charted: 'primary' }
+		};
+		const input = plan([w, first, later], 1, { pity: 88, guaranteed: true, leftover: 3 });
+		input.start.weapon = { pity: 75, guaranteed: false, fourStar: { pity: 8, guaranteed: false } };
+		input.start.character.fourStar = { pity: 9, guaranteed: false };
+		const cache = new PlanCache();
+		const limit = () => computePlan(input, cache).milestones[0].guaranteedFrom;
+		// On either Event Wish the next pull can give the rerun for zero Starglitter.
+		expect(limit()).toBe(2);
+		input.objectives = [first, later];
+		expect(limit()).toBe(2);
+		// A guaranteed featured drop can only be from the first, fully maxed trio.
+		input.start.character.fourStar.guaranteed = true;
+		expect(limit()).toBe(1);
+		input.start.character.fourStar.guaranteed = false;
+		later.samePhase = true;
+		expect(limit()).toBe(1);
+		later.samePhase = false;
+		later.featured4 = [0, 6, 6];
+		expect(limit()).toBe(1);
+	});
+
+	it('allows a Chronicled list to include an unowned character from another phase', () => {
+		const r: Objective = {
+			kind: 'chronicled',
+			id: 'r',
+			path: 'character',
+			targets: [{ name: 'r', current: -1, target: 0 }],
+			banner: { fatePoints: 1 }
+		};
+		const c = char(-1, 0);
+		const input = plan([r, c], 1, { leftover: 3 });
+		input.start.chronicled = { pity: 88, fourStar: { pity: 9 } };
+		expect(computePlan(input).milestones[0].guaranteedFrom).toBe(1);
+		c.featured4 = [-1, 6, 6];
+		expect(computePlan(input).milestones[0].guaranteedFrom).toBe(2);
+	});
+
+	it('reports a bad refinement without blaming the linked character’s phase', () => {
+		const c = char(-1, 0);
+		c.trioFromWeapon = 'w';
+		const input = plan([weapon(0), c], 1);
+		const codes = () => computePlan(input).issues.map((i) => i.code);
+		expect(codes()).toEqual(['refine-range']);
+		c.trioFromWeapon = 'missing';
+		expect(codes()).toEqual(['refine-range', 'trio-from-weapon']);
 	});
 
 	it('keeps a weapon’s trio within its own phase', () => {

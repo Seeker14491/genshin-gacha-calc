@@ -1090,10 +1090,14 @@ Starglitter and gives two requirements per milestone:
     only its remaining first copies and C1–C6 copies available before duplicates pay 5
   - relaxations that can only raise the bound: each checkpoint picks its own cheapest 4★s, featured
     trios are pooled across objectives, and the 4★ stabilization rule is ignored
-  - Chronicled objectives: misses from the wish's fresh pool, holding the other targets likewise,
-    the cheapest first; on the Chronicled
-    Wish's own 4★ chain at least one 4★ per 10 pulls, each a new list character (0) while the lists
-    of the Chronicled objectives so far have any, else 2
+  - Chronicled 5★ misses draw the cheapest characters first from the wish's fresh pool, which
+    may include other objectives' targets.
+  - A 4★ marked unowned may already be available before its featured phase. The bound allows
+    these first copies for zero Starglitter from the start on either Event Wish as off-banner
+    drops and on any Chronicled Wish that lists them. On Chronicled Wishes, the number of
+    zero-refund drops is at most the smaller of the total list sizes reached so far and the
+    slider's unowned count on those lists plus all explicitly unowned 4★s. Each remaining 4★
+    pays at least 2. Counting a first copy separately in each pool can only raise the bound.
 - The best case lets lost 50/50s and Chronicled misses fall on one character (a wish may hold
   standard 5★s), and lets that character also be another objective's target with the copies it has
   then (a standard 5★ can be featured, and a Chronicled Wish holds past Event characters). Losses
@@ -1104,10 +1108,9 @@ Starglitter and gives two requirements per milestone:
 - The off-banner 4★ characters both Event banners can still give new are the character banner's
   off-banner ones and every trio a weapon objective may see (one per character objective not
   linked to the previous one's phase, and the one at the start), so the worst case never runs out
-  of new ones early. A linked objective adds no trio: as with pity, the link is taken as entered.
-  Before the first character objective of a phase, a weapon may already drop an unowned member
-  of its entered trio for zero Starglitter. The bound allows these first copies only on off-banner
-  weapon pulls until that character objective starts, even for inputs that omit the weapon link.
+  of new ones early. A linked objective adds no trio.
+  Featured character drops still use only the trios reached so far. The odds estimate uses the
+  entered levels within the phase, including an opening weapon linked by `trioFromWeapon` (§1.7).
 - In both cases item values come from the entered levels and the slider, taken as given. Only luck (which items drop,
   when, and how many 4★s) is pushed to its extremes.
 

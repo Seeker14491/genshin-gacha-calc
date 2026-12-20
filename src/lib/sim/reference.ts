@@ -139,9 +139,8 @@ export interface SimOptions {
 	 */
 	sharedWish?: boolean;
 	/**
-	 * The first character objective's trio is the one the plan starts with, so the weapon banner's
-	 * draws of it before then count (a weapon objective on the same phase before it). Linked
-	 * character objectives (`samePhase`) keep the trio either way.
+	 * The first character objective's trio is available from the start. Earlier weapon pulls can
+	 * give its members even on another phase if they are reruns.
 	 */
 	trioFromStart?: boolean;
 	/** The Chronicled character cards' targets are standard 5★s, in place of non-target ones. */

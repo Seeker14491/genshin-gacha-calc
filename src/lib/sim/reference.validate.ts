@@ -660,12 +660,12 @@ describe('Known limit: overlapping objectives', () => {
 			runs: 5e5,
 			sim: { trioFromStart: true }
 		},
-		{
-			name: 'R1 before an unowned trio, weapon 4★ due with 3 Starglitter left, t = 1',
+		...[true, false].map((linked): Scenario => ({
+			name: `R1 before an unowned trio on ${linked ? 'the same phase' : 'a later phase'}, weapon 4★ due with 3 Starglitter left, t = 1`,
 			input: sgPlan(
 				[
 					weapon('w', 1, 0, 1),
-					{ ...char('c', -1, 0), featured4: [-1, -1, -1], trioFromWeapon: 'w' }
+					{ ...char('c', -1, 0), featured4: [-1, -1, -1], ...(linked && { trioFromWeapon: 'w' }) }
 				],
 				1,
 				{
@@ -676,8 +676,9 @@ describe('Known limit: overlapping objectives', () => {
 					starglitter: { maxedShare: 1, leftover: 3 }
 				}
 			),
-			runs: 1e5
-		},
+			runs: 1e5,
+			sim: { trioFromStart: !linked }
+		})),
 		{
 			name: 'C0, then a Chronicled C0 that is a standard 5★, t = 1',
 			input: sgPlan([char('c', -1, 0), chron('r', 'character', -1, 0)], 1),
