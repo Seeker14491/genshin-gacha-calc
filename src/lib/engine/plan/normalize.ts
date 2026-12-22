@@ -177,6 +177,8 @@ export interface NormFourStar {
 	id: string;
 	type: FourStarType;
 	roles: FourStarRole[];
+	/** The most copies counted, standing for that many or more. */
+	cap: number;
 }
 
 export interface NormalizedPlan {
@@ -211,6 +213,18 @@ export const FOUR_STAR_ROLES: Readonly<Record<Objective['kind'], readonly FourSt
 
 /** Featured 4★s on an Event Wish: three characters, or five weapons. */
 export const FEATURED_COUNT = { character: FEATURED_4, weapon: FEATURED_4W } as const;
+
+/**
+ * Copies counted per tracked 4★ (PLAN.md §2.11): up to C6 (7 copies) for a character, and R5 (5) for
+ * a weapon unless it asks for more. The top count stands for that many or more.
+ */
+export const COPY_CAP: Readonly<Record<FourStarType, number>> = { character: 7, weapon: 5 };
+
+/**
+ * The copies a tracked 4★ weapon can count up to: from one R5 to ten of them, past what two R5/R5
+ * cards that both feature it are likely to bring.
+ */
+export const WEAPON_COPIES_RANGE: readonly [number, number] = [COPY_CAP.weapon, 50];
 
 /**
  * A tracked 4★'s role on objective `index` when none is set (PLAN.md §4.2): featured on the first
@@ -759,7 +773,18 @@ function normalizeFourStars(
 			}
 			roles.push(role);
 		});
-		out.push({ id: f.id, type: f.type, roles });
+		let cap = COPY_CAP[f.type];
+		if (f.type === 'weapon' && f.copies !== undefined) {
+			const [lo, hi] = WEAPON_COPIES_RANGE;
+			cap = f.copies;
+			if (!Number.isInteger(cap) || cap < lo || cap > hi)
+				error(
+					`${path}.copies`,
+					'four-star-copies',
+					`Enter ${lo}–${hi} copies. Counts of 1–5 always show.`
+				);
+		}
+		out.push({ id: f.id, type: f.type, roles, cap });
 		at.push(j);
 	});
 	input.objectives.forEach((o, i) => {

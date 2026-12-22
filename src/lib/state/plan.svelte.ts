@@ -2,6 +2,7 @@
 // engine results (PLAN.md §2.9, §4.4). One instance for the app.
 import { untrack } from 'svelte';
 import {
+	COPY_CAP,
 	COUNTER2_WIN_RANGE,
 	DEFAULT_COUNTER2_WIN,
 	validatePlan,
@@ -298,12 +299,13 @@ export class PlanStore {
 		this.plan.fourStars.splice(index, 1);
 	}
 
-	/** Another type is another item: its roles go back to the defaults. */
+	/** Another type is another item: its roles and copies go back to the defaults. */
 	setFourStarType(index: number, type: FourStarType): void {
 		const f = this.plan.fourStars[index];
 		if (f.type === type) return;
 		f.type = type;
 		f.roles = {};
+		f.copies = COPY_CAP.weapon;
 	}
 
 	setFourStarRole(index: number, objectiveIndex: number, role: FourStarRole): void {

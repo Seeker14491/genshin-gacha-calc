@@ -314,7 +314,8 @@ describe('budget from currency', () => {
 			{
 				id: 'y',
 				type: 'weapon',
-				roles: { [c.id]: 'off-banner', [w.id]: 'none', [r.id]: 'in-list' }
+				roles: { [c.id]: 'off-banner', [w.id]: 'none', [r.id]: 'in-list' },
+				copies: 5
 			}
 		]);
 		// The name is the views' alone: renaming computes nothing (Codex review).
@@ -329,6 +330,13 @@ describe('budget from currency', () => {
 			weapons4: 22
 		});
 		expect(validatePlan(input)).toEqual([]);
+		// An empty count is an error, on its field.
+		p.fourStars[1].copies = 15;
+		expect(toPlanInput(p).fourStars![1].copies).toBe(15);
+		p.fourStars[1].copies = null;
+		expect(validatePlan(toPlanInput(p)).map((i) => `${i.path}:${i.code}`)).toEqual([
+			'fourStars.1.copies:four-star-copies'
+		]);
 
 		// A role a card can't take falls back to the default; a fourth featured character is an error.
 		p.fourStars[0].roles = { [r.id]: 'featured' as never };
@@ -442,13 +450,20 @@ describe('budget from currency', () => {
 					roles: { c: 'none', r: 'featured', z: 'none' }
 				},
 				{ id: 'x', type: 'spear', roles: 5 },
+				{ id: 'y', type: 'weapon', copies: 15 },
+				{ id: 'z', type: 'weapon', copies: null },
+				{ id: 'w', type: 'weapon', copies: '15' },
 				7
 			],
 			start: { character: { fourStar: { known: true, pity: 3 } }, chronicled: { fourStar: 'x' } }
 		});
 		expect(got.fourStars).toEqual([
-			{ id: 'x', name: 'Bennett', type: 'character', roles: { c: 'none' } },
-			{ id: expect.stringMatching(/^\w{6}$/), name: '', type: 'character', roles: {} }
+			// Saved without copies, as before weapons could count past R5: the default.
+			{ id: 'x', name: 'Bennett', type: 'character', roles: { c: 'none' }, copies: 5 },
+			{ id: expect.stringMatching(/^\w{6}$/), name: '', type: 'character', roles: {}, copies: 5 },
+			{ id: 'y', name: '', type: 'weapon', roles: {}, copies: 15 },
+			{ id: 'z', name: '', type: 'weapon', roles: {}, copies: null },
+			{ id: 'w', name: '', type: 'weapon', roles: {}, copies: 5 }
 		]);
 		expect(got.start.character.fourStar).toEqual({ known: true, pity: 3, guaranteed: false });
 		expect(got.start.chronicled.fourStar).toEqual({ known: false, pity: 0 });
@@ -933,7 +948,13 @@ describe('sanitizing saved and shared JSON', () => {
 		p.start.chronicled.pity = 61;
 		p.start.weapon.fourStar = { known: true, pity: 8, guaranteed: true };
 		p.fourStars = [
-			{ id: 'x', name: 'Fischl', type: 'character', roles: { [p.objectives[0].id]: 'none' } }
+			{
+				id: 'x',
+				name: 'Fischl',
+				type: 'character',
+				roles: { [p.objectives[0].id]: 'none' },
+				copies: 5
+			}
 		];
 		p.pools = { standard5: 9, characters4: null, weapons4: 20 };
 		p.history = { results: ['featured', 'lost', 'featured'], sinceV5: true, lostBeforeV5: true };

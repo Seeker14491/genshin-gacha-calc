@@ -29,12 +29,13 @@ import {
 } from '../model/params';
 import { firstIntervalMax, intervalMax, rate } from '../model/pity';
 import { rate4 } from '../model/starglitter';
+import { MAX_WEAPON_COPIES } from '../model/weapon';
 import { composeObjective, totalOffset, type Offsets, type PlanCache } from './compose';
 import {
 	bannerCopies,
+	capCopies,
 	chainNodes,
 	chainRows,
-	COPY_CAP,
 	countRows,
 	planCopies,
 	type BannerCopies
@@ -373,8 +374,11 @@ export function finish<T>(task: Generator<unknown, T>): T {
 	}
 }
 
-/** Per-banner copy DPs, by start state, objectives and item shares. */
-const copyCache = new Lru<BannerCopies>(16);
+/**
+ * Per-banner copy DPs, by start state, objectives and item shares, each counted up to `cap` copies:
+ * that answers any lower cap too (`capCopies`).
+ */
+const copyCache = new Lru<{ cap: number; copies: BannerCopies }>(16);
 
 /** Empties the per-banner DP caches, for tests: the next task starts cold, whatever ran before. */
 export function clearFourStarCaches(): void {
@@ -480,7 +484,9 @@ export function* fourStarCopies(plan: NormalizedPlan, cache?: PlanCache): FourSt
 	});
 	for (let k = 0; k < fourStars.length; k++) {
 		const f = fourStars[k];
-		const cap = COPY_CAP[f.type];
+		const { cap } = f;
+		// A weapon's by the five, so that asking for one copy more seldom counts them all again.
+		const upTo = f.type === 'weapon' ? Math.ceil(cap / MAX_WEAPON_COPIES) * MAX_WEAPON_COPIES : cap;
 		const byBanner = new Map<PityBanner, BannerCopies>();
 		for (const [b, indices] of banners) {
 			const shares = indices.map((i) =>
@@ -493,10 +499,10 @@ export function* fourStarCopies(plan: NormalizedPlan, cache?: PlanCache): FourSt
 				start: startOf(b),
 				model,
 				specs: indices.map((i) => objectiveSpecKey(objectives[i])),
-				item: none ? null : { cap, shares }
+				item: none ? null : shares
 			});
-			let res = copyCache.get(key);
-			if (!res) {
+			let hit = copyCache.get(key);
+			if (!hit || hit.cap < cap) {
 				const { a, ends, M } = weights.get(b)!;
 				const rows = same
 					? countRows(a, ends, M, shares[0].f, shares[0].o)
@@ -506,17 +512,18 @@ export function* fourStarCopies(plan: NormalizedPlan, cache?: PlanCache): FourSt
 							shares.map((x) => x.o)
 						);
 				const { pity, fourStar } = startOf(b);
-				res = yield* bannerCopies(
+				const copies = yield* bannerCopies(
 					b,
 					pity,
 					none ? null : fourStarStartState(b, pity, fourStar),
 					rows,
-					cap,
+					upTo,
 					lengths.get(b)!
 				);
-				copyCache.set(key, res);
+				hit = { cap: upTo, copies };
+				copyCache.set(key, hit);
 			}
-			byBanner.set(b, res);
+			byBanner.set(b, capCopies(hit.copies, cap));
 		}
 		const { dist, gain } = yield* planCopies(order, byBanner, cap + 1, lastPull);
 		results[k].dist = dist;
@@ -566,10 +573,11 @@ function itemResult(
 	}
 	return {
 		id: f.id,
+		type: f.type,
 		expected,
 		total: s,
 		byObjective,
-		cap: COPY_CAP[f.type],
+		cap: f.cap,
 		copyPulls,
 		dist: null,
 		gain: null

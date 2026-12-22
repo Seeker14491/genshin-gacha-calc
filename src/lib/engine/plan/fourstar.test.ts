@@ -6,7 +6,7 @@ import { stationary4 } from '../model/starglitter';
 import { bruteForceCopyCounts, bruteForceFourStars } from '../testing/bruteforce';
 import { PlanCache } from './compose';
 import { computePlan } from './compute';
-import { bannerCopies, convolve2, COPY_CAP, countRows, type Grid } from './copycount';
+import { bannerCopies, capCopies, convolve2, countRows, type Grid } from './copycount';
 import {
 	activeWeights,
 	bannerDP,
@@ -18,7 +18,7 @@ import {
 	fourStarTask,
 	type FourStarTask
 } from './fourstar';
-import { normalizePlan } from './normalize';
+import { COPY_CAP, normalizePlan } from './normalize';
 import { counted, SLICE } from './slice';
 import type {
 	CharacterStart,
@@ -61,8 +61,14 @@ const chron = (
 const track = (
 	id: string,
 	type: FourStarType,
-	roles?: Record<string, FourStarRole>
-): FourStarTrack => ({ id, type, ...(roles && { roles }) });
+	roles?: Record<string, FourStarRole>,
+	copies?: number
+): FourStarTrack => ({
+	id,
+	type,
+	...(roles && { roles }),
+	...(copies !== undefined && { copies })
+});
 
 interface Spec {
 	objectives: Objective[];
@@ -517,6 +523,14 @@ describe('4★ copies vs a pull-by-pull walk (PLAN.md §6.10)', () => {
 				chronicled: { pity: 84, fourStar: { pity: 9 } },
 				pools: { characters4: 50, weapons4: 19 }
 			}
+		],
+		[
+			'a weapon counted past R5',
+			{
+				objectives: [weapon('w', 0, 1)],
+				fourStars: [track('y', 'weapon', undefined, 11)],
+				weapon: { pity: 40, fourStar: { pity: 8, guaranteed: true } }
+			}
 		]
 	];
 	for (const [name, spec] of countCases)
@@ -568,6 +582,94 @@ describe('4★ copy counts (PLAN.md §2.11)', () => {
 					expect(tail(N)).toBeGreaterThanOrEqual(tail(N - 1) * (1 - 1e-14));
 				}
 		}
+	});
+
+	it('count a weapon past R5, the counts below R5 unchanged', () => {
+		const spec = (copies?: number): Spec => ({
+			objectives: [
+				{
+					kind: 'weapon',
+					id: 'w',
+					primary: { name: 'a', current: 0, target: 5 },
+					secondary: { name: 'b', current: 0, target: 5 }
+				}
+			],
+			fourStars: [track('y', 'weapon', undefined, copies)]
+		});
+		const [r5] = copies(spec());
+		const [r] = copies(spec(15));
+		expect([r5.cap, r.cap]).toEqual([5, 15]);
+		expect(r.expected).toEqual(r5.expected);
+		const last = r.expected.length - 1;
+		for (const N of [0, 100, 600, last]) {
+			for (let c = 0; c < 5; c++) expectRelClose(at(r, N)[c], at(r5, N)[c], 1e-12, `N=${N} c=${c}`);
+			const more = at(r, N).subarray(5);
+			expectRelClose(
+				more.reduce((a, x) => a + x, 0),
+				at(r5, N)[5],
+				1e-12,
+				`N=${N} R5 or more`
+			);
+		}
+		// Both 5★ weapons to R5 bring three R5s of one featured 4★ in 53.32% of plans, as 600,000
+		// simulated runs do (53.30% ± 0.06).
+		expect(at(r, last)[15]).toBeCloseTo(0.53322, 5);
+	});
+
+	it('answer a lower count from a higher one as if counted afresh', () => {
+		// Two banners, so the lowered counts go through the convolutions too.
+		const spec = (copies: number): Spec => ({
+			objectives: [weapon('w', 0, 2), char('c', -1, 0), weapon('v', 0, 1)],
+			fourStars: [track('y', 'weapon', undefined, copies)]
+		});
+		const fresh = new Map<number, ReturnType<typeof copies>[number]>();
+		for (const n of [5, 6, 11, 13, 25]) {
+			clearFourStarCaches();
+			fresh.set(n, copies(spec(n))[0]);
+		}
+		// 25 last: its counts are still held, and each lower count reads them.
+		for (const n of [13, 11, 6, 5]) {
+			const [r] = copies(spec(n));
+			const want = fresh.get(n)!;
+			expect(r.cap).toBe(n);
+			expect(r.dist!.length).toBe(want.dist!.length);
+			for (let i = 0; i < r.dist!.length; i++) {
+				expectRelClose(r.dist![i], want.dist![i], 1e-12, `up to ${n}, entry ${i}`);
+				expectRelClose(r.gain![i], want.gain![i], 1e-12, `up to ${n}, gain ${i}`);
+			}
+		}
+	});
+
+	it('count a banner again only for more copies than it holds, by the five', () => {
+		const work = (copies: number) => {
+			const start = counted();
+			computeFourStars(
+				input({
+					objectives: [weapon('w', 0, 2)],
+					fourStars: [track('y', 'weapon', undefined, copies)]
+				})
+			);
+			return counted() - start;
+		};
+		clearFourStarCaches();
+		const first = work(11);
+		// 11 was counted as 15, which answers everything up to it.
+		for (const n of [12, 15, 7, 5, 11]) expect(work(n), `up to ${n}`).toBeLessThan(first / 100);
+		expect(work(16)).toBeGreaterThan(first);
+	});
+
+	it('lower a cap without losing a chance', () => {
+		const p = Float64Array.of(0.1, 0.2, 0.3, 0.4);
+		const g: Grid = { start: 4, n: 1, C: 4, p };
+		const { A, G, E } = capCopies({ A: [g], G: [g], E: [g] }, 2);
+		for (const [x] of [A, E]) {
+			expect(x).toMatchObject({ start: 4, n: 1, C: 3 });
+			expect(Array.from(x.p)).toEqual([0.1, 0.2, 0.3 + 0.4]);
+		}
+		// A copy past the cap is no milestone's.
+		expect(Array.from(G[0].p)).toEqual([0.1, 0.2, 0]);
+		// A banner that never gives the item, or one counted no further, is as it was.
+		expect(capCopies({ A: [g], G: [g], E: [g] }, 3).A[0]).toBe(g);
 	});
 
 	it('average to the expected copies when the cap cannot be reached', () => {
@@ -622,7 +724,7 @@ describe('4★ copy counts (PLAN.md §2.11)', () => {
 	}
 	// One step counts at most SLICE, plus the chunk that crossed it: a pull of the expected copies'
 	// DP (at most 5★ count × 90 × 22 slots, 1.1·10⁵ for four C6s), a row of the counts' DP, or one
-	// entry of a convolution (4·10⁵ products for a C6's 6,000 pulls by 8 counts).
+	// count of four entries of a convolution (2·10⁵ products for a C6's 6,000 pulls by 8 counts).
 	const STEP = 1.5 * SLICE;
 
 	it('yield every slice of work, the expected copies included', () => {
@@ -744,16 +846,50 @@ describe('slicing of the 4★ loops (PLAN.md §2.11)', () => {
 		const b: Grid = { start: 5, n: 500, C: 8, p: dense(500 * 8, 2) };
 		const C = 8;
 		const { value, yields } = run(convolve2(a, b, C));
-		// Each of a's entries times all of b: 1.3·10⁷ products.
-		expect(yields).toBeGreaterThanOrEqual(fewest(a.n * a.C * b.n * b.C, a.C + a.C * b.n * b.C));
-		expect(yields).toBeGreaterThanOrEqual(11);
+		// a's entries at count ca take b's below C − 1 − ca one by one and the rest summed, so
+		// 8 + 7 + … + 1 passes over b's pulls for each of a's: 7·10⁶ products, four pulls at a time.
+		const passes = (C * (C + 1)) / 2;
+		expect(yields).toBeGreaterThanOrEqual(fewest(a.n * passes * b.n, 4 * C * b.n + 1));
+		expect(yields).toBeGreaterThanOrEqual(6);
 		const want = new Float64Array((a.n + b.n - 1) * C);
 		for (let i = 0; i < a.n; i++)
 			for (let ca = 0; ca < a.C; ca++)
 				for (let cb = 0; cb < b.C; cb++)
 					for (let k = 0; k < b.n; k++)
 						want[(i + k) * C + Math.min(C - 1, ca + cb)] += a.p[i * a.C + ca] * b.p[k * b.C + cb];
-		expect(value).toEqual({ start: 8, n: a.n + b.n - 1, C, p: want });
+		expect(value).toMatchObject({ start: 8, n: a.n + b.n - 1, C });
+		expect(value.p.length).toBe(want.length);
+		want.forEach((x, i) => expectRelClose(value.p[i], x, 1e-13, `entry ${i}`));
+	});
+
+	it('convolve copy counts of any shape as the direct sum does', () => {
+		const grid = (n: number, C: number, seed: number): Grid => {
+			const p = dense(n * C, seed);
+			// Some exact zeros: they must stay zeros.
+			for (let i = 0; i < p.length; i += 3) p[i] = 0;
+			return { start: seed, n, C, p };
+		};
+		// Lengths around the four pulls taken at a time; a banner that never gives the item has C = 1.
+		for (const [na, nb, Ca, Cb, C] of [
+			[1, 1, 1, 1, 1],
+			[1, 9, 1, 6, 6],
+			[2, 5, 6, 1, 6],
+			[5, 3, 6, 6, 6],
+			[7, 8, 16, 16, 16],
+			[8, 2, 1, 1, 16]
+		]) {
+			const a = grid(na, Ca, 1);
+			const b = grid(nb, Cb, 2);
+			const want = new Float64Array((na + nb - 1) * C);
+			for (let i = 0; i < na; i++)
+				for (let ca = 0; ca < Ca; ca++)
+					for (let k = 0; k < nb; k++)
+						for (let cb = 0; cb < Cb; cb++)
+							want[(i + k) * C + Math.min(C - 1, ca + cb)] += a.p[i * Ca + ca] * b.p[k * Cb + cb];
+			const { value } = run(convolve2(a, b, C));
+			expect(value.p.length).toBe(want.length);
+			want.forEach((x, i) => expectRelClose(value.p[i], x, 1e-13, `${na}×${nb} entry ${i}`));
+		}
 	});
 
 	it('yield through a placement convolution by its products, with the same result', () => {
@@ -844,6 +980,24 @@ describe('4★ inputs (PLAN.md §4.2)', () => {
 		expect(issues({ objectives, fourStars: weapons(6) })).toEqual([
 			['fourStars.5.roles.1', 'four-star-featured-count']
 		]);
+	});
+
+	it('count a weapon up to 5–50 copies, and a character to C6 whatever it says', () => {
+		const objectives = [weapon('w', 0, 1)];
+		const caps = (...fourStars: FourStarTrack[]) =>
+			normalizePlan(input({ objectives, fourStars })).plan!.fourStars.map((f) => f.cap);
+		expect(
+			caps(
+				track('a', 'weapon'),
+				track('b', 'weapon', undefined, 11),
+				track('c', 'weapon', undefined, 50),
+				track('d', 'character', undefined, 50)
+			)
+		).toEqual([5, 11, 50, 7]);
+		for (const bad of [4, 51, 7.5, NaN])
+			expect(issues({ objectives, fourStars: [track('y', 'weapon', undefined, bad)] })).toEqual([
+				['fourStars.0.copies', 'four-star-copies']
+			]);
 	});
 
 	it('read roles as own entries, whatever the objective ids', () => {

@@ -20,7 +20,7 @@ later.
 | Fate Point strategy | Two-weapon objectives follow the fixed **min-E** policy (fewest expected 5★s), deciding before the first pull and after every 5★. It gives up a Fate Point when the other weapon needs enough more copies. On the tested grid it is within **4.52 pp** of the true per-pull optimum, and within 1.81 pp outside A×1 + B×1 with a Fate Point and no guarantee (§2.4). A budget-dependent switch timing was built, then removed: hard to understand, complex, and it only matters with 3 or more featured weapons from one banner, where players top up rather than hold a fixed budget. |
 | Exact 0% / 100% | A separate **exact support analysis** in integer arithmetic gives, per milestone, the smallest budget at which it becomes possible and the budget from which it is guaranteed. "0%" and "100%" appear only from that analysis. In Starglitter mode, "100%" uses a conservative worst case: never early, possibly slightly late. Every other value is shown from whichever of *p* (success) or *q* (failure) is smaller. Both are computed with sums of non-negative terms only, so tiny values keep their precision. |
 | Starglitter | Optional; the budget is then in fates. 5★ Starglitter is modeled **exactly** per outcome. The current constellation of each target is known. A phase can use the three featured 4★s' actual starting levels. Otherwise the slider sets the share of each group already at C6 at plan start ("owns nothing" ↔ "everything at C6"). 4★ Starglitter is a **random refund** with its distribution given the pull count, from the 4★ pity chain and Paimon.moe's measured 4★ mix. A Chronicled card asks for its wish's 5★ and 4★ character counts, which each card takes afresh. It is **pigeonhole-aware**: copies pulled during the plan become duplicates, so at low t the refund grows over a long run. Refunds fund pulls only after they arrive. The mode is approximate, **validated against a pull-by-pull simulation to 0.2 pp** for objectives that share no characters (§1.7). "Guaranteed" uses the **worst-case Starglitter** the mechanics allow (fewest 4★s, cheapest types under pigeonhole limits), which is usually not zero. |
-| 4★ copies (phase 9) | The expected copies of a chosen 4★ character or weapon that the 5★ plan's pulls give, within N pulls and by the plan's end, by objective. Its role on each objective (featured, off-banner, none) is an input. **Exact** in pull mode: one pull-by-pull DP per banner over (5★s so far, 5★ pity, 4★ pity, 4★ guarantee), placed in the plan by the other banners' pull counts (§2.10). Checked against Paimon.moe: one featured item drops at 2.89% (character banner) and 2.37% (weapon banner) per pull, as modeled. Also the **copy counts**, exact as well: the chance of each constellation or refinement (C0–C6, R1–R5) within N pulls, on a "4★ copies" results tab with its own panel, curves, pulls needed and table (§2.11). Not a 4★ objective: the pulls stay the 5★ plan's. |
+| 4★ copies (phase 9) | The expected copies of a chosen 4★ character or weapon that the 5★ plan's pulls give, within N pulls and by the plan's end, by objective. Its role on each objective (featured, off-banner, none) is an input. **Exact** in pull mode: one pull-by-pull DP per banner over (5★s so far, 5★ pity, 4★ pity, 4★ guarantee), placed in the plan by the other banners' pull counts (§2.10). Checked against Paimon.moe: one featured item drops at 2.89% (character banner) and 2.37% (weapon banner) per pull, as modeled. Also the **copy counts**, exact as well: the chance of each constellation (C0–C6) or number of weapon copies (×1–×5, or up to ×50) within N pulls, on a "4★ copies" results tab with its own panel, curves, pulls needed and table (§2.11). Not a 4★ objective: the pulls stay the 5★ plan's. |
 | Charts | Hand-built SVG Svelte components on `d3-scale` and `d3-shape`, with **linear axes only**. Near-0% and near-100% values are told apart in numeric labels and tooltips, never by distorting the chart. |
 | Hosting | `@sveltejs/adapter-static`, fully client-side, no backend. |
 
@@ -1288,6 +1288,7 @@ type FourStarRole = 'featured' | 'off-banner' | 'none'; // Chronicled objectives
 interface FourStarTrack {
   id: string; name: string; type: 'character' | 'weapon';
   roles: Record<string, FourStarRole>; // by objective id; a missing entry takes the default (§4.2)
+  copies?: number; // a weapon's copies to count up to, 5–50; absent: 5 (R5) (2026-12-22, §2.11)
 }
 PlanInput.fourStars?: FourStarTrack[];
 PlanInput.start.character.fourStar?: { pity: number; guaranteed: boolean }; // absent: Unknown
@@ -1325,9 +1326,11 @@ PlanResult.fourStars: FourStarResult[]; // in the second worker message
 
 Per tracked 4★, P(exactly c copies within N pulls) for c = 0 … cap and N = 0 … the plan's last
 guarantee, flat after it. The cap (`COPY_CAP`) is 7 for a character (C6) and 5 for a weapon (R5),
-and the top count means that many or more. The milestone "at least k copies" is constellation
-C(k − 1) or refinement Rk. Linearity gave the expected copies (§2.10); a distribution needs the
-joint process, in `plan/copycount.ts`:
+and the top count means that many or more. A weapon can ask for more, up to 50 copies
+(`FourStarTrack.copies`, `WEAPON_COPIES_RANGE`, 2026-12-22), for several R5s of it. The milestone
+"at least k copies" is constellation C(k − 1) or refinement Rk; past R5 it is the copies themselves,
+shown at each fifth (another R5) and at the cap (`shownCopies`). Linearity gave the expected copies
+(§2.10); a distribution needs the joint process, in `plan/copycount.ts`:
 
 - **Per banner, a pull-by-pull DP** over (row, 5★ pity, 4★ pity, 4★ guarantee, copies). Copies
   are capped and absorbing. The row says where the banner's objective chain stands:
@@ -1361,16 +1364,31 @@ joint process, in `plan/copycount.ts`:
   each entry of a convolution, the placement's included. The task yields once the budget reaches
   10⁶, whichever loop the work came from, so a step counts at most that plus one chunk (about
   1.1·10⁶ measured). The unit tests check this by counted work, not time; `slicing.validate.ts`
-  prints the time between yields (longest 25–37 ms cold, a few ms warm). Banner DPs are cached
-  (`Lru` of 16) by banner, start state, model, objectives and the item's cap and shares. Measured
-  in Node, cold, two tracked 4★s (a character and a weapon, default roles): C0 37 ms; C2 + R1
-  235 ms; C0, Chronicled C6, R1 88 ms; C6 + R5 1.5 s; R5/R5 1.6 s; C2 + R1 + C2 + R1 1.6 s;
-  C6 + C6 7.3 s. The last two use chain rows, about 3× the cost of count rows (C6 + C6: 5.8 s
-  against 1.8 s), since the second objective needs a node per Radiance counter state it can start
-  in. Warm (an edit that keeps start states and shares): at most 280 ms, the convolutions (two per
-  objective, for `dist` and `gain`); eight objectives on two banners (C6 + R5 four times) take
-  12 s warm, 18 s cold, nearly all convolutions across the banners. The 5★ results and the
-  expected copies never wait, and renaming an objective restarts nothing (§2.9).
+  prints the time between yields (longest 14–20 ms cold). Banner DPs are cached (`Lru` of 16) by
+  banner, start state, model, objectives and the item's shares. The 5★ results and the expected
+  copies never wait, and renaming an objective restarts nothing (§2.9). The footer gives the counts'
+  own compute time beside the plan's, and a tracked 4★'s panel says "Updating…" until they come.
+  - **The loops** (2026-12-22). Changing a weapon's count took seconds, so both were rewritten; they
+    still only add non-negative terms, and match the earlier ones to 10⁻¹³ relative. The DP updates
+    its state in place, from the top 5★ pity down, and sums the chance of a 4★ over the 4★ pities
+    before applying it (about 1.6 ns a slot, from 4.6). The convolution takes b's counts that reach
+    the cap in one pass, already summed, runs down columns of pulls and takes four of a's pulls at a
+    time (3.6× faster).
+  - **Reuse.** A DP counted to one cap answers every lower one (`capCopies`), and a weapon's is
+    counted by the five: 11 counts to 15, so 12–15, and anything lower, cost only the convolutions.
+  - **Timings** in Node, cold, two tracked 4★s (a character and a weapon, default roles): C0 5 ms;
+    C2 + R1 55 ms; C6 + R5 0.5 s; R5/R5 0.6 s; C2 + R1 + C2 + R1 0.5 s; C6 + C6 2.5 s. The last two
+    use chain rows, about 3× the cost of count rows, since the second objective needs a node per
+    Radiance counter state it can start in. Warm (an edit that keeps start states and shares): at
+    most 45 ms, the convolutions (two per objective, for `dist` and `gain`). Eight objectives on two
+    banners (C6 + R5 four times) take 1.8 s warm, 4.3 s cold.
+  - **By the cap.** The DP is linear in it, and so is the convolution with a banner that never gives
+    the item; between two banners that both do, it is quadratic. One 4★ weapon counted to 5 / 15 /
+    25 / 50 copies, cold: R5/R5 0.3 / 0.7 / 1.1 / 2.1 s; C6 + R5/R5 0.5 / 1.2 / 2.0 / 4.8 s (warm
+    0.04 / 0.2 / 0.5 / 1.7 s); two of those 2.2 / 5.4 / 9.8 / 24 s (warm 0.2 / 1.2 / 3.1 / 11 s).
+  - **The limit of 50** (25 at first). R5/R5 brings 25 copies or more of one featured 4★ weapon in
+    1.9% of plans, 30 in 0.13% and 50 in 10⁻¹⁰; two such cards that both feature it bring 40 in
+    6.4%, 45 in 1.2% and 50 in 0.15%.
 - **Display** (`state/results.ts`): each milestone is a capped `Curve` (`capped: true`), whose
   `guaranteedFrom` is where it levels off, the plan's last guarantee, and whose `probAt` past it is
   the plan-end chance, never Guaranteed. cdf sums the counts from k up and sf those below k; the
@@ -1596,6 +1614,8 @@ it.
     removing a target forgets a milestone assumed on the card (§2.12).
 - **"Also count a 4★"** (phase 9, §1.8): small cards below the objectives.
   - Each card has a name (free text) and Character | Weapon.
+  - A weapon has "Count up to this many copies" (5–50, default 5; 2026-12-22), for several R5s of
+    it. A share link carries it only past 5, and plans saved without it read as 5.
   - It has one row per objective with Featured | Off-banner | None. Chronicled rows offer
     In this wish | None, and need the wish's 4★ weapon count for a weapon.
   - Defaults: Featured on the first objective of the item's type, Off-banner on the other Event
@@ -1668,9 +1688,11 @@ it.
    the panel's body, the charts and the table. The panel's header, the pull count read at (the gold
    line) and the x range stay, so switching moves nothing else. The 4★ tab (§2.11):
    - **Panel**: per tracked 4★, its expected copies within the count read at and by plan end, the
-     chance of each copy milestone (C0–C6 or R1–R5) as big numbers like the objectives', and where
+     chance of each copy milestone (C0–C6 or ×1–×5) as big numbers like the objectives', and where
      its copies end up (an outcome bar of exact counts, "No copies" to C6), with the plan-end copies
-     by objective in a disclosure.
+     by objective in a disclosure. A weapon counted past 5 adds "×10", "×15" and so on, up to its
+     count, and the bar's steps then span the copies between: "×5–9", "×10–14", "×15+". Weapons read
+     as counts throughout, not R1–R5 (2026-12-22), so the last step says "or more": "×5+".
    - **Curves** and **pulls needed** of the copy milestones, on the same x frame. A curve levels off
      at a dot at the plan's last guarantee. Pulls needed has no mean tick, and a 5–95% or 25–75%
      range the plan never completes runs, dashed, to its end; the confidence column shows "—".
@@ -2936,7 +2958,8 @@ Prettier 3.10.1 with prettier-plugin-svelte 4.2.0; the commits describe them.
 - **Copy counts** (§2.11), asked for after the expected copies: milestones of 1–7 copies for a
   character (C0–C6) and 1–5 for a weapon (R1–R5), the cap meaning that many or more; R5 kept over
   counting weapons to 7. Exact, like the rest of pull mode. They keep the expected copies, which
-  the capped counts can't give.
+  the capped counts can't give. Since 2026-12-22 a weapon can count further (§2.11), entered as a
+  number of copies rather than of R5s, so that any count works (11 more with 4 in hand).
 - **A results tab for the 4★s**, so the 5★ views keep their layout; the header, the gold line and
   the x range are shared.
 

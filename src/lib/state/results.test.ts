@@ -26,6 +26,8 @@ import {
 	copiesAt,
 	copyNote,
 	copyOutcomesAt,
+	formatMs,
+	shownCopies,
 	crossing,
 	formatCopies,
 	fourStarItems,
@@ -713,6 +715,59 @@ describe('4★ copies (PLAN.md §4.3)', () => {
 				expect(pmfAt(m, N)).toBe(r.gain![N * C + m.copy - 1]);
 	});
 
+	it('show a weapon counted past R5 at each further R5 and the last count', () => {
+		expect(shownCopies('character', 7)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+		expect(shownCopies('weapon', 5)).toEqual([1, 2, 3, 4, 5]);
+		expect(shownCopies('weapon', 7)).toEqual([1, 2, 3, 4, 5, 7]);
+		expect(shownCopies('weapon', 15)).toEqual([1, 2, 3, 4, 5, 10, 15]);
+		const p = defaultPlan();
+		p.objectives = [newWeapon()];
+		const labels = (copies: number) => {
+			p.fourStars = [{ ...newFourStar(), id: 'y', name: 'Lance', type: 'weapon', copies }];
+			const [item] = fourStarItems(p, computeFourStars(toPlanInput(p)));
+			const { dist, cap } = item.r!;
+			const N = 60;
+			const row = Array.from(dist!.subarray(N * (cap + 1), (N + 1) * (cap + 1)));
+			const from = (k: number) => row.slice(k).reduce((a, x) => a + x, 0);
+			const out = copyOutcomesAt(item, N);
+			for (const { m } of item.series!) expect(m.cdf[N]).toBeCloseTo(from(m.copy), 14);
+			// The outcomes still add up, each as likely as its milestone and not the next.
+			expect(out.reduce((a, o) => a + o.prob.p, 0)).toBeCloseTo(1, 13);
+			item.series!.forEach(({ m, color }, i) => {
+				const next = item.series![i + 1];
+				expect(out[i + 1].id).toBe(m.id);
+				expect(out[i + 1].color).toEqual(color);
+				expect(out[i + 1].prob.p).toBeCloseTo(m.cdf[N] - (next?.m.cdf[N] ?? 0), 14);
+			});
+			return [item.series!.map((s) => s.m.label), out.map((o) => o.label)];
+		};
+		const upTo4 = ['Lance ×1', 'Lance ×2', 'Lance ×3', 'Lance ×4'];
+		expect(labels(5)).toEqual([
+			[...upTo4, 'Lance ×5'],
+			['No copies', ...upTo4, 'Lance ×5+']
+		]);
+		expect(labels(11)).toEqual([
+			[...upTo4, 'Lance ×5', 'Lance ×10', 'Lance ×11'],
+			['No copies', ...upTo4, 'Lance ×5–9', 'Lance ×10', 'Lance ×11+']
+		]);
+		expect(labels(15)).toEqual([
+			[...upTo4, 'Lance ×5', 'Lance ×10', 'Lance ×15'],
+			['No copies', ...upTo4, 'Lance ×5–9', 'Lance ×10–14', 'Lance ×15+']
+		]);
+	});
+
+	it('keep a weapon’s results while its copies change, but not a character’s for a weapon', () => {
+		const p = defaultPlan();
+		p.objectives = [newWeapon()];
+		p.fourStars = [{ ...newFourStar(), id: 'y', type: 'weapon', copies: 7 }];
+		const results = computeFourStars(toPlanInput(p));
+		p.fourStars[0].copies = 15;
+		expect(fourStarItems(p, results)[0].series).toHaveLength(6);
+		// Seven copies are a character's count too.
+		p.fourStars[0].type = 'character';
+		expect(fourStarItems(p, results)[0]).toMatchObject({ r: null, series: null });
+	});
+
 	it("keep a copy's chance on a pull deep in the tail", () => {
 		// C0 from pity 0 with counter 1 and 4★ pity 0: no copy until the second-to-last pull is far
 		// below a cdf's rounding, so a difference of cdfs gave 0 and the chart "below 10⁻³⁰⁰" (Codex
@@ -891,6 +946,16 @@ describe('4★ copies (PLAN.md §4.3)', () => {
 		expect(fourStarRows(p, results, 'pulls', 50)[0]).toMatchObject({ within: null, total: null });
 		p.fourStars[0].type = 'character';
 		expect(fourStarItems(p, results)[0].r).toBe(results[0]);
+	});
+
+	it('formats compute times', () => {
+		expect([0, 11.4, 999.7, 1000, 2849].map(formatMs)).toEqual([
+			'0 ms',
+			'11 ms',
+			'999 ms',
+			'1.0 s',
+			'2.8 s'
+		]);
 	});
 
 	it('formats expected copies', () => {

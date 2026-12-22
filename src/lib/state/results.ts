@@ -3,12 +3,12 @@
 import {
 	betweenAt,
 	complement,
-	COPY_CAP,
 	fourStarName,
 	given,
 	givenCurve,
 	GUARANTEED,
 	exceeds,
+	MAX_WEAPON_COPIES,
 	mean,
 	probAt,
 	quantile,
@@ -515,7 +515,7 @@ export interface FourStarRow {
  * other type, before a type change's results arrive, is no result for it.
  */
 const resultOf = (results: FourStarResult[] | null, f: UiPlan['fourStars'][number]) =>
-	results?.find((x) => x.id === f.id && x.cap === COPY_CAP[f.type]) ?? null;
+	results?.find((x) => x.id === f.id && x.type === f.type) ?? null;
 
 /** The plan's tracked 4★s with their latest results, matched by id (a newer one may be pending). */
 export function fourStarRows(
@@ -550,18 +550,30 @@ export function copiesAt(r: FourStarResult, N: number): number {
 
 // -- Tracked 4★s' copy counts (PLAN.md §2.11) -----------------------------------------------------
 
-/** The constellation or refinement k copies of a 4★ reach. */
+/** The constellation k copies of a 4★ character reach, or a 4★ weapon's copies. */
 export const copyLabel = (name: string, type: FourStarType, k: number) =>
-	type === 'character' ? `${name} C${k - 1}` : `${name} R${k}`;
+	type === 'character' ? `${name} C${k - 1}` : `${name} ×${k}`;
+
+/**
+ * The copies whose chance is shown, of the 1 … cap counted: each up to C6 or R5, then, for a weapon
+ * counted further, every fifth (another R5) and the last.
+ */
+export function shownCopies(type: FourStarType, cap: number): number[] {
+	const all = Array.from({ length: cap }, (_, i) => i + 1);
+	return type === 'character'
+		? all
+		: all.filter((k) => k <= MAX_WEAPON_COPIES || k % MAX_WEAPON_COPIES === 0 || k === cap);
+}
 
 /** A copy milestone's id: `4★:<item>:<k>`, never an objective's. */
 export const copyId = (itemId: string, k: number) => `4★:${itemId}:${k}`;
 
 /**
- * A counted 4★'s milestones "at least k copies", k = 1 … cap, as curves over the pulls that level off
- * where the plan's pulls end (`capped`). Each N's cdf sums the counts from k up and its sf those below
- * k; the pmf, the chance the k-th copy comes on pull N, is the engine's `gain` at k − 1. All three are
- * sums of non-negative terms, none a difference. Milestones the plan can't reach are left out.
+ * A counted 4★'s milestones "at least k copies", k in `shownCopies`, as curves over the pulls that
+ * level off where the plan's pulls end (`capped`). Each N's cdf sums the counts from k up and its sf
+ * those below k; the pmf, the chance the k-th copy comes on pull N, is the engine's `gain` at k − 1.
+ * All three are sums of non-negative terms, none a difference. Milestones the plan can't reach are
+ * left out.
  */
 export function copyMilestones(
 	r: FourStarResult,
@@ -574,7 +586,7 @@ export function copyMilestones(
 	const C = r.cap + 1;
 	const last = dist.length / C - 1;
 	const out: MilestoneResult[] = [];
-	for (let k = 1; k <= r.cap; k++) {
+	for (const k of shownCopies(type, r.cap)) {
 		const cdf = new Float64Array(last + 1);
 		const sf = new Float64Array(last + 1);
 		for (let N = 0; N <= last; N++) {
@@ -633,20 +645,28 @@ export function fourStarItems(plan: UiPlan, results: FourStarResult[] | null): F
 		const name = fourStarName(f.name, f.type, j);
 		const item = { id: f.id, name, type: f.type, index: j, color: fourStarColor(j), r };
 		if (!r?.dist) return { ...item, series: null };
-		const colors = fourStarColors(j, r.cap);
-		const series = copyMilestones(r, name, f.type, j).map((m) => ({
-			m,
-			color: colors[m.copy - 1],
-			step: m.copy - 1
-		}));
+		const shown = shownCopies(f.type, r.cap);
+		const colors = fourStarColors(j, shown.length);
+		const series = copyMilestones(r, name, f.type, j).map((m) => {
+			const step = shown.indexOf(m.copy);
+			return { m, color: colors[step], step };
+		});
 		return { ...item, series };
 	});
 }
 
+/** An outcome's label: its constellation, or the weapon copies it spans ("×4", "×5–9", "×15+"). */
+function outcomeLabel(item: FourStarItem, k: number, next: number | undefined): string {
+	const label = copyLabel(item.name, item.type, k);
+	if (item.type === 'character' || next === k + 1) return label;
+	return next === undefined ? `${label}+` : `${label}–${next - 1}`;
+}
+
 /**
- * P(exactly c copies within N pulls), c = 0 … cap, the last meaning cap or more: where a tracked 4★
- * ends up. Read straight off the counts, with q the sum of the others; a count of exactly 0 is
- * impossible and one of exactly 1 certain, as the DP adds only positive terms. Step ids are the copy
+ * Where a tracked 4★ ends up within N pulls: no copies, or a copy milestone and not the next, which
+ * is an exact count except where milestones skip some (`shownCopies`); the last means cap or more.
+ * Read straight off the counts, with q the sum of the others; a chance of exactly 0 is impossible
+ * and one of exactly 1 certain, as the DP adds only positive terms. Step ids are the copy
  * milestones', so highlights match.
  */
 export function copyOutcomesAt(item: FourStarItem, N: number) {
@@ -654,19 +674,22 @@ export function copyOutcomesAt(item: FourStarItem, N: number) {
 	if (!r?.dist) return [];
 	const C = r.cap + 1;
 	const last = r.dist.length / C - 1;
-	const row = r.dist.subarray(
-		Math.min(Math.max(0, N), last) * C,
-		(Math.min(Math.max(0, N), last) + 1) * C
+	const at = Math.min(Math.max(0, N), last) * C;
+	const shown = shownCopies(item.type, r.cap);
+	const starts = [0, ...shown];
+	const colors = fourStarColors(item.index, shown.length);
+	const steps = starts.map((k, i) =>
+		r.dist!.subarray(at + k, at + (starts[i + 1] ?? C)).reduce((a, x) => a + x, 0)
 	);
-	const colors = fourStarColors(item.index, r.cap);
-	return Array.from(row, (p, c) => {
+	return steps.map((p, i) => {
 		let q = 0;
-		row.forEach((x, i) => i !== c && (q += x));
+		steps.forEach((x, j) => j !== i && (q += x));
 		const prob: Prob = { p, q, exact: p === 0 ? 'zero' : q === 0 ? 'one' : null };
+		const k = starts[i];
 		return {
-			id: c ? copyId(item.id, c) : `4★:${item.id}:none`,
-			label: c ? copyLabel(item.name, item.type, c) : 'No copies',
-			color: c ? colors[c - 1] : NONE_COLOR,
+			id: k ? copyId(item.id, k) : `4★:${item.id}:none`,
+			label: k ? outcomeLabel(item, k, starts[i + 1]) : 'No copies',
+			color: k ? colors[i - 1] : NONE_COLOR,
 			prob
 		};
 	});
@@ -703,6 +726,10 @@ export function copyNote(
 	if (item.series.length) return null;
 	return pending ? 'Counting copies…' : 'The plan’s pulls can’t give a copy.';
 }
+
+/** A compute time: whole milliseconds, or seconds from one up. */
+export const formatMs = (ms: number) =>
+	ms < 1000 ? `${Math.min(999, Math.round(ms))} ms` : `${(ms / 1000).toFixed(1)} s`;
 
 /** Expected copies: two decimals, two significant figures below 0.1. */
 export function formatCopies(x: number): string {

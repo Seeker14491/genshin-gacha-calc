@@ -16,6 +16,7 @@
 		fourStarItems,
 		fourStarRows,
 		fourStarStatus,
+		formatMs,
 		sameRef,
 		seriesOf,
 		type Assumption
@@ -40,6 +41,15 @@
 	const fourStarState = $derived(fourStarStatus(store.engine, store.computing));
 	const fourStarsPending = $derived(fourStarState.pending);
 	const fourStarsError = $derived(fourStarState.error);
+	/** The plan's compute time, and the tracked 4★s' own, which can be far longer. */
+	const computedIn = $derived.by(() => {
+		const plan = formatMs(store.engine?.ms ?? 0);
+		if (!tracked || fourStarsError) return plan;
+		const copies = store.engine?.fourStarsMs ?? null;
+		return copies === null || fourStarsPending
+			? `${plan}, counting 4★ copies…`
+			: `${plan}, 4★ copies in ${formatMs(copies)}`;
+	});
 
 	const TABS = [
 		{ value: 'objectives', label: '5★ objectives' },
@@ -196,7 +206,7 @@
 			<p class="text-xs text-muted @min-[68rem]:col-span-2">Starglitter mode is approximate.</p>
 		{/if}
 		<p class="text-xs text-muted @min-[68rem]:col-span-2">
-			Computed in {store.engine?.ms.toFixed(0)} ms · model {result.modelVersion}
+			Computed in {computedIn} · model {result.modelVersion}
 		</p>
 	</div>
 {/if}

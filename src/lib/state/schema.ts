@@ -7,6 +7,7 @@ import {
 	EVENT_POOL,
 	currencyToPulls,
 	DEFAULT_COUNTER2_WIN,
+	COPY_CAP,
 	defaultFourStarRole,
 	FIVE_STAR_RESULTS,
 	FOUR_STAR_ROLES,
@@ -166,6 +167,8 @@ export interface UiFourStar {
 	type: FourStarType;
 	/** Roles set by objective id; any other objective takes the default (`fourStarRole`). */
 	roles: Record<string, FourStarRole>;
+	/** A weapon's copies to count up to, past R5 for more than one of it. Not read on a character. */
+	copies: number | null;
 }
 
 export interface UiPlan {
@@ -280,7 +283,7 @@ export function maxChronicledTargets(o: UiChronicled): number {
 }
 
 export function newFourStar(taken: Iterable<string> = []): UiFourStar {
-	return { id: newId(taken), name: '', type: 'character', roles: {} };
+	return { id: newId(taken), name: '', type: 'character', roles: {}, copies: COPY_CAP.weapon };
 }
 
 const ALL_CURRENCY = Object.fromEntries(CURRENCY_SOURCES.map((s) => [s, true])) as Record<
@@ -838,7 +841,8 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 		input.fourStars = plan.fourStars.map((f) => ({
 			id: f.id,
 			type: f.type,
-			roles: Object.fromEntries(plan.objectives.map((o, i) => [o.id, fourStarRole(plan, f, i)]))
+			roles: Object.fromEntries(plan.objectives.map((o, i) => [o.id, fourStarRole(plan, f, i)])),
+			...(f.type === 'weapon' && { copies: n(f.copies) })
 		}));
 	}
 	if (plan.settings.counter2Win !== null) {
@@ -1171,7 +1175,9 @@ function sanitizeFourStars(
 			id,
 			name: str(x.name),
 			type: oneOf(x.type, ['character', 'weapon'] as const, 'character'),
-			roles
+			roles,
+			// Plans saved before weapons could count past R5 have none.
+			copies: numOrNull(x.copies, COPY_CAP.weapon)
 		});
 		if (out.length === MAX_FOUR_STARS) break;
 	}

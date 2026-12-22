@@ -7,7 +7,13 @@
 	import ScrollTable from '#lib/components/ScrollTable.svelte';
 	import SiteFooter from '#lib/components/SiteFooter.svelte';
 	import ThemeSwitch from '#lib/components/ThemeSwitch.svelte';
-	import { FFT_FLOOR, formatProb, MODEL_VERSION, sci } from '#lib/engine/index.js';
+	import {
+		FFT_FLOOR,
+		formatProb,
+		MODEL_VERSION,
+		sci,
+		WEAPON_COPIES_RANGE
+	} from '#lib/engine/index.js';
 	import {
 		fourStarCopyFacts,
 		fourStarFacts,
@@ -999,8 +1005,10 @@
 			<p>
 				Using <strong>"Also count a 4★"</strong>, you can track how many copies of a specific 4★
 				character or weapon you're likely to pick up <em>while pulling for your 5★ plan</em>. The
-				<strong>4★ copies</strong> tab in the results shows both your average copy count and the exact
-				chance of reaching each constellation (C0–C6) or refinement (R1–R5).
+				<strong>4★ copies</strong> tab in the results shows both your average copy count and the
+				exact chance of reaching each constellation (C0–C6) or number of weapon copies. Want several
+				R5s of the same 4★ weapon? Set it to count up to {WEAPON_COPIES_RANGE[1]} copies, and the chance
+				of each further R5 shows too (15 copies make three).
 			</p>
 			<p>
 				One important thing to keep in mind: <strong>

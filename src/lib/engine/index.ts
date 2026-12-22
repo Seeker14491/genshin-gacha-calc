@@ -1,15 +1,16 @@
 // Public engine API. Pure TypeScript: runs in the worker, in Node tests and on the main thread.
 export { computeAfter, computePlan } from './plan/compute';
 export {
+	COPY_CAP,
 	defaultFourStarRole,
 	FEATURED_COUNT,
 	FOUR_STAR_ROLES,
 	fourStarName,
 	isFeaturedFourStars,
-	validatePlan
+	validatePlan,
+	WEAPON_COPIES_RANGE
 } from './plan/normalize';
 export { computeFourStars, finish, fourStarTask, type FourStarTask } from './plan/fourstar';
-export { COPY_CAP } from './plan/copycount';
 export { PlanCache } from './plan/compose';
 export {
 	betweenAt,

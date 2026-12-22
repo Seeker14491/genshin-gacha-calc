@@ -305,7 +305,7 @@ test('the 4★ tab charts and tabulates the copy milestones, at the gold line an
 	await curves.locator('div.cursor-pointer').click();
 	await expect(heading(page)).toHaveText('At 150 pulls, your budget');
 
-	// A second 4★ adds its own five, R1–R5.
+	// A second 4★ adds its own five, ×1–×5.
 	await page.getByRole('button', { name: '+ 4★' }).click();
 	await fourStars(page)
 		.getByRole('group', { name: 'Type of 4★ character 2' })
@@ -313,7 +313,7 @@ test('the 4★ tab charts and tabulates the copy milestones, at the gold line an
 		.click();
 	await expect(copiesOf(page, '4★ weapon 2').locator('[data-milestone]')).toHaveCount(5);
 	await expect(curves.locator('svg path')).toHaveCount(12);
-	await expect(table4(page).getByRole('row', { name: /^4★ weapon 2 R5/ })).toBeVisible();
+	await expect(table4(page).getByRole('row', { name: /^4★ weapon 2 ×5/ })).toBeVisible();
 
 	// Starglitter mode's budget is in fates: the copies are read at the plan's end, without charts.
 	await showInputs(page, 'Budget');
@@ -391,4 +391,51 @@ test('a 4★ given a role again counts its copies rather than ruling them out', 
 	await page.clock.runFor(1000);
 	await expect(item.locator('[data-milestone]')).toHaveCount(7);
 	await expect(item).not.toContainText('Counting copies…');
+});
+
+test('a 4★ weapon counts past R5, to as many copies as asked', async ({ page }) => {
+	await open(page);
+	await page.getByRole('button', { name: '+ Weapon' }).click();
+	await page.getByRole('button', { name: '+ 4★' }).click();
+	const field = fourStars(page).getByRole('spinbutton', { name: 'Count up to this many copies' });
+	// A character stops at C6, so it has no such field.
+	await expect(field).toHaveCount(0);
+	await fourStars(page).getByRole('textbox', { name: '4★ character' }).fill('Lance');
+	await fourStars(page).getByRole('group', { name: 'Type of Lance' }).getByText('Weapon').click();
+	await expect(field).toHaveValue('5');
+	await copiesTab(page).click();
+	const item = copiesOf(page, 'Lance');
+	const names = item.locator('[data-milestone]').getByRole('rowheader');
+	const upTo5 = ['Lance ×1', 'Lance ×2', 'Lance ×3', 'Lance ×4', 'Lance ×5'];
+	await expect(names).toHaveText(upTo5);
+
+	await field.fill('15');
+	await expect(names).toHaveText([...upTo5, 'Lance ×10', 'Lance ×15']);
+	// The 4★ counts' own time, apart from the plan's.
+	await expect(
+		page.getByText(/^Computed in \d+ ms, 4★ copies in [\d.]+ m?s · model/)
+	).toBeVisible();
+	await expect(item.getByText('Updating…')).toHaveCount(0);
+	await expect(curves4(page).locator('svg path')).toHaveCount(7);
+	await expect(table4(page).getByRole('row', { name: /^Lance ×15/ })).toBeVisible();
+	const bar = item.getByRole('figure', { name: /^Where Lance ends up/ });
+	await expect(bar.getByRole('listitem')).toHaveCount(8);
+	await expect(bar).toContainText('Lance ×5–9');
+	await expect(bar).toContainText('Lance ×10–14');
+	await expect(bar).toContainText('Lance ×15+');
+
+	// Any count, not only whole R5s; it survives a reload.
+	await field.fill('11');
+	await expect(names).toHaveText([...upTo5, 'Lance ×10', 'Lance ×11']);
+	await page.reload();
+	await expect(field).toHaveValue('11');
+
+	await field.fill('60');
+	await expect(
+		fourStars(page).getByText('Enter 5–50 copies. Counts of 1–5 always show.')
+	).toBeVisible();
+	await expect(field).toHaveAttribute('aria-invalid', 'true');
+	await field.fill('5');
+	await copiesTab(page).click();
+	await expect(names).toHaveText(upTo5);
 });

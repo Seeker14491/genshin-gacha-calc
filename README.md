@@ -8,7 +8,7 @@ Starglitter mode counts the Masterless Starglitter the plan's own pulls refund o
 It works in fates and is approximate. With the ownership slider and unknown 4★ pity, it was within
 0.2 percentage points of simulation for the tested plans with separate pools (PLAN.md §1.7). The plan can also track chosen 4★ characters
 and weapons: the copies its own pulls give them, as expected copies and the exact chance of each
-constellation or refinement (C0–C6, R1–R5) within N pulls (PLAN.md §1.8). Design, model and
+constellation (C0–C6) or number of weapon copies within N pulls (PLAN.md §1.8). Design, model and
 evidence: [`PLAN.md`](PLAN.md); the app's own "How it works" page (`/methodology`) computes its
 figures from the same parameters the engine uses. Python prototypes behind the numbers:
 [`research/`](research/).
@@ -28,7 +28,7 @@ SvelteKit + Svelte 5 + Tailwind CSS v4 + TypeScript, built as a static site (`ad
 | 6. Polish                      | methodology page, accessibility pass, performance, error and empty states              | done  |
 | 7. Chronicled Wish             | Chronicled pity and chain, one target per card, card and pity field                    | done  |
 | 8. Chronicled Starglitter      | the wish's 5★ and 4★ character counts, exact Chronicled 4★ refunds, support, simulator | done  |
-| 9. 4★ copies                   | tracked 4★s' expected copies and exact copy counts (C0–C6, R1–R5), the "4★ copies" tab | done  |
+| 9. 4★ copies                   | tracked 4★s' expected copies and exact copy counts (C0–C6, ×1–×5), the "4★ copies" tab | done  |
 | 10. Assumed milestones         | a milestone assumed reached: chances given it, and the pulls after it                  | done  |
 | 11. Several Chronicled targets | any number of items of one type per Chronicled card, min-E designation, outcome steps  | done  |
 

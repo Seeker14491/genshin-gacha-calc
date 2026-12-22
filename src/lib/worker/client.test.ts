@@ -30,11 +30,12 @@ class FakeWorker {
 	 * A 4★ message: one item, its id the input's name; the final one has counts, `dist` tagged by
 	 * the name too. The spans of pulls that can give a copy come with every message.
 	 */
-	answerFourStars(req: EngineRequest, final = true, id?: string) {
+	answerFourStars(req: EngineRequest, final = true, id?: string, cap = 7) {
 		const name = (req.input as unknown as { name: string }).name;
 		const item = {
 			id: id ?? name,
-			cap: 7,
+			type: 'character',
+			cap,
 			expected: name,
 			copyPulls: name,
 			dist: final ? name : null,
@@ -171,7 +172,11 @@ describe('engine client (PLAN.md §2.9)', () => {
 		w.answer(w.sent[0], true);
 		expect(updates.at(-1)).toMatchObject({ fourStarsPending: true, countsPending: true });
 		w.answerFourStars(w.sent[0], false, 'x');
-		expect(updates.at(-1)).toMatchObject({ fourStarsPending: false, countsPending: true });
+		expect(updates.at(-1)).toMatchObject({
+			fourStarsPending: false,
+			countsPending: true,
+			fourStarsMs: null
+		});
 		expect(view(updates.at(-1)!)).toEqual([['x', 'A', null, 'A']]);
 		expect(client.busy).toBe(false);
 		w.answerFourStars(w.sent[0], true, 'x');
@@ -220,11 +225,22 @@ describe('engine client (PLAN.md §2.9)', () => {
 		});
 		expect(view(updates.at(-1)!)).toEqual([['x', 'B', null, null]]);
 
-		// C's 4★ part fails before its expected copies: none of B's stay.
-		client.request(input('C'), true);
+		// Counts kept while an item is counted further keep the cap they were counted to.
+		client.request(input('E'), true);
 		w.answer(w.sent[2], true);
+		w.answerFourStars(w.sent[2], true, 'x', 5);
+		client.request(input('F'), true);
+		w.answer(w.sent[3], true);
+		w.answerFourStars(w.sent[3], false, 'x', 15);
+		expect(updates.at(-1)!.fourStars![0]).toMatchObject({ expected: 'F', dist: 'E', cap: 5 });
+		w.answerFourStars(w.sent[3], true, 'x', 15);
+		expect(updates.at(-1)).toMatchObject({ fourStars: [{ dist: 'F', cap: 15 }], fourStarsMs: 1 });
+
+		// C's 4★ part fails before its expected copies: none of F's stay.
+		client.request(input('C'), true);
+		w.answer(w.sent[4], true);
 		expect(updates.at(-1)!.fourStarsError).toBeNull();
-		w.fail(w.sent[2], 'fourStars');
+		w.fail(w.sent[4], 'fourStars');
 		expect(updates.at(-1)).toMatchObject({
 			result: input('C'),
 			fourStars: null,
@@ -233,7 +249,7 @@ describe('engine client (PLAN.md §2.9)', () => {
 		});
 		// The next request clears it.
 		client.request(input('D'), true);
-		w.answer(w.sent[3], true);
+		w.answer(w.sent[5], true);
 		expect(updates.at(-1)!.fourStarsError).toBeNull();
 	});
 

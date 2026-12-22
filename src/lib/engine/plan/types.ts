@@ -160,6 +160,11 @@ export interface FourStarTrack {
 	type: FourStarType;
 	/** By objective id; a missing entry takes the default (`defaultFourStarRole`). */
 	roles?: Record<string, FourStarRole>;
+	/**
+	 * A weapon's copies to count up to, past R5 for more than one of it (`WEAPON_COPIES_RANGE`).
+	 * Default 5. A character counts to C6 whatever it says.
+	 */
+	copies?: number;
 }
 
 export interface PlanInput {
@@ -307,13 +312,14 @@ export interface ProgressResult {
 /** Expected copies of one tracked 4★ from the plan's pulls (PLAN.md §2.10). */
 export interface FourStarResult {
 	id: string;
+	type: FourStarType;
 	/** E[copies within N pulls] for N = 0 … the plan's last guarantee; flat at `total` after it. */
 	expected: Float64Array;
 	/** By the plan's end. */
 	total: number;
 	/** The plan-end copies from each objective's pulls, in plan order. */
 	byObjective: { objectiveId: string; role: FourStarRole; total: number }[];
-	/** The most copies counted: 7 (C6) for a character, 5 (R5) for a weapon (PLAN.md §2.11). */
+	/** The most copies counted: 7 (C6) for a character, 5 (R5) or more for a weapon (PLAN.md §2.11). */
 	cap: number;
 	/**
 	 * The pulls that can give a copy, in order and apart: those of the objectives the item is counted

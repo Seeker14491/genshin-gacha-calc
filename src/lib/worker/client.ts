@@ -24,8 +24,10 @@ export interface EngineUpdate {
 	after: PlanResult | null;
 	afterRef: MilestoneRef | null;
 	error: string | null;
-	/** Compute time in ms. */
+	/** Compute time in ms, without the tracked 4★s'. */
 	ms: number;
+	/** The tracked 4★s' compute time in ms, or null until their counts are in (and with none). */
+	fourStarsMs: number | null;
 	/**
 	 * The tracked 4★s' expected copies, or null with none tracked. While `fourStarsPending`, the
 	 * previous request's: views match them by id and mark them as updating.
@@ -143,6 +145,7 @@ export class EngineClient {
 					afterRef: null,
 					error: msg.error,
 					ms: 0,
+					fourStarsMs: null,
 					fourStars: null,
 					fourStarsPending: false,
 					countsPending: false,
@@ -172,6 +175,7 @@ export class EngineClient {
 				afterRef: msg.after === undefined ? null : afterRef,
 				error: null,
 				ms: msg.ms,
+				fourStarsMs: null,
 				fourStars: follow ? (this.last?.fourStars ?? null) : null,
 				fourStarsPending: follow,
 				countsPending: follow,
@@ -183,17 +187,23 @@ export class EngineClient {
 		if (!this.last) return;
 		let fourStars = msg.fourStars;
 		if (!msg.final && fourStars) {
-			// Until the counts come, the previous ones for the same item and cap, with the spans of
+			// Until the counts come, the previous ones for the same item, with the cap and the spans of
 			// pulls that can give a copy they were counted for.
 			const prev = new Map(this.last.fourStars?.map((f) => [f.id, f]));
 			fourStars = fourStars.map((f) => {
 				const p = prev.get(f.id);
-				return p?.dist && p.cap === f.cap
-					? { ...f, dist: p.dist, gain: p.gain, copyPulls: p.copyPulls }
+				return p?.dist && p.type === f.type
+					? { ...f, cap: p.cap, dist: p.dist, gain: p.gain, copyPulls: p.copyPulls }
 					: f;
 			});
 		}
-		this.update({ ...this.last, fourStars, fourStarsPending: false, countsPending: !msg.final });
+		this.update({
+			...this.last,
+			fourStars,
+			fourStarsMs: msg.final ? msg.ms : null,
+			fourStarsPending: false,
+			countsPending: !msg.final
+		});
 	}
 
 	private update(u: EngineUpdate): void {

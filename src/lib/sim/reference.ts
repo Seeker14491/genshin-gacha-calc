@@ -31,7 +31,6 @@ import { maxedCount, rate4, stationary4 } from '../engine/model/starglitter';
 import { minEDecision, type Item, type WeaponState } from '../engine/model/weapon';
 import { chronicledMove } from '../engine/model/chronicled';
 import { fourStarStartState } from '../engine/plan/fourstar';
-import { COPY_CAP } from '../engine/plan/copycount';
 import {
 	chronicledItems,
 	milestoneCount,
@@ -48,8 +47,8 @@ export interface SimResult {
 	/**
 	 * Per tracked 4★, at each checkpoint (`fourStarAt`, then the plan's end): the sum over runs of
 	 * its copies within that many pulls, and of their squares; and how many runs had c copies, at
-	 * count[checkpoint·(cap + 1) + c] with the cap of the engine's counts (COPY_CAP) standing for that
-	 * many or more.
+	 * count[checkpoint·(cap + 1) + c] with the item's cap, as in the engine's counts, standing
+	 * for that many or more.
 	 */
 	fourStars: { sum: Float64Array; sumSq: Float64Array; cap: number; count: Float64Array }[];
 }
@@ -192,8 +191,8 @@ export function simulate(
 	const fourStars = plan.fourStars.map((f) => ({
 		sum: new Float64Array(checkpoints.length),
 		sumSq: new Float64Array(checkpoints.length),
-		cap: COPY_CAP[f.type],
-		count: new Float64Array(checkpoints.length * (COPY_CAP[f.type] + 1))
+		cap: f.cap,
+		count: new Float64Array(checkpoints.length * (f.cap + 1))
 	}));
 	/** Each tracked 4★'s copies this run, by the pull that gave them. */
 	const got = plan.fourStars.map(() => [] as number[]);

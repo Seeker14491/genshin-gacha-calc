@@ -3,7 +3,7 @@
 // the work came from. So no step between two yields counts much more than SLICE, which tests check
 // without a clock (`counted`).
 
-/** Work between yields: about 10 ms of DP slots. */
+/** Work between yields: a few ms of DP slots. */
 export const SLICE = 1e6;
 
 let budget = 0;

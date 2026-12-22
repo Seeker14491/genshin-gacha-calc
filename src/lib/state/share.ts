@@ -4,8 +4,10 @@
 // budget card's currency amounts in pulls mode and its pull count in currency mode, the label of a
 // lone card, the slider and featured levels with Starglitter off, and 4★ starts and Event pools
 // without Starglitter or tracked 4★s. The counter-2 setting and Event pools are included only when
-// set, so a link made with the defaults follows future recalibrations and new characters, and a
-// card joined to the phase above says so only when it is, so links made before phases read the same.
+// set, so a link made with the defaults follows future recalibrations and new characters; a tracked
+// 4★ weapon's copies only when not the usual 5; and a card joined to the phase above says so only
+// when it is, so links made before phases read the same.
+import { COPY_CAP } from '#lib/engine/index.js';
 import { characterPhaseLinks, phasesRead, pullsOn, sanitizePlan, type UiPlan } from './schema';
 
 const BANNERS = ['character', 'weapon', 'chronicled'] as const;
@@ -46,7 +48,12 @@ function shareable(plan: UiPlan): unknown {
 			})),
 			...(plan.budget.starglitter.on && { starglitter: plan.budget.starglitter })
 		},
-		...(tracked && { fourStars: plan.fourStars }),
+		...(tracked && {
+			fourStars: plan.fourStars.map(({ copies, ...f }) => ({
+				...f,
+				...(f.type === 'weapon' && copies !== COPY_CAP.weapon && { copies })
+			}))
+		}),
 		...(plan.pools && (tracked || sg) && { pools: plan.pools }),
 		...(plan.settings.counter2Win !== null && {
 			settings: { counter2Win: plan.settings.counter2Win }

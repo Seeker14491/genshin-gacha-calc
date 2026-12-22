@@ -92,11 +92,12 @@ const chron = (
 	targets: [{ name: id, current: path === 'character' ? -1 : 0, target }],
 	pool
 });
-const track = (id: string, type: FourStarType, roles: Record<string, FourStarRole>) => ({
-	id,
-	type,
-	roles
-});
+const track = (
+	id: string,
+	type: FourStarType,
+	roles: Record<string, FourStarRole>,
+	copies?: number
+) => ({ id, type, roles, ...(copies !== undefined && { copies }) });
 
 interface Scenario {
 	name: string;
@@ -185,6 +186,37 @@ const scenarios: Scenario[] = [
 		},
 		runs: 200_000,
 		at: [50, 200, 400]
+	},
+	{
+		// A weapon counted past R5, alone and across banners.
+		name: 'C0, then a two-weapon card to R5/R5: up to 25 copies',
+		input: {
+			start: {
+				character: { pity: 0, guaranteed: false, counter: 1 },
+				weapon: { pity: 0, guaranteed: false }
+			},
+			objectives: [char('c', -1, 0), weapon('w', 5, 5)],
+			fourStars: [
+				track('limited weapon', 'weapon', { c: 'none', w: 'featured' }, 25),
+				track('standard weapon', 'weapon', { c: 'off-banner', w: 'featured' }, 15)
+			]
+		},
+		runs: 200_000,
+		at: [300, 700, 1000]
+	},
+	{
+		// Enough 5★s that the highest counts come up: the item featured on two R5/R5 cards.
+		name: 'Two two-weapon cards to R5/R5: up to 50 copies',
+		input: {
+			start: {
+				character: { pity: 0, guaranteed: false, counter: 1 },
+				weapon: { pity: 0, guaranteed: false }
+			},
+			objectives: [weapon('w', 5, 5), weapon('v', 5, 5)],
+			fourStars: [track('weapon', 'weapon', { w: 'featured', v: 'featured' }, 50)]
+		},
+		runs: 200_000,
+		at: [700, 1400]
 	}
 ];
 

@@ -83,14 +83,17 @@
 		{@const note = copyNote(item, row, pending, error)}
 		<div class="space-y-3" data-four-star={item.id}>
 			<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-				<h3
-					class="series text-sm font-semibold"
-					style:--sl={item.color.light}
-					style:--sd={item.color.dark}
-				>
-					<span class="mr-1.5 inline-block size-2.5 rounded-full bg-(--s)" aria-hidden="true"
-					></span>{item.name}
-				</h3>
+				<div class="flex min-w-0 items-baseline gap-2">
+					<h3
+						class="series text-sm font-semibold"
+						style:--sl={item.color.light}
+						style:--sd={item.color.dark}
+					>
+						<span class="mr-1.5 inline-block size-2.5 rounded-full bg-(--s)" aria-hidden="true"
+						></span>{item.name}
+					</h3>
+					{#if pending && item.series}<span class="text-xs text-muted">Updating…</span>{/if}
+				</div>
 				<p class="text-sm">
 					{#if row.total === null}
 						<span class="text-muted">{error ? 'Not computed' : 'Computing…'}</span>

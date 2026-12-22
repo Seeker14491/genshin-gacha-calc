@@ -150,7 +150,7 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(got.pools).toEqual(p.pools);
 		expect(samePlan(got, p)).toBe(true);
 		p.budget.starglitter.on = false;
-		p.fourStars = [{ id: 'x', name: 'Bennett', type: 'character', roles: {} }];
+		p.fourStars = [{ id: 'x', name: 'Bennett', type: 'character', roles: {}, copies: 5 }];
 		got = decodeShare(encodeShare(p), defaultPlan())!;
 		expect(got.pools).toEqual(p.pools);
 		p.pools = null;
@@ -249,12 +249,25 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(got.start.weapon.fourStar).toEqual(reader.start.weapon.fourStar);
 		expect(got.start.character.fourStar).toEqual(reader.start.character.fourStar);
 		p.fourStars = [
-			{ id: 'x', name: 'Favonius Sword', type: 'weapon', roles: { [p.objectives[1].id]: 'none' } }
+			{
+				id: 'x',
+				name: 'Favonius Sword',
+				type: 'weapon',
+				roles: { [p.objectives[1].id]: 'none' },
+				copies: 5
+			}
 		];
 		got = decodeShare(encodeShare(p), reader)!;
 		expect(got.fourStars).toEqual(p.fourStars);
 		expect(got.start).toEqual(p.start);
 		expect(samePlan(got, p)).toBe(true);
+		// A weapon's copies only past R5, so other links stay as they were.
+		const json = () => atob(encodeShare(p).replace(/-/g, '+').replace(/_/g, '/'));
+		expect(json()).not.toContain('copies');
+		p.fourStars[0].copies = 15;
+		expect(json()).toContain('"copies":15');
+		expect(decodeShare(encodeShare(p), reader)!.fourStars).toEqual(p.fourStars);
+		expect(samePlan(got, p)).toBe(false);
 	});
 
 	it('leave out the starting state of banners without an objective, and keep the reader’s', () => {
@@ -274,7 +287,7 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(got.start.chronicled).toEqual(reader.start.chronicled);
 		expect(samePlan(got, p)).toBe(true);
 		// Tracking a 4★ brings no other banner in.
-		p.fourStars = [{ id: 'x', name: 'Favonius Sword', type: 'weapon', roles: {} }];
+		p.fourStars = [{ id: 'x', name: 'Favonius Sword', type: 'weapon', roles: {}, copies: 5 }];
 		expect(decodeShare(encodeShare(p), reader)!.start.character).toEqual(reader.start.character);
 	});
 

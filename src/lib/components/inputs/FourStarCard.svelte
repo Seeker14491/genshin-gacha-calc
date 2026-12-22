@@ -1,7 +1,12 @@
 <script lang="ts">
-	// One tracked 4★ (PLAN.md §1.8, §4.2): its name, Character | Weapon, and its role on each
-	// objective, which says where its copies come from.
-	import { FOUR_STAR_ROLES, fourStarName, type FourStarRole } from '#lib/engine/index.js';
+	// One tracked 4★ (PLAN.md §1.8, §4.2): its name, Character | Weapon, a weapon's copies to count up
+	// to, and its role on each objective, which says where its copies come from.
+	import {
+		FOUR_STAR_ROLES,
+		fourStarName,
+		WEAPON_COPIES_RANGE,
+		type FourStarRole
+	} from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
 	import {
 		characterPhaseLinks,
@@ -11,6 +16,7 @@
 	} from '#lib/state/schema.js';
 	import { objectiveColor } from '../charts/palette';
 	import FieldIssues from './FieldIssues.svelte';
+	import NumberField from './NumberField.svelte';
 	import Segmented from './Segmented.svelte';
 
 	let {
@@ -98,6 +104,15 @@
 		/>
 	</div>
 	<FieldIssues issues={[...store.issuesAt(`${path}.id`), ...store.issuesAt(`${path}.type`)]} />
+	{#if f.type === 'weapon'}
+		<NumberField
+			label="Count up to this many copies"
+			bind:value={f.copies}
+			min={WEAPON_COPIES_RANGE[0]}
+			max={WEAPON_COPIES_RANGE[1]}
+			issues={store.issuesAt(`${path}.copies`)}
+		/>
+	{/if}
 	{#if objectives.length}
 		<ul class="space-y-2.5">
 			{#each objectives as o, i (o.id)}

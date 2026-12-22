@@ -27,13 +27,6 @@ import { rate4 } from '../model/starglitter';
 import { initialCarries, objectiveKernel, type Carry, type ModelSettings } from './kernels';
 import type { NormalizedPlan } from './normalize';
 import { spend } from './slice';
-import type { FourStarType } from './types';
-
-/**
- * Copies counted per tracked 4★: up to C6 (7 copies) for a character, R5 (5) for a weapon. The top
- * count stands for that many or more.
- */
-export const COPY_CAP: Readonly<Record<FourStarType, number>> = { character: 7, weapon: 5 };
 
 /** A distribution over (pulls ℓ = start … start + n − 1, copies c = 0 … C − 1): p[(ℓ − start)·C + c]. */
 export interface Grid {
@@ -142,8 +135,8 @@ export interface Link {
 
 /**
  * The rows of a banner's DP: what a path needs beyond its pity, 4★ state and copies.
- * - `jumps[r]`: the rows a 5★ moves a path to, entered at 5★ pity 0, with their probabilities; the
- *   rest leaves the banner's objectives.
+ * - `jumps[r]`: the rows a 5★ moves a path to, all after r, entered at 5★ pity 0, with their
+ *   probabilities; the rest leaves the banner's objectives.
  * - `pulls[r]`: A_j(ℓ, ·) gets weight p of the copies after a pull from row r.
  * - `fives[r]`: E_j(ℓ, ·) gets weight p of the copies at a 5★ from row r.
  * - `wf[r]`, `wo[r]`: the item's share of a featured and of an off-banner 4★ in row r.
@@ -221,6 +214,11 @@ export interface BannerCopies {
 /**
  * The DP of one banner over `rows`, from 5★ pity `p50` and 4★ state `sigma0`. With `sigma0` null the
  * item never comes from this banner: the 4★ state is dropped and every pull counts 0 copies.
+ *
+ * Most pulls bring neither a 5★ nor a 4★: the path only moves up one in both pities. So the state is
+ * updated in place, a row's 5★ pities from the top down: each moves to the slots above it, which have
+ * been read already. What a 4★ does depends only on the guarantee and the copies, so the chance of
+ * one is summed over the 4★ pities and then applied once.
  */
 export function* bannerCopies(
 	b: PityBanner,
@@ -232,106 +230,149 @@ export function* bannerCopies(
 ): Generator<undefined, BannerCopies> {
 	const track = sigma0 !== null;
 	const h5 = PITY[b].hard;
-	const { hard: h4, featured } = FOUR_STAR[b];
+	const { hard: h4, softAt, featured } = FOUR_STAR[b];
 	const G = track && featured > 0 ? 2 : 1;
 	const P4 = track ? h4 + 1 : 1;
-	const W = P4 * G;
 	const C = track ? cap + 1 : 1;
-	const WC = W * C;
-	const RS = h5 * WC;
+	/** Slots per guarantee, and per 5★ pity. */
+	const PC = P4 * C;
+	const W = PC * G;
+	const RS = h5 * W;
 	const R = rows.jumps.length;
 	const r5 = Float64Array.from({ length: h5 }, (_, p) => rate(b, p + 1));
 	const r4 = Float64Array.from({ length: P4 }, (_, k) => rate4(b, k + 1));
+	/** The 4★ pities 0 … flat − 1 share the base rate. */
+	const flat = softAt - 1;
+	const q0 = r4[0];
 
-	let cur = new Float64Array(R * RS);
-	let nx = new Float64Array(R * RS);
-	// The p₅ range holding mass, per row, now and after the pull.
-	let lo = new Int32Array(R).fill(h5);
-	let hi = new Int32Array(R).fill(-1);
-	let nlo = new Int32Array(R).fill(h5);
-	let nhi = new Int32Array(R).fill(-1);
-	if (track) for (let s = 0; s < W; s++) cur[p50 * WC + s * C] = sigma0[s];
-	else cur[p50 * WC] = 1;
+	// By row, 5★ pity, 4★ guarantee, copies and 4★ pity.
+	const st = new Float64Array(R * RS);
+	// The p₅ range holding mass, per row.
+	const lo = new Int32Array(R).fill(h5);
+	const hi = new Int32Array(R).fill(-1);
+	if (track)
+		for (let p4 = 0; p4 < P4; p4++)
+			for (let g = 0; g < G; g++) st[p50 * W + g * PC + p4] = sigma0[p4 * G + g];
+	else st[p50 * W] = 1;
 	lo[0] = hi[0] = p50;
 
 	const A = Array.from({ length: rows.J }, () => new Float64Array((L + 1) * C));
 	const Gain = Array.from({ length: rows.J }, () => new Float64Array((L + 1) * C));
 	const E = Array.from({ length: rows.J }, () => new Float64Array((L + 1) * C));
 	// Per row and pull: the copies after the pull, the copies before a pull that gives one, and the
-	// 5★s' mass by 4★ state and copies.
+	// 5★s' mass by 4★ guarantee, copies and 4★ pity after them.
 	const into = new Float64Array(C);
 	const gets = new Float64Array(C);
-	const out5 = new Float64Array(WC);
+	const out5 = new Float64Array(W);
 	const five = new Float64Array(C);
-	let work = 0;
 	for (let l = 1; l <= L; l++) {
 		let any = false;
 		const at = l * C;
-		for (let r = 0; r < R; r++) {
+		// From the last row down: a 5★ moves to a later one, which has then taken this pull.
+		for (let r = R - 1; r >= 0; r--) {
 			const pLo = lo[r];
 			const pHi = hi[r];
 			if (pLo > pHi) continue;
 			any = true;
 			const fw = rows.wf[r];
 			const ow = rows.wo[r];
-			for (let p5 = pLo; p5 <= pHi; p5++) {
+			for (let p5 = pHi; p5 >= pLo; p5--) {
 				const q5 = r5[p5];
-				const src = r * RS + p5 * WC;
-				const dst = src + WC;
+				const stay = 1 - q5;
+				const src = r * RS + p5 * W;
+				const dst = src + W;
+				// Pity h5 − 1 always gives a 5★: nothing stays in the row.
+				const goes = q5 < 1;
 				if (!track) {
-					const w = cur[src];
-					work++;
-					if (w === 0) continue;
-					into[0] += w;
+					const w = st[src];
 					out5[0] += w * q5;
-					if (q5 < 1) nx[dst] += w * (1 - q5);
+					if (goes) into[0] += st[dst] = w * stay;
 					continue;
 				}
-				for (let p4 = 0; p4 < P4; p4++) {
-					const q4 = r4[p4];
-					const p4n = p4 + 1 < P4 ? p4 + 1 : h4;
+				// The featured and off-banner 4★s that found c − 1 copies.
+				let belowF = 0;
+				let belowO = 0;
+				for (let c = 0; c < C; c++) {
+					let kept = 0;
+					let hitF = 0;
+					let hitO = 0;
 					for (let g = 0; g < G; g++) {
-						const s = src + (p4 * G + g) * C;
-						// The 4★ state after a pull without a 4★, and after a featured or off-banner one.
-						const after = (p4n * G + g) * C;
-						const toO = dst + (G - 1) * C;
-						const pf = g ? 1 : featured;
-						work += C;
-						for (let c = 0; c < C; c++) {
-							const w = cur[s + c];
-							if (w === 0) continue;
-							const w5 = w * q5;
-							into[c] += w5;
-							out5[after + c] += w5;
-							if (q5 >= 1) continue;
-							const wn = w * (1 - q5);
-							const w4 = wn * q4;
-							const wF = w4 * pf;
-							const wO = w4 * (1 - pf);
-							const up = c < cap ? c + 1 : cap;
-							const missF = wF * (1 - fw);
-							const missO = wO * (1 - ow);
-							nx[dst + up] += wF * fw;
-							nx[dst + c] += missF;
-							nx[toO + up] += wO * ow;
-							nx[toO + c] += missO;
-							const none = q4 < 1 ? wn * (1 - q4) : 0;
-							nx[dst + after + c] += none;
-							const got = wF * fw + wO * ow;
-							into[up] += got;
-							if (c < cap) gets[c] += got;
-							into[c] += missF + missO + none;
+						const k = (g * C + c) * P4;
+						const from = src + k;
+						const to = dst + k + 1;
+						const push = k + 1;
+						let low = 0;
+						let hit = 0;
+						if (goes) {
+							const none = stay * (1 - q0);
+							for (let p4 = 0; p4 < flat; p4++) {
+								const w = st[from + p4];
+								low += w;
+								out5[push + p4] += w * q5;
+								st[to + p4] = w * none;
+							}
+							kept += low * none;
+							hit = low * q0;
+							for (let p4 = flat; p4 < h4; p4++) {
+								const w = st[from + p4];
+								const x = w * stay * (1 - r4[p4]);
+								hit += w * r4[p4];
+								kept += x;
+								out5[push + p4] += w * q5;
+								st[to + p4] = x;
+							}
+						} else for (let p4 = 0; p4 < h4; p4++) out5[push + p4] += st[from + p4] * q5;
+						// The top 4★ pity, held after a 5★ took the pull a 4★ was due on.
+						const w = st[from + h4];
+						out5[k + h4] += w * q5;
+						hit = (hit + w) * stay;
+						if (g) hitF += hit;
+						else {
+							hitF = hit * featured;
+							hitO = hit * (1 - featured);
 						}
 					}
+					if (!goes) continue;
+					// A featured 4★ clears the guarantee, an off-banner one sets it; either may be the item.
+					const missF = hitF * (1 - fw);
+					const missO = hitO * (1 - ow);
+					const gotF = hitF * fw;
+					const gotO = hitO * ow;
+					const got = gotF + gotO;
+					let toF = missF + belowF;
+					let toO = missO + belowO;
+					into[c] += kept + missF + missO;
+					if (c < cap) {
+						gets[c] += got;
+						into[c + 1] += got;
+						belowF = gotF;
+						belowO = gotO;
+					} else {
+						into[c] += got;
+						toF += gotF;
+						toO += gotO;
+					}
+					const k = dst + c * P4;
+					if (G > 1) {
+						st[k] = toF;
+						st[k + PC] = toO;
+					} else st[k] = toF + toO;
 				}
 			}
+			// Nothing moves into the lowest pity but 5★s from earlier rows, still to come.
+			st.fill(0, r * RS + pLo * W, r * RS + (pLo + 1) * W);
+			lo[r] = pLo + 1;
+			hi[r] = Math.min(pHi + 1, h5 - 1);
 			// The row's 5★s move on at once, and its pull is recorded once.
-			for (let k = 0; k < WC; k++) five[k % C] += out5[k];
+			for (let k = 0, g = 0; g < G; g++)
+				for (let c = 0; c < C; c++) for (let p4 = 0; p4 < P4; p4++, k++) five[c] += out5[k];
+			for (let c = 0; c < C; c++) into[c] += five[c];
 			for (const { to, p } of rows.jumps[r]) {
 				const t = to * RS;
-				for (let k = 0; k < WC; k++) nx[t + k] += out5[k] * p;
-				nlo[to] = 0;
-				nhi[to] = Math.max(nhi[to], 0);
+				for (let k = 0; k < W; k++) st[t + k] += out5[k] * p;
+				// The slots between the arrivals and the row's lowest pity hold 0.
+				if (lo[to] > hi[to]) hi[to] = 0;
+				lo[to] = 0;
 			}
 			for (const { to, p } of rows.pulls[r]) {
 				const Aj = A[to];
@@ -349,26 +390,10 @@ export function* bannerCopies(
 			gets.fill(0);
 			out5.fill(0);
 			five.fill(0);
-			// Pity h5 − 1 always gives a 5★, so nothing stays in the row from it.
-			const stayLo = pLo + 1;
-			const stayHi = Math.min(pHi + 1, h5 - 1);
-			if (stayLo <= stayHi) {
-				nlo[r] = Math.min(nlo[r], stayLo);
-				nhi[r] = Math.max(nhi[r], stayHi);
-			}
 			// After each row: one pull over many chain rows can be a few slices of work.
-			const due = spend(work + WC);
-			work = 0;
-			if (due) yield;
+			if (spend((pHi - pLo + 2) * W)) yield;
 		}
 		if (!any) break;
-		for (let r = 0; r < R; r++)
-			if (lo[r] <= hi[r]) cur.fill(0, r * RS + lo[r] * WC, r * RS + (hi[r] + 1) * WC);
-		[cur, nx] = [nx, cur];
-		[lo, nlo] = [nlo, lo];
-		[hi, nhi] = [nhi, hi];
-		nlo.fill(h5);
-		nhi.fill(-1);
 	}
 	const grid = (p: Float64Array): Grid => trimGrid({ start: 0, n: L + 1, C, p });
 	return { A: A.map(grid), G: Gain.map(grid), E: E.map(grid) };
@@ -391,24 +416,79 @@ export function trimGrid(g: Grid): Grid {
 	return { start: g.start + a, n: z - a + 1, C, p: p.slice(a * C, (z + 1) * C) };
 }
 
-/** a ∗ b over pulls, adding the copies and capping them at C − 1; yields between slices of work. */
+/**
+ * a ∗ b over pulls, adding the copies and capping them at C − 1; yields between slices of work.
+ *
+ * Every pair of counts that reaches the cap lands in its one column, so there a's count takes b's
+ * from the rest up in one pass, already summed. It runs down columns of pulls, neighbours in memory,
+ * four of a's pulls at a time.
+ */
 export function* convolve2(a: Grid, b: Grid, C: number): Generator<undefined, Grid> {
 	if (!a.n || !b.n) return { start: a.start + b.start, n: 0, C, p: new Float64Array(0) };
-	const out = new Float64Array((a.n + b.n - 1) * C);
-	for (let i = 0; i < a.n; i++) {
-		let work = a.C;
-		for (let ca = 0; ca < a.C; ca++) {
-			const wa = a.p[i * a.C + ca];
-			if (wa === 0) continue;
-			for (let cb = 0; cb < b.C; cb++) {
-				const c = Math.min(C - 1, ca + cb);
-				for (let k = 0; k < b.n; k++) out[(i + k) * C + c] += wa * b.p[k * b.C + cb];
-			}
-			work += b.n * b.C;
+	const n = a.n + b.n - 1;
+	// b's columns, and their sums from each count up, with room for the four pulls' offsets.
+	const pad = b.n + 6;
+	const exactly = Array.from({ length: b.C }, () => new Float64Array(pad));
+	const atLeast = Array.from({ length: b.C }, () => new Float64Array(pad));
+	for (let k = 0; k < b.n; k++) {
+		let up = 0;
+		for (let c = b.C - 1; c >= 0; c--) {
+			exactly[c][k + 3] = b.p[k * b.C + c];
+			atLeast[c][k + 3] = up += b.p[k * b.C + c];
 		}
-		if (spend(work)) yield;
 	}
-	return { start: a.start + b.start, n: a.n + b.n - 1, C, p: out };
+	const out = Array.from({ length: C }, () => new Float64Array(n + 3));
+	for (let i = 0; i < a.n; i += 4) {
+		for (let ca = 0; ca < a.C; ca++) {
+			const at = (d: number) => (i + d < a.n ? a.p[(i + d) * a.C + ca] : 0);
+			const w0 = at(0);
+			const w1 = at(1);
+			const w2 = at(2);
+			const w3 = at(3);
+			let passes = 0;
+			if (w0 !== 0 || w1 !== 0 || w2 !== 0 || w3 !== 0) {
+				/** b's counts below this stay under the cap. */
+				const rest = Math.max(0, C - 1 - ca);
+				for (let cb = 0; cb < b.C; cb++) {
+					const capped = cb >= rest;
+					const x = capped ? atLeast[cb] : exactly[cb];
+					const y = out[capped ? C - 1 : ca + cb];
+					for (let k = 3; k < pad; k++)
+						y[i + k - 3] += w0 * x[k] + w1 * x[k - 1] + w2 * x[k - 2] + w3 * x[k - 3];
+					passes++;
+					if (capped) break;
+				}
+			}
+			if (spend(4 * passes * b.n + 1)) yield;
+		}
+	}
+	const p = new Float64Array(n * C);
+	out.forEach((y, c) => {
+		for (let k = 0; k < n; k++) p[k * C + c] = y[k];
+	});
+	return { start: a.start + b.start, n, C, p };
+}
+
+/**
+ * A banner's counts up to a lower cap, from those up to a higher one: the counts from `cap` up join,
+ * and no pull gives a copy past it.
+ */
+export function capCopies(from: BannerCopies, cap: number): BannerCopies {
+	const lower = (g: Grid, gain: boolean): Grid => {
+		const C = cap + 1;
+		if (g.C <= C) return g;
+		const p = new Float64Array(g.n * C);
+		for (let i = 0; i < g.n; i++) {
+			for (let c = 0; c < cap; c++) p[i * C + c] = g.p[i * g.C + c];
+			if (!gain) for (let c = cap; c < g.C; c++) p[i * C + cap] += g.p[i * g.C + c];
+		}
+		return trimGrid({ start: g.start, n: g.n, C, p });
+	};
+	return {
+		A: from.A.map((g) => lower(g, false)),
+		G: from.G.map((g) => lower(g, true)),
+		E: from.E.map((g) => lower(g, false))
+	};
 }
 
 /** A plan's copy counts, at [N·C + c] for N = 0 … lastPull and c = 0 … C − 1 (C = cap + 1). */
