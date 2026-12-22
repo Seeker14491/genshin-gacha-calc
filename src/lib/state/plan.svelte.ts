@@ -18,7 +18,7 @@ import {
 	budgetView,
 	counter2Setting,
 	defaultPlan,
-	fourStarRole,
+	fourStarRoles,
 	MAX_BUDGET_PARTS,
 	MAX_FOUR_STARS,
 	MAX_OBJECTIVES,
@@ -299,28 +299,46 @@ export class PlanStore {
 		this.plan.fourStars.splice(index, 1);
 	}
 
-	/** Another type is another item: all but its name goes back to the defaults. */
+	/**
+	 * Another type is another item: all but its name goes back to the defaults. A weapon starts as
+	 * limited (PLAN.md §4.2).
+	 */
 	setFourStarType(index: number, type: FourStarType): void {
 		const f = this.plan.fourStars[index];
 		if (f.type === type) return;
 		f.type = type;
 		f.roles = {};
-		f.limited = false;
+		f.limited = type === 'weapon';
 		f.copies = COPY_CAP.weapon;
 	}
 
+	/**
+	 * Sets a role, leaving the cards before as they read: one with none set can take a character's from
+	 * a later card (`fourStarRoles`), so if this changes it, it keeps the one it had as its own.
+	 */
 	setFourStarRole(index: number, objectiveIndex: number, role: FourStarRole): void {
-		this.plan.fourStars[index].roles[this.plan.objectives[objectiveIndex].id] = role;
+		const f = this.plan.fourStars[index];
+		const { objectives } = this.plan;
+		const before = fourStarRoles(this.plan, f);
+		f.roles[objectives[objectiveIndex].id] = role;
+		fourStarRoles(this.plan, f)
+			.slice(0, objectiveIndex)
+			.forEach((r, i) => {
+				if (r.role !== before[i].role) f.roles[objectives[i].id] = before[i].role;
+			});
 	}
 
 	/**
-	 * "Only when featured": None everywhere it isn't featured, for a character in its debut version. A
-	 * weapon that never drops off-banner is `limited` instead.
+	 * "New this version": None everywhere it isn't featured, for a character in its debut version. The
+	 * cards past that version still read Off-banner (`fourStarRoles`). A weapon that never drops
+	 * off-banner is `limited` instead.
 	 */
-	onlyWhenFeatured(index: number): void {
+	newThisVersion(index: number): void {
 		const f = this.plan.fourStars[index];
+		// Read them all first: each None set can change what the others read as.
+		const roles = fourStarRoles(this.plan, f);
 		this.plan.objectives.forEach((o, i) => {
-			if (fourStarRole(this.plan, f, i) !== 'featured') f.roles[o.id] = 'none';
+			if (roles[i].role !== 'featured') f.roles[o.id] = 'none';
 		});
 	}
 

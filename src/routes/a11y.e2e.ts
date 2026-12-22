@@ -139,6 +139,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 				.getByText('Weapon')
 				.click();
 			// A standard weapon is in every Chronicled Wish's list.
+			await fourStars.getByRole('group', { name: 'Weapon pool' }).getByText('Standard').click();
 			await expect(
 				fourStars
 					.getByRole('group', { name: '3. Character 3 · Chronicled Wish' })

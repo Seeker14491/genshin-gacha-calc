@@ -520,33 +520,101 @@ export function removeObjective(
 	return o;
 }
 
-/**
- * A tracked 4★'s role on objective `index`: as set, else the default (PLAN.md §4.2). A character
- * card on the same phase as an earlier one features the same 4★s, so it takes that card's role
- * (`characterPhaseLinks`). Whatever is set, a standard weapon is off-banner on an Event Wish that
- * doesn't feature it and in every Chronicled Wish's list, and a limited one is never off-banner.
- */
-export function fourStarRole(plan: UiPlan, f: UiFourStar, index: number): FourStarRole {
-	const link = characterPhaseLinks(plan.objectives)[index];
-	if (link >= 0) return fourStarRole(plan, f, link);
-	const o = plan.objectives[index];
-	// A plain read, which the state proxy tracks even before the role is set (`Object.hasOwn` isn't
-	// tracked for a missing key). What an id inherits from Object is no role, so it can't pass.
-	const set = f.roles[o.id];
-	const role =
-		set && FOUR_STAR_ROLES[o.kind].includes(set)
-			? set
-			: defaultFourStarRole(
-					plan.objectives.map((x) => x.kind),
-					index,
-					f.type
-				);
-	if (f.type === 'weapon' && role !== 'featured') {
-		if (!f.limited) return o.kind === 'chronicled' ? 'in-list' : 'off-banner';
-		if (o.kind !== 'chronicled') return 'none';
-	}
-	return role;
+/** Whether a 4★ of `type` can have `role` on `kind`: an Event Wish features 4★s of its own type only. */
+const canHaveRole = (type: FourStarType, kind: UiObjective['kind'], role: unknown): boolean =>
+	(FOUR_STAR_ROLES[kind] as readonly unknown[]).includes(role) &&
+	(role !== 'featured' || kind === type);
+
+/** A tracked 4★'s role on an objective, and the role the others leave it unable to take there. */
+export interface FourStarRow {
+	role: FourStarRole;
+	blocked: FourStarRole | null;
 }
+
+/**
+ * A tracked 4★'s role on each objective: as set, else the default (PLAN.md §4.2), within what can
+ * happen in the game (§1.8), so that no order of edits, moves or loads gives anything else. A
+ * character card on the same phase as an earlier one features the same 4★s, so it takes that card's
+ * role (`characterPhaseLinks`).
+ * - A standard weapon is off-banner on an Event Wish that doesn't feature it and in every Chronicled
+ *   Wish's list. A limited one is never off-banner.
+ * - A character drops off-banner from the version after its debut, and for good: on the Event Wishes
+ *   that don't feature it, it is None up to some phase and off-banner from the next one on. That is
+ *   at the latest the second phase after the first that features it.
+ */
+export function fourStarRoles(plan: UiPlan, f: UiFourStar): FourStarRow[] {
+	const { objectives } = plan;
+	const kinds = objectives.map((o) => o.kind);
+	const links = characterPhaseLinks(objectives);
+	const phase = phaseOf(objectives);
+	const set = objectives.map((o) => {
+		// A plain read, which the state proxy tracks even before the role is set (`Object.hasOwn` isn't
+		// tracked for a missing key). What an id inherits from Object is no role, so it can't pass.
+		const role = f.roles[o.id];
+		return role && canHaveRole(f.type, o.kind, role) ? role : undefined;
+	});
+	const asked = set.map((role, i) => role ?? defaultFourStarRole(kinds, i, f.type));
+	// A version has two phases, so a character is out by the second phase after one that featured it.
+	const featured = asked.findIndex((role, i) => role === 'featured' && links[i] < 0);
+	const lastNonePhase = featured < 0 ? Infinity : phase[featured] + 1;
+	/** The Event cards set to `role`. */
+	const setTo = (role: FourStarRole) =>
+		objectives.flatMap((o, i) =>
+			set[i] === role && o.kind !== 'chronicled' && links[i] < 0 ? [i] : []
+		);
+	// A None that was set says more than an Off-banner that wasn't: the cards before it are None too. An
+	// Off-banner after a None on its phase isn't read, so it doesn't count.
+	const nones = setTo('none').filter((i) => phase[i] <= lastNonePhase);
+	const firstOff =
+		setTo('off-banner').find((i) => !nones.some((j) => j < i && phase[j] === phase[i])) ??
+		objectives.length;
+	const lastNone = nones.findLast((i) => i < firstOff) ?? -1;
+
+	const rows: FourStarRow[] = [];
+	/** A character: in the off-banner pool by this card, or else the last phase it was None on. */
+	let dropped = false;
+	let nonePhase = -1;
+	objectives.forEach((o, i) => {
+		if (links[i] >= 0) {
+			rows.push(rows[links[i]]);
+			return;
+		}
+		const role = asked[i];
+		if (f.type === 'weapon') {
+			if (o.kind === 'chronicled')
+				rows.push(f.limited ? { role, blocked: null } : { role: 'in-list', blocked: 'none' });
+			else if (role === 'featured') rows.push({ role, blocked: f.limited ? 'off-banner' : 'none' });
+			else
+				rows.push(
+					f.limited
+						? { role: 'none', blocked: 'off-banner' }
+						: { role: 'off-banner', blocked: 'none' }
+				);
+			return;
+		}
+		if (o.kind === 'chronicled') {
+			rows.push({ role, blocked: null });
+			return;
+		}
+		dropped ||= phase[i] > lastNonePhase;
+		// One phase is one version, so its cards agree.
+		const none = !dropped && nonePhase === phase[i];
+		const blocked = dropped ? 'none' : none ? 'off-banner' : null;
+		if (role === 'featured') {
+			rows.push({ role, blocked });
+			return;
+		}
+		const absent = none || (!dropped && (role === 'none' || (!set[i] && i < lastNone)));
+		if (absent) nonePhase = phase[i];
+		else dropped = true;
+		rows.push({ role: absent ? 'none' : 'off-banner', blocked });
+	});
+	return rows;
+}
+
+/** A tracked 4★'s role on objective `index` (`fourStarRoles`). */
+export const fourStarRole = (plan: UiPlan, f: UiFourStar, index: number): FourStarRole =>
+	fourStarRoles(plan, f)[index].role;
 
 /** Whether a tracked 4★ of `type` is in the list of the Chronicled objective at `index`. */
 export const inWishList = (plan: UiPlan, index: number, type: FourStarType) =>
@@ -862,7 +930,9 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 		input.fourStars = plan.fourStars.map((f) => ({
 			id: f.id,
 			type: f.type,
-			roles: Object.fromEntries(plan.objectives.map((o, i) => [o.id, fourStarRole(plan, f, i)])),
+			roles: Object.fromEntries(
+				fourStarRoles(plan, f).map((r, i) => [plan.objectives[i].id, r.role])
+			),
 			...(f.type === 'weapon' && { copies: n(f.copies) })
 		}));
 	}
@@ -1169,7 +1239,7 @@ function sanitizeFourStarStart(raw: unknown): UiFourStarStart {
 }
 
 /**
- * Tracked 4★s, with roles kept only for the plan's objectives and valid on their kind, following
+ * Tracked 4★s, with roles kept only for the plan's objectives and where they can have them, following
  * the objectives whose ids were replaced (`renamed`). A weapon saved before `limited` is limited if
  * any Event Wish was set to None, which only a limited one can be; its other roles then follow. So
  * is one set to None on a Chronicled Wish, unless it dropped off-banner on an Event Wish.
@@ -1189,14 +1259,13 @@ function sanitizeFourStars(
 		let id = savedId(x.id);
 		if (!id || ids.has(id)) id = newId(ids);
 		ids.add(id);
+		const type = oneOf(x.type, ['character', 'weapon'] as const, 'character');
 		const roles: Record<string, FourStarRole> = {};
 		for (const [key, role] of Object.entries(isObj(x.roles) ? x.roles : {})) {
 			const objective = renamed.get(key) ?? key;
 			const kind = kinds.get(objective);
-			if (kind && (FOUR_STAR_ROLES[kind] as readonly unknown[]).includes(role))
-				roles[objective] = role as FourStarRole;
+			if (kind && canHaveRole(type, kind, role)) roles[objective] = role as FourStarRole;
 		}
-		const type = oneOf(x.type, ['character', 'weapon'] as const, 'character');
 		// A role set on a linked card was never read (`fourStarRole`), so it says nothing here.
 		const read = objectives.flatMap((o, i) =>
 			links[i] < 0

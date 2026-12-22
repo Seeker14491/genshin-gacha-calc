@@ -1,16 +1,11 @@
 <script lang="ts">
 	// One tracked 4★ (PLAN.md §1.8, §4.2): its name, Character | Weapon, a weapon's copies to count up
 	// to and pool, and its role on each objective, which says where its copies come from.
-	import {
-		FOUR_STAR_ROLES,
-		fourStarName,
-		WEAPON_COPIES_RANGE,
-		type FourStarRole
-	} from '#lib/engine/index.js';
+	import { fourStarName, WEAPON_COPIES_RANGE, type FourStarRole } from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
 	import {
 		characterPhaseLinks,
-		fourStarRole,
+		fourStarRoles,
 		MAX_NAME_LENGTH,
 		objectiveTitle
 	} from '#lib/state/schema.js';
@@ -48,29 +43,50 @@
 	};
 
 	/**
-	 * An Event Wish features 4★s of its own type only. Where it doesn't feature a weapon, that weapon's
-	 * pool settles whether it drops, so the row offers only that role. A standard weapon is in every
-	 * Chronicled Wish's list (PLAN.md §1.8), so its row there is locked.
+	 * The objectives with a row. A Character Event Wish never features a weapon, so the weapon's pool
+	 * alone settles its role there (`settled`): shown as text, or left out when it is None. Every other
+	 * row has a choice for the 4★'s type.
+	 */
+	const roles = $derived(fourStarRoles(store.plan, f));
+	const rows = $derived(
+		objectives.flatMap((o, i) => {
+			const settled = f.type === 'weapon' && o.kind === 'character';
+			return settled && f.limited ? [] : [{ o, i, settled, role: roles[i].role }];
+		})
+	);
+
+	/**
+	 * The roles a row offers: only those a 4★ of this type can have on that wish (PLAN.md §1.8). One
+	 * that the pool or another row blocks for now is disabled, saying why; on a Weapon Event Wish the
+	 * pool's other role is left out instead, as Weapon pool right above settles it for every row.
 	 */
 	function options(i: number) {
-		const kind = objectives[i].kind;
-		const never = f.limited ? 'off-banner' : 'none';
-		const roles = FOUR_STAR_ROLES[kind].filter(
-			(r) => f.type === 'character' || kind === 'chronicled' || r !== never
-		);
-		return roles.map((r) => {
-			const why =
-				r === 'featured' && kind !== f.type
-					? `A ${WISH[kind]} Wish features 4★ ${kind}s only`
-					: r === 'none' && kind === 'chronicled' && f.type === 'weapon' && !f.limited
-						? 'Every Chronicled Wish so far has listed all the standard 4★ weapons'
-						: undefined;
-			return { value: r, label: LABEL[r], disabled: why !== undefined, title: why };
-		});
+		const { kind } = objectives[i];
+		const { blocked } = roles[i];
+		const weapon = f.type === 'weapon';
+		const offered: FourStarRole[] =
+			kind === 'chronicled'
+				? ['in-list', 'none']
+				: kind === f.type
+					? ['featured', 'off-banner', 'none']
+					: ['off-banner', 'none'];
+		const why =
+			kind === 'chronicled'
+				? 'Every Chronicled Wish so far has listed all the standard 4★ weapons'
+				: blocked === 'none'
+					? roles.slice(0, i).some((r) => r.role === 'off-banner')
+						? 'Off-banner on an earlier card, and a 4★ never leaves that pool'
+						: 'Featured two phases before or earlier, so off-banner by now'
+					: 'None on an earlier card of this phase, and so on all of it';
+		return offered
+			.filter((r) => !(weapon && kind !== 'chronicled' && r === blocked))
+			.map((r) => ({
+				value: r,
+				label: LABEL[r],
+				...(r === blocked && { disabled: true, title: why })
+			}));
 	}
-	const featuredSomewhere = $derived(
-		objectives.some((_, i) => fourStarRole(store.plan, f, i) === 'featured')
-	);
+	const featuredSomewhere = $derived(roles.some((r) => r.role === 'featured'));
 </script>
 
 <div class="flex items-center gap-1 border-b border-line py-1.5 pr-2 pl-4">
@@ -132,28 +148,26 @@
 			]}
 		/>
 	{/if}
-	{#if objectives.length}
+	{#if rows.length}
 		<ul class="space-y-2.5">
-			{#each objectives as o, i (o.id)}
+			{#each rows as { o, i, settled, role } (o.id)}
 				<li
 					class="series border-l-4 border-l-(--s) pl-2.5"
 					style:--sl={objectiveColor(i).light}
 					style:--sd={objectiveColor(i).dark}
 				>
-					{#if links[i] >= 0}
+					{#if settled || links[i] >= 0}
 						<p class="text-sm">
 							<span class="font-medium">{i + 1}. {objectiveTitle(o, i)} · {WISH[o.kind]}</span>
 							<span class="block text-muted">
-								{LABEL[fourStarRole(store.plan, f, i)]}, as on card {links[i] + 1}: the same phase
+								{LABEL[role]}{settled ? '' : `, as on card ${links[i] + 1}: the same phase`}
 							</span>
 						</p>
 					{:else}
 						<Segmented
 							legend="{i + 1}. {objectiveTitle(o, i)} · {WISH[o.kind]}"
 							size="sm"
-							bind:value={
-								() => fourStarRole(store.plan, f, i), (r) => store.setFourStarRole(index, i, r)
-							}
+							bind:value={() => role, (r) => store.setFourStarRole(index, i, r)}
 							options={options(i)}
 						/>
 					{/if}
@@ -168,15 +182,19 @@
 					class="btn px-2 py-1 text-xs"
 					disabled={!featuredSomewhere}
 					title={featuredSomewhere ? undefined : 'No objective features it'}
-					onclick={() => store.onlyWhenFeatured(index)}
+					onclick={() => store.newThisVersion(index)}
 				>
-					Only when featured
+					New this version
 				</button>
 				<span class="text-xs text-muted">
-					New this version? It drops off-banner only from the next one.
+					A new 4★ drops off-banner only from the next version.
 				</span>
 			</div>
 		{/if}
+	{:else if objectives.length}
+		<p class="text-xs text-muted">
+			A limited weapon comes only from Weapon Event and Chronicled Wishes: add one above.
+		</p>
 	{:else}
 		<p class="text-xs text-muted">Its copies come from your objectives' pulls: add one above.</p>
 	{/if}

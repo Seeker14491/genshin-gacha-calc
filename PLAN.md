@@ -653,7 +653,17 @@ there are no odds of reaching a constellation and no pulling for the 4★ itself
 
   So whether a weapon drops off-banner is a property of the weapon, not of each objective: off-banner
   on one Event Wish and None on another can't happen. The planner keeps it once per weapon (§4.2).
-  A character can have both, None in its debut version and off-banner from the next.
+  A character can have both, but only in that order: None up to some phase, Off-banner from the next
+  one on, and never None again. Measured on Paimon.moe's character banners, 2.0 to 7.1 (2026-12-22),
+  as a rate relative to a typical off-banner character's:
+  - the 20 characters who debuted in a first phase since 2.1, on that version's second phase: 0.02 or
+    less for 18, 0.13 for Kachina and 0.26 for Ororon (probably pulls credited to the wrong phase)
+  - every character on the later versions' banners that didn't feature it: 0.75 or more in all 2,070
+    cases, so none left the pool
+
+  A version has two phases, so once featured it can be None for one more phase at most.
+
+  The planner keeps to that order whatever is set, moved or loaded (§4.2). The engine doesn't check it.
 - **Chronicled:** the item drops only on a card whose wish lists it, at ½ / list size of each 4★
   (`CHRONICLED_POOL`, plus a 4★ weapon count for a tracked weapon). All eight wishes so far (4.5 to
   7.2, the Lightrace Wish included) list all 18 standard 4★ weapons, with 0 to 5 of the region's
@@ -1626,19 +1636,38 @@ it.
   - Each card has a name (free text) and Character | Weapon.
   - A weapon has "Count up to this many copies" (5–50, default 5; 2026-12-22), for several R5s of
     it. A share link carries it only past 5, and plans saved without it read as 5.
-  - A weapon is Standard (the default) or Limited (`UiFourStar.limited`, 2026-12-22), which settles
+  - A weapon is Limited (the default) or Standard (`UiFourStar.limited`, 2026-12-22), which settles
     every Event row that doesn't feature it: Off-banner for a standard one, None for a limited one.
-    Its rows offer only that and, on a weapon card, Featured, so no order of edits, moves or added
-    cards mixes the two (§1.8). On a Chronicled card a standard one is locked to In this wish,
-    None disabled, and a limited one chooses. A plan or link saved before this reads a weapon with any
-    Event row at None as limited, and one with None on a Chronicled row that drops off-banner
-    nowhere ("Only when featured" set both).
-  - It has one row per objective with Featured | Off-banner | None. Chronicled rows offer
+    So no order of edits, moves or added cards mixes the two (§1.8). On a Chronicled card a standard
+    one is locked to In this wish, None disabled, and a limited one chooses. A plan or link saved
+    before this reads a weapon with any Event row at None as limited, and one with None on a
+    Chronicled row that drops off-banner nowhere ("Only when featured" set both).
+  - It has a row per objective, offering only the roles its type can have there: on a character card
+    Featured | Off-banner | None for a character, on a weapon card Off-banner | None for a character
+    and Featured | Off-banner or None (by its pool) for a weapon. Chronicled rows offer
     In this wish | None, and need the wish's 4★ weapon count for a weapon.
+  - No toggle that can't change while the 4★ keeps its type (2026-12-22): a weapon's role on a
+    character card is only its pool's, so that row reads "Off-banner" for a standard one and is left
+    out for a limited one. With no row left, the card says which wishes give a limited weapon.
   - Defaults: Featured on the first objective of the item's type, Off-banner on the other Event
     objectives, None on Chronicled ones for a character or a limited weapon.
-  - On a character, "Only when featured" sets every other row to None, for its debut version. The
-    hint reads "New this version? It drops off-banner only from the next one."
+  - A character's None never follows an Off-banner (§1.8; 2026-12-22). `fourStarRoles` works out all
+    its roles together each time they are read, so no order of edits, moves, joins or loads gets past
+    it, and what was set is kept for when it can be read again:
+    - After the first Off-banner card, every Event card that doesn't feature it reads Off-banner, and
+      None is disabled there, its tooltip saying why.
+    - From the second phase after the first that features it, it is Off-banner too, and None is
+      disabled. Phases count as the objectives number them, a Chronicled card's own included, so a
+      weapon card left on its own phase after its character card uses up the one phase; "Same phase"
+      gives it back. Before it is first featured it can be None on any number of phases.
+    - A phase is one version, so its cards share None or Off-banner: after a None, Off-banner is
+      disabled on the rest of that phase.
+    - A None that was set wins over an Off-banner that is only the default: the cards before it read
+      None. An Off-banner that was set wins over a None after it.
+    - Setting a role never changes a card before it. Chronicled rows stay out of this.
+  - On a character, "New this version" sets every other row to None, for its debut version; those from
+    the second phase after it is featured still read Off-banner. Before that limit it was called
+    "Only when featured". The hint reads "A new 4★ drops off-banner only from the next version."
   - Validation: Featured only on a card of the item's type, and never on a Chronicled card. At most
     3 tracked items featured on one character card, or 5 on a weapon card.
   - Phase 12: a character card on the phase of an earlier one shows that card's role, read-only:

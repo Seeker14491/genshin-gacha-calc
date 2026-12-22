@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { CURRENCY_SOURCES, DEFAULT_COUNTER2_WIN, validatePlan } from '#lib/engine/index.js';
 import {
 	budgetView,
+	characterPhaseLinks,
 	counter2Setting,
 	defaultPlan,
 	fourStarRole,
+	fourStarRoles,
 	MAX_BUDGET_AMOUNT,
 	MAX_BUDGET_PARTS,
 	MAX_FOUR_STARS,
@@ -32,6 +34,7 @@ import {
 	type UiPlan,
 	type UiWeapon
 } from './schema';
+import { PlanStore } from './plan.svelte.js';
 
 function withWeapons(...ws: Partial<UiWeapon>[]): UiPlan {
 	const p = defaultPlan();
@@ -341,6 +344,13 @@ describe('budget from currency', () => {
 		// A role a card can't take falls back to the default; a fourth featured character is an error.
 		p.fourStars[0].roles = { [r.id]: 'featured' as never };
 		expect(fourStarRole(p, p.fourStars[0], 2)).toBe('none');
+		// So does Featured on the other type's banner, which no row could undo.
+		for (const [type, id, i] of [['character', w.id, 1] as const, ['weapon', c.id, 0] as const]) {
+			p.fourStars = [{ ...newFourStar(), id: 'x', type, roles: { [id]: 'featured' } }];
+			expect(fourStarRole(p, p.fourStars[0], i)).toBe('off-banner');
+			expect(validatePlan(toPlanInput(p))).toEqual([]);
+			expect(sanitizePlan(JSON.parse(JSON.stringify(p))).fourStars[0].roles).toEqual({});
+		}
 		p.fourStars = ['a', 'b', 'c', 'd'].map((id) => ({ ...newFourStar(), id }));
 		expect(validatePlan(toPlanInput(p)).map((i) => `${i.path}:${i.code}`)).toEqual([
 			'fourStars.3.roles.0:four-star-featured-count'
@@ -422,9 +432,10 @@ describe('budget from currency', () => {
 		p.budget.starglitter.on = false;
 		p.fourStars = [{ ...newFourStar(), id: 'x', roles: { [a.id]: 'none', [b.id]: 'featured' } }];
 		expect(sent()).toEqual([false, false, true, false]);
+		// The weapon card between them, on the same phase, is None too.
 		expect([0, 1, 2, 3].map((i) => fourStarRole(p, p.fourStars[0], i))).toEqual([
 			'none',
-			'off-banner',
+			'none',
 			'none',
 			'off-banner'
 		]);
@@ -503,7 +514,7 @@ describe('budget from currency', () => {
 			true
 		);
 		expect(toPlanInput(got).fourStars!.map((f) => f.roles)).toEqual([
-			{ [a]: 'none', [b]: 'off-banner', c: 'none' },
+			{ [a]: 'none', [b]: 'none', c: 'none' },
 			{ [a]: 'none', [b]: 'none', c: 'none' }
 		]);
 	});
@@ -977,14 +988,218 @@ describe('phases', () => {
 			'a x b-c = none featured none none'
 		);
 		// a dropped into a phase ahead of its first character card reads that phase's role, and b,
-		// left first on a's, reads a's as it was.
+		// left first on a's, reads a's as it was. The weapon card, unset, comes before that None.
 		const into = (l: UiObjective[], f: UiFourStar[]) => moveObjective(l, 2, 1, f);
 		expect(roles('w-c a-b', { c: 'featured', a: 'none', b: 'off-banner' }, into)).toBe(
-			'w-a-c b = off-banner featured featured none'
+			'w-a-c b = none featured featured none'
 		);
 		// A phase moved whole keeps its first card.
 		const whole = (l: UiObjective[]) => movePhase(l, 1, 0);
 		expect(roles('x a-b', set, whole)).toBe('a-b x = featured featured none');
+	});
+});
+
+describe('a tracked 4★ character is None up to some phase, then off-banner for good', () => {
+	type Set = Record<string, 'featured' | 'off-banner' | 'none' | 'in-list'>;
+	/**
+	 * Character cards named by letter, but `v` and `w` weapon cards and `r` a Chronicled one, a `-`
+	 * joining a card to the one before; with one tracked character, the roles in `set` by card.
+	 */
+	function planOf(spec: string, set: Set): UiPlan {
+		const p = defaultPlan();
+		p.objectives = [...spec.matchAll(/(-?)(\w)/g)].map(([, join, id]) => {
+			const o =
+				id === 'r' ? newChronicled() : 'vw'.includes(id) ? newWeapon() : (newCharacter() as object);
+			return { ...o, id, phaseJoined: join === '-' } as UiObjective;
+		});
+		p.fourStars = [{ ...newFourStar(), id: 'x', roles: { ...set } }];
+		return p;
+	}
+	const rows = (p: UiPlan) => fourStarRoles(p, p.fourStars[0]);
+	const read = (p: UiPlan) =>
+		rows(p)
+			.map((r) => r.role)
+			.join(' ');
+	/**
+	 * Whether these roles, by card, can happen on Event cards: no None after an Off-banner or beside one
+	 * on a phase, nor two phases or more after a Featured one.
+	 */
+	function possible(p: UiPlan, roles: (string | undefined)[]): boolean {
+		const phase = phaseOf(p.objectives);
+		return roles.every(
+			(a, i) =>
+				a !== 'none' ||
+				roles.every(
+					(b, j) =>
+						(b !== 'off-banner' || (j > i && phase[j] !== phase[i])) &&
+						(b !== 'featured' || phase[i] <= phase[j] + 1)
+				)
+		);
+	}
+	const happens = (p: UiPlan) =>
+		possible(
+			p,
+			rows(p).map((r) => r.role)
+		);
+	/** Every plan of up to four cards of the two Event kinds, joined and set in every way. */
+	function* plans(): Generator<[string, Set]> {
+		const roles = [undefined, 'featured', 'off-banner', 'none'] as const;
+		for (let n = 1; n <= 4; n++)
+			for (let kinds = 0; kinds < 2 ** n; kinds++) {
+				// At most two weapon cards: `v` and `w`.
+				const ids = [...'abcd'.slice(0, n)];
+				const weapons = ids.flatMap((_, i) => ((kinds >> i) & 1 ? [i] : []));
+				if (weapons.length > 2) continue;
+				weapons.forEach((i, k) => (ids[i] = 'vw'[k]));
+				for (let joins = 0; joins < 2 ** (n - 1); joins++) {
+					const spec = ids
+						.map((id, i) => (i === 0 ? '' : (joins >> (i - 1)) & 1 ? '-' : ' ') + id)
+						.join('');
+					for (let k = 0; k < 4 ** n; k++) {
+						const set: Set = {};
+						ids.forEach((id, i) => {
+							const role = roles[(k >> (2 * i)) & 3];
+							if (role) set[id] = role;
+						});
+						yield [spec, set];
+					}
+				}
+			}
+	}
+
+	it('whatever is set, joined, moved or removed', () => {
+		const wrong: unknown[] = [];
+		for (const [spec, set] of plans()) {
+			const p = planOf(spec, set);
+			if (!happens(p)) wrong.push([spec, set, read(p)]);
+			const n = p.objectives.length;
+			for (let from = 0; from < n; from++)
+				for (let to = 0; to < n; to++) {
+					const q = planOf(spec, set);
+					// Moving a card onto itself stands for removing it.
+					if (from === to) removeObjective(q.objectives, from, q.fourStars);
+					else moveObjective(q.objectives, from, to, q.fourStars);
+					if (!happens(q)) wrong.push([spec, set, from, to, read(q)]);
+				}
+		}
+		expect(wrong.slice(0, 5)).toEqual([]);
+	});
+
+	it('and reads what is set wherever that can happen', () => {
+		const wrong: unknown[] = [];
+		for (const [spec, set] of plans()) {
+			const p = planOf(spec, set);
+			const links = characterPhaseLinks(p.objectives);
+			const own = p.objectives.map((o, i) => (links[i] < 0 ? set[o.id] : undefined));
+			// Featured on a weapon card is no role of a character's.
+			if (own.some((r, i) => r === 'featured' && p.objectives[i].kind === 'weapon')) continue;
+			// The first character card is Featured unless something else is set.
+			const first = p.objectives.findIndex((o) => o.kind === 'character');
+			const asked = own.map((r, i) => r ?? (i === first ? 'featured' : undefined));
+			const got = rows(p).map((r) => r.role);
+			if (possible(p, asked) && own.some((r, i) => r && r !== got[i]))
+				wrong.push([spec, set, read(p)]);
+		}
+		expect(wrong.slice(0, 5)).toEqual([]);
+	});
+
+	it('offers only roles that can be set, leaving the cards before as they were', () => {
+		const wrong: unknown[] = [];
+		const store = new PlanStore();
+		for (const [spec, set] of plans()) {
+			// Featured on a weapon card is never set on a character, nor loaded.
+			if (set.v === 'featured' || set.w === 'featured') continue;
+			const p = planOf(spec, set);
+			const links = characterPhaseLinks(p.objectives);
+			const before = rows(p);
+			p.objectives.forEach((o, i) => {
+				if (links[i] >= 0) return;
+				for (const role of ['featured', 'off-banner', 'none'] as const) {
+					if (role === before[i].blocked || (role === 'featured' && o.kind === 'weapon')) continue;
+					store.plan = planOf(spec, set);
+					store.setFourStarRole(0, i, role);
+					const after = rows(store.plan);
+					if (after[i].role !== role || before.some((r, j) => j < i && r.role !== after[j].role))
+						wrong.push([spec, set, i, role, read(p), read(store.plan)]);
+				}
+			});
+		}
+		expect(wrong.slice(0, 5)).toEqual([]);
+	});
+
+	it('blocks None after an Off-banner card, until that one changes', () => {
+		const p = planOf('a b c', { a: 'none', b: 'none', c: 'none' });
+		const f = p.fourStars[0];
+		expect(read(p)).toBe('none none none');
+		expect(rows(p).map((r) => r.blocked)).toEqual([null, null, null]);
+		f.roles.b = 'off-banner';
+		expect(read(p)).toBe('none off-banner off-banner');
+		expect(rows(p).map((r) => r.blocked)).toEqual([null, null, 'none']);
+		// A later card can still feature it.
+		f.roles.c = 'featured';
+		expect(rows(p)[2]).toEqual({ role: 'featured', blocked: 'none' });
+		// What was set on c is kept, and read again once it can be.
+		f.roles.c = 'none';
+		f.roles.b = 'none';
+		expect(read(p)).toBe('none none none');
+	});
+
+	it('is None no later than the phase after the first that features it', () => {
+		const none = { b: 'none', c: 'none', d: 'none', w: 'none' } as const;
+		// The debut version's other phase, but not a third one.
+		const p = planOf('a b c', none);
+		expect(read(p)).toBe('featured none off-banner');
+		expect(rows(p).map((r) => r.blocked)).toEqual([null, null, 'none']);
+		// Phases count, not cards: the first one's weapon card and both of the second's can be None.
+		expect(read(planOf('a-w b c', none))).toBe('featured none none off-banner');
+		expect(read(planOf('a b-w c', none))).toBe('featured none none off-banner');
+		// Joining two cards brings a None back within reach, and splitting them takes it out.
+		const q = planOf('a w b', none);
+		expect(read(q)).toBe('featured none off-banner');
+		q.objectives[1].phaseJoined = true;
+		expect(read(q)).toBe('featured none none');
+		// Before it is first featured it can be None on any number; a rerun doesn't start over.
+		expect(read(planOf('a b c d', { ...none, a: 'none', c: 'featured' }))).toBe(
+			'none none featured none'
+		);
+		expect(read(planOf('a b c d', { ...none, b: 'featured' }))).toBe(
+			'featured featured off-banner off-banner'
+		);
+		// A None out of reach doesn't make the cards before it None either.
+		expect(read(planOf('a b c', { c: 'none' }))).toBe('featured off-banner off-banner');
+		// A Chronicled Wish on a phase of its own is a phase too.
+		expect(read(planOf('a r b', none))).toBe('featured none off-banner');
+		expect(read(planOf('a-r b', none))).toBe('featured none none');
+	});
+
+	it('takes a None that was set over an Off-banner that was not', () => {
+		expect(read(planOf('w a b', { b: 'none' }))).toBe('none featured none');
+		expect(read(planOf('w a b', { w: 'off-banner', b: 'none' }))).toBe(
+			'off-banner featured off-banner'
+		);
+		// v's Off-banner isn't read beside a's None, so it doesn't stand in the way of c's.
+		expect(read(planOf('a-v w c', { a: 'none', v: 'off-banner', c: 'none' }))).toBe(
+			'none none none none'
+		);
+	});
+
+	it('shares None or Off-banner across a phase, whose cards are of one version', () => {
+		expect(rows(planOf('a-w b', { a: 'none' }))).toEqual([
+			{ role: 'none', blocked: null },
+			{ role: 'none', blocked: 'off-banner' },
+			{ role: 'off-banner', blocked: null }
+		]);
+		expect(read(planOf('a-w b', { a: 'featured', w: 'none' }))).toBe('featured none off-banner');
+		expect(read(planOf('w-a b', { w: 'off-banner', a: 'none' }))).toBe(
+			'off-banner off-banner off-banner'
+		);
+	});
+
+	it('leaves a Chronicled Wish’s list out of it', () => {
+		const p = planOf('a r b r', { a: 'off-banner', r: 'none' });
+		expect(rows(p)[1]).toEqual({ role: 'none', blocked: null });
+		expect(read(planOf('r a b', { r: 'in-list', a: 'none' }))).toBe('in-list none off-banner');
+		expect(read(planOf('a-r-b', { a: 'none', r: 'in-list' }))).toBe('none in-list none');
 	});
 });
 
