@@ -482,7 +482,9 @@ export function* fourStarCopies(plan: NormalizedPlan, cache?: PlanCache): FourSt
 		const b = bannerOf(o);
 		return [b, banners.get(b)!.indexOf(i)];
 	});
-	for (let k = 0; k < fourStars.length; k++) {
+	// The highest cap first: its counts then answer every other item with the same shares.
+	const byCap = fourStars.map((_, k) => k).sort((x, y) => fourStars[y].cap - fourStars[x].cap);
+	for (const k of byCap) {
 		const f = fourStars[k];
 		const { cap } = f;
 		// A weapon's by the five, so that asking for one copy more seldom counts them all again.

@@ -299,12 +299,13 @@ export class PlanStore {
 		this.plan.fourStars.splice(index, 1);
 	}
 
-	/** Another type is another item: its roles and copies go back to the defaults. */
+	/** Another type is another item: all but its name goes back to the defaults. */
 	setFourStarType(index: number, type: FourStarType): void {
 		const f = this.plan.fourStars[index];
 		if (f.type === type) return;
 		f.type = type;
 		f.roles = {};
+		f.limited = false;
 		f.copies = COPY_CAP.weapon;
 	}
 
@@ -313,8 +314,8 @@ export class PlanStore {
 	}
 
 	/**
-	 * "Only when featured": None everywhere it isn't featured, for a limited weapon or a character in
-	 * its debut version.
+	 * "Only when featured": None everywhere it isn't featured, for a character in its debut version. A
+	 * weapon that never drops off-banner is `limited` instead.
 	 */
 	onlyWhenFeatured(index: number): void {
 		const f = this.plan.fourStars[index];

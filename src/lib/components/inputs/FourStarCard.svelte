@@ -1,6 +1,6 @@
 <script lang="ts">
 	// One tracked 4★ (PLAN.md §1.8, §4.2): its name, Character | Weapon, a weapon's copies to count up
-	// to, and its role on each objective, which says where its copies come from.
+	// to and pool, and its role on each objective, which says where its copies come from.
 	import {
 		FOUR_STAR_ROLES,
 		fourStarName,
@@ -47,17 +47,25 @@
 		chronicled: 'Chronicled Wish'
 	};
 
-	/** An Event Wish features 4★s of its own type only. */
+	/**
+	 * An Event Wish features 4★s of its own type only. Where it doesn't feature a weapon, that weapon's
+	 * pool settles whether it drops, so the row offers only that role. A standard weapon is in every
+	 * Chronicled Wish's list (PLAN.md §1.8), so its row there is locked.
+	 */
 	function options(i: number) {
 		const kind = objectives[i].kind;
-		return FOUR_STAR_ROLES[kind].map((r) => {
-			const other = r === 'featured' && kind !== f.type;
-			return {
-				value: r,
-				label: LABEL[r],
-				disabled: other,
-				title: other ? `A ${WISH[kind]} Wish features 4★ ${kind}s only` : undefined
-			};
+		const never = f.limited ? 'off-banner' : 'none';
+		const roles = FOUR_STAR_ROLES[kind].filter(
+			(r) => f.type === 'character' || kind === 'chronicled' || r !== never
+		);
+		return roles.map((r) => {
+			const why =
+				r === 'featured' && kind !== f.type
+					? `A ${WISH[kind]} Wish features 4★ ${kind}s only`
+					: r === 'none' && kind === 'chronicled' && f.type === 'weapon' && !f.limited
+						? 'Every Chronicled Wish so far has listed all the standard 4★ weapons'
+						: undefined;
+			return { value: r, label: LABEL[r], disabled: why !== undefined, title: why };
 		});
 	}
 	const featuredSomewhere = $derived(
@@ -112,6 +120,17 @@
 			max={WEAPON_COPIES_RANGE[1]}
 			issues={store.issuesAt(`${path}.copies`)}
 		/>
+		<Segmented
+			legend="Weapon pool"
+			size="sm"
+			bind:value={
+				() => (f.limited ? 'limited' : 'standard'), (pool) => (f.limited = pool === 'limited')
+			}
+			options={[
+				{ value: 'standard', label: 'Standard' },
+				{ value: 'limited', label: 'Limited' }
+			]}
+		/>
 	{/if}
 	{#if objectives.length}
 		<ul class="space-y-2.5">
@@ -142,20 +161,22 @@
 				</li>
 			{/each}
 		</ul>
-		<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-			<button
-				type="button"
-				class="btn px-2 py-1 text-xs"
-				disabled={!featuredSomewhere}
-				title={featuredSomewhere ? undefined : 'No objective features it'}
-				onclick={() => store.onlyWhenFeatured(index)}
-			>
-				Only when featured
-			</button>
-			<span class="text-xs text-muted">
-				New this version? It drops off-banner only from the next one.
-			</span>
-		</div>
+		{#if f.type === 'character'}
+			<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+				<button
+					type="button"
+					class="btn px-2 py-1 text-xs"
+					disabled={!featuredSomewhere}
+					title={featuredSomewhere ? undefined : 'No objective features it'}
+					onclick={() => store.onlyWhenFeatured(index)}
+				>
+					Only when featured
+				</button>
+				<span class="text-xs text-muted">
+					New this version? It drops off-banner only from the next one.
+				</span>
+			</div>
+		{/if}
 	{:else}
 		<p class="text-xs text-muted">Its copies come from your objectives' pulls: add one above.</p>
 	{/if}

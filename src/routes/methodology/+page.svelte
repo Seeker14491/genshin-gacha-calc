@@ -965,9 +965,9 @@
 					<p>
 						Default Event pools reflect version {EVENT_POOL.asOf}: {eventPool.standard5} standard 5★s,
 						{eventPool.characters4} 4★ characters (excluding Amber, Kaeya, and Lisa, who aren't on Event
-						Wishes), and {eventPool.weapons4} standard 4★ weapons. Chronicled defaults match Dewlit Tranquility
-						({chronPool.characters5 - 1} other 5★ characters and {chronPool.characters4} 4★ characters).
-						All pool sizes can be adjusted in the planner as new characters release.
+						Wishes), and {eventPool.weapons4} standard 4★ weapons. Chronicled defaults match Names Forged
+						Beneath Blazing Skies ({chronPool.characters5 - 1} other 5★ characters and {chronPool.characters4}
+						4★ characters). All pool sizes can be adjusted in the planner as new characters release.
 					</p>
 					<p>
 						Each row shows the largest difference between Starglitter mode and a pull-by-pull
@@ -1035,8 +1035,10 @@
 					non-featured standard weapons on Weapon banners).
 				</li>
 				<li>
-					<strong>In this wish (Chronicled):</strong> half of all 4★ drops are characters from that wish's
-					list and half are 4★ weapons, equally likely within each group.
+					<strong>In this wish (Chronicled):</strong> half of all 4★ drops are characters from that
+					wish's list and half are 4★ weapons, equally likely within each group. Every wish so far
+					has listed all
+					{eventPool.weapons4} standard weapons, plus limited ones from its region on most.
 				</li>
 			</ul>
 			<h3>What typical numbers look like</h3>

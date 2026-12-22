@@ -210,16 +210,16 @@ export const FOUR_STAR: Readonly<
  * Item is one of the path's other 5★ items, so a card with several targets reads the count of its
  * type, and so does Starglitter mode on a character path (a miss pays by ownership). Starglitter
  * mode also needs the 4★ characters, which pay by ownership in the wish's list, and a tracked 4★
- * weapon the 4★ weapons (PLAN.md §1.8). The default is Dewlit Tranquility (Luna VI), the latest
- * Chronicled Wish: 5 characters and 5 weapons; the 7.2 one also has 5 characters. Others: Ode to
- * the Dawn Breeze 6 characters, 10–11 weapons and 12–13 4★ characters, Remembrance of Jade and
+ * weapon the 4★ weapons (PLAN.md §1.8). The default is Names Forged Beneath Blazing Skies (7.2), the
+ * latest Chronicled Wish: 5 characters and 5 weapons, 4 4★ characters and 23 4★ weapons. Others:
+ * Dewlit Tranquility the same but 22 4★ weapons, Ode to the Dawn Breeze 6 characters, 10–11 weapons and 12–13 4★ characters, Remembrance of Jade and
  * Stone 7, 9 and 10, Thunder Rends the Plains on High 8, 8 and 7, Roving Chalice of Dewgrass 6
  * characters and 7 4★ characters, and the Lightrace Wish Heavenlit Prophecy 5 characters and 50 4★
- * characters. Their 4★ weapons are the 18 standard ones and the region's: 20–22 on the wishes
- * Paimon.moe has published, 22 on Dewlit Tranquility (`research/chronicled_fourstar.py`).
+ * characters. Their 4★ weapons are the 18 standard ones, on every wish so far, and up to 5 of the
+ * region's limited ones: 20–23, and just the 18 on the Lightrace Wish.
  */
 export const CHRONICLED_POOL = {
-	default: { characters5: 5, weapons5: 5, characters4: 4, weapons4: 22 },
+	default: { characters5: 5, weapons5: 5, characters4: 4, weapons4: 23 },
 	/** Allowed inputs: a 5★ other than the Designated Item needs a second 5★ item. */
 	range: { characters5: [2, 20], weapons5: [2, 20], characters4: [1, 99], weapons4: [1, 99] }
 } as const;

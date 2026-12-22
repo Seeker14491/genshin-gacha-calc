@@ -167,6 +167,12 @@ export interface UiFourStar {
 	type: FourStarType;
 	/** Roles set by objective id; any other objective takes the default (`fourStarRole`). */
 	roles: Record<string, FourStarRole>;
+	/**
+	 * A limited weapon, which drops only where an Event Wish features it or a Chronicled Wish lists it;
+	 * a standard one drops on every wish (PLAN.md §1.8). Kept here rather than read off the roles, so that no two
+	 * objectives can disagree about it. Not read on a character.
+	 */
+	limited: boolean;
 	/** A weapon's copies to count up to, past R5 for more than one of it. Not read on a character. */
 	copies: number | null;
 }
@@ -283,7 +289,14 @@ export function maxChronicledTargets(o: UiChronicled): number {
 }
 
 export function newFourStar(taken: Iterable<string> = []): UiFourStar {
-	return { id: newId(taken), name: '', type: 'character', roles: {}, copies: COPY_CAP.weapon };
+	return {
+		id: newId(taken),
+		name: '',
+		type: 'character',
+		roles: {},
+		limited: false,
+		copies: COPY_CAP.weapon
+	};
 }
 
 const ALL_CURRENCY = Object.fromEntries(CURRENCY_SOURCES.map((s) => [s, true])) as Record<
@@ -510,7 +523,8 @@ export function removeObjective(
 /**
  * A tracked 4★'s role on objective `index`: as set, else the default (PLAN.md §4.2). A character
  * card on the same phase as an earlier one features the same 4★s, so it takes that card's role
- * (`characterPhaseLinks`).
+ * (`characterPhaseLinks`). Whatever is set, a standard weapon is off-banner on an Event Wish that
+ * doesn't feature it and in every Chronicled Wish's list, and a limited one is never off-banner.
  */
 export function fourStarRole(plan: UiPlan, f: UiFourStar, index: number): FourStarRole {
 	const link = characterPhaseLinks(plan.objectives)[index];
@@ -519,12 +533,19 @@ export function fourStarRole(plan: UiPlan, f: UiFourStar, index: number): FourSt
 	// A plain read, which the state proxy tracks even before the role is set (`Object.hasOwn` isn't
 	// tracked for a missing key). What an id inherits from Object is no role, so it can't pass.
 	const set = f.roles[o.id];
-	if (set && FOUR_STAR_ROLES[o.kind].includes(set)) return set;
-	return defaultFourStarRole(
-		plan.objectives.map((x) => x.kind),
-		index,
-		f.type
-	);
+	const role =
+		set && FOUR_STAR_ROLES[o.kind].includes(set)
+			? set
+			: defaultFourStarRole(
+					plan.objectives.map((x) => x.kind),
+					index,
+					f.type
+				);
+	if (f.type === 'weapon' && role !== 'featured') {
+		if (!f.limited) return o.kind === 'chronicled' ? 'in-list' : 'off-banner';
+		if (o.kind !== 'chronicled') return 'none';
+	}
+	return role;
 }
 
 /** Whether a tracked 4★ of `type` is in the list of the Chronicled objective at `index`. */
@@ -1149,7 +1170,9 @@ function sanitizeFourStarStart(raw: unknown): UiFourStarStart {
 
 /**
  * Tracked 4★s, with roles kept only for the plan's objectives and valid on their kind, following
- * the objectives whose ids were replaced (`renamed`).
+ * the objectives whose ids were replaced (`renamed`). A weapon saved before `limited` is limited if
+ * any Event Wish was set to None, which only a limited one can be; its other roles then follow. So
+ * is one set to None on a Chronicled Wish, unless it dropped off-banner on an Event Wish.
  */
 function sanitizeFourStars(
 	raw: unknown,
@@ -1157,6 +1180,8 @@ function sanitizeFourStars(
 	renamed: Map<string, string>
 ): UiFourStar[] {
 	const kinds = new Map(objectives.map((o) => [o.id, o.kind]));
+	const order = objectives.map((o) => o.kind);
+	const links = characterPhaseLinks(objectives);
 	const out: UiFourStar[] = [];
 	const ids = new Set<string>();
 	for (const x of Array.isArray(raw) ? raw : []) {
@@ -1171,11 +1196,27 @@ function sanitizeFourStars(
 			if (kind && (FOUR_STAR_ROLES[kind] as readonly unknown[]).includes(role))
 				roles[objective] = role as FourStarRole;
 		}
+		const type = oneOf(x.type, ['character', 'weapon'] as const, 'character');
+		// A role set on a linked card was never read (`fourStarRole`), so it says nothing here.
+		const read = objectives.flatMap((o, i) =>
+			links[i] < 0
+				? [
+						{
+							event: o.kind !== 'chronicled',
+							set: roles[o.id],
+							default: defaultFourStarRole(order, i, type)
+						}
+					]
+				: []
+		);
+		const dropsNowhereElse = read.every((r) => !r.event || (r.set ?? r.default) === 'featured');
+		const wasLimited = read.some((r) => r.set === 'none' && (r.event || dropsNowhereElse));
 		out.push({
 			id,
 			name: str(x.name),
-			type: oneOf(x.type, ['character', 'weapon'] as const, 'character'),
+			type,
 			roles,
+			limited: type === 'weapon' && bool(x.limited, wasLimited),
 			// Plans saved before weapons could count past R5 have none.
 			copies: numOrNull(x.copies, COPY_CAP.weapon)
 		});

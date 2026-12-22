@@ -5,6 +5,7 @@ import {
 	newBudgetPart,
 	newCharacter,
 	newChronicled,
+	newFourStar,
 	newWeapon,
 	toPlanInput,
 	type UiPlan
@@ -150,7 +151,7 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(got.pools).toEqual(p.pools);
 		expect(samePlan(got, p)).toBe(true);
 		p.budget.starglitter.on = false;
-		p.fourStars = [{ id: 'x', name: 'Bennett', type: 'character', roles: {}, copies: 5 }];
+		p.fourStars = [{ ...newFourStar(), id: 'x', name: 'Bennett' }];
 		got = decodeShare(encodeShare(p), defaultPlan())!;
 		expect(got.pools).toEqual(p.pools);
 		p.pools = null;
@@ -251,9 +252,10 @@ describe('share links (PLAN.md §4.4)', () => {
 		p.fourStars = [
 			{
 				id: 'x',
-				name: 'Favonius Sword',
+				name: 'The Alley Flash',
 				type: 'weapon',
 				roles: { [p.objectives[1].id]: 'none' },
+				limited: true,
 				copies: 5
 			}
 		];
@@ -268,6 +270,15 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(json()).toContain('"copies":15');
 		expect(decodeShare(encodeShare(p), reader)!.fourStars).toEqual(p.fourStars);
 		expect(samePlan(got, p)).toBe(false);
+		// Whether it is limited, even with no role that shows it. A character has no such setting.
+		for (const limited of [true, false]) {
+			p.fourStars = [{ ...newFourStar(), id: 'x', type: 'weapon', limited }];
+			got = decodeShare(encodeShare(p), reader)!;
+			expect(got.fourStars).toEqual(p.fourStars);
+		}
+		expect(json()).toContain('"limited":false');
+		p.fourStars = [{ ...newFourStar(), id: 'x' }];
+		expect(json()).not.toContain('limited');
 	});
 
 	it('leave out the starting state of banners without an objective, and keep the reader’s', () => {
@@ -287,7 +298,7 @@ describe('share links (PLAN.md §4.4)', () => {
 		expect(got.start.chronicled).toEqual(reader.start.chronicled);
 		expect(samePlan(got, p)).toBe(true);
 		// Tracking a 4★ brings no other banner in.
-		p.fourStars = [{ id: 'x', name: 'Favonius Sword', type: 'weapon', roles: {}, copies: 5 }];
+		p.fourStars = [{ ...newFourStar(), id: 'x', name: 'Favonius Sword', type: 'weapon' }];
 		expect(decodeShare(encodeShare(p), reader)!.start.character).toEqual(reader.start.character);
 	});
 

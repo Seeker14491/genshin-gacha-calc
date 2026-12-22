@@ -280,11 +280,13 @@
 				{/if}
 			</div>
 			<p class="text-xs text-muted">
-				{#if shows.items5 && o.path === 'weapon'}Dewlit Tranquility has 5 5★ weapons.{/if}
-				{#if shows.characters4 || (shows.items5 && o.path === 'character')}Dewlit Tranquility has 5
-					and 4 characters, Ode to the Dawn Breeze 6 and 13, the Lightrace Wish Heavenlit Prophecy 5
-					and 50.{/if}
-				{#if shows.weapons4}Past wishes had 20 to 22 4★ weapons; count them in the wish's Details.{/if}
+				{#if shows.items5 && o.path === 'weapon'}Names Forged Beneath Blazing Skies has 5 5★
+					weapons.{/if}
+				{#if shows.characters4 || (shows.items5 && o.path === 'character')}Names Forged Beneath
+					Blazing Skies has 5 and 4 characters, Ode to the Dawn Breeze 6 and 13, the Lightrace Wish
+					Heavenlit Prophecy 5 and 50.{/if}
+				{#if shows.weapons4}Past wishes had 18 to 23 4★ weapons, the 18 standard ones included;
+					count them in the wish's Details.{/if}
 			</p>
 			{#if payback !== null}
 				<p class="text-xs text-muted" aria-live="polite">

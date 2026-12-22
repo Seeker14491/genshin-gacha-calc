@@ -94,7 +94,9 @@ test('a tracked 4★ shows its expected copies at the gold line and by plan end'
 	await expect(page.getByRole('switch', { name: 'Enter my 4★ pity' })).toHaveCount(0);
 });
 
-test('4★ roles follow the type, the featured count and "Only when featured"', async ({ page }) => {
+test('4★ roles follow the type, the weapon pool, the featured count and "Only when featured"', async ({
+	page
+}) => {
 	await open(page);
 	await page.getByRole('button', { name: '+ Weapon' }).click();
 	await page.getByRole('button', { name: '+ 4★' }).click();
@@ -103,6 +105,12 @@ test('4★ roles follow the type, the featured count and "Only when featured"', 
 	await expect(roleOf(page, C, 'Featured')).toBeChecked();
 	await expect(roleOf(page, W, 'Off-banner')).toBeChecked();
 	await expect(roleOf(page, W, 'Featured')).toBeDisabled();
+	// A character in its debut version, then back.
+	const debut = fourStars(page).getByRole('button', { name: 'Only when featured' });
+	const pool = fourStars(page).getByRole('group', { name: 'Weapon pool' });
+	await expect(pool).toHaveCount(0);
+	await debut.click();
+	await expect(roleOf(page, W, 'None')).toBeChecked();
 
 	// Another type is another item: the defaults follow it.
 	await fourStars(page)
@@ -112,9 +120,25 @@ test('4★ roles follow the type, the featured count and "Only when featured"', 
 	await expect(roleOf(page, C, 'Off-banner')).toBeChecked();
 	await expect(roleOf(page, C, 'Featured')).toBeDisabled();
 	await expect(roleOf(page, W, 'Featured')).toBeChecked();
-	await fourStars(page).getByRole('button', { name: 'Only when featured' }).click();
+	await expect(debut).toHaveCount(0);
+
+	// A standard weapon always drops off-banner and a limited one never, on every card alike.
+	await expect(pool.getByRole('radio', { name: 'Standard' })).toBeChecked();
+	await expect(roleOf(page, C, 'None')).toHaveCount(0);
+	await expect(roleOf(page, W, 'None')).toHaveCount(0);
+	await pool.getByText('Limited').click();
 	await expect(roleOf(page, C, 'None')).toBeChecked();
+	await expect(roleOf(page, C, 'Off-banner')).toHaveCount(0);
+	await expect(roleOf(page, W, 'Off-banner')).toHaveCount(0);
 	await expect(roleOf(page, W, 'Featured')).toBeChecked();
+	await page.getByRole('button', { name: '+ Character' }).click();
+	const D = '3. Character 3 · Character Event';
+	await expect(roleOf(page, D, 'None')).toBeChecked();
+	await fourStars(page).getByRole('group', { name: W }).getByText('None').click();
+	await expect(roleOf(page, W, 'None')).toBeChecked();
+	await pool.getByText('Standard').click();
+	for (const card of [C, W, D]) await expect(roleOf(page, card, 'Off-banner')).toBeChecked();
+	await page.getByRole('button', { name: 'Remove Character 3' }).click();
 
 	// Four characters featured on a banner that features three.
 	for (let i = 0; i < 4; i++) await page.getByRole('button', { name: '+ 4★' }).click();
@@ -147,11 +171,22 @@ test('a 4★ in a Chronicled Wish asks for its list, and the Event pools show ou
 		.getByText('Weapon')
 		.click();
 	const R = '2. Character 2 · Chronicled Wish';
-	await expect(roleOf(page, R, 'None')).toBeChecked();
 	const wishWeapons = page.getByRole('spinbutton', { name: '4★ weapons', exact: true });
+	const pool = fourStars(page).getByRole('group', { name: 'Weapon pool' });
+	// A standard weapon is in every wish's list; only a limited one has a choice.
+	await expect(roleOf(page, R, 'In this wish')).toBeChecked();
+	await expect(roleOf(page, R, 'None')).toBeDisabled();
+	await expect(wishWeapons).toHaveValue('23');
+	await pool.getByText('Limited').click();
+	await expect(roleOf(page, R, 'None')).toBeChecked();
+	await expect(roleOf(page, R, 'In this wish')).toBeEnabled();
 	await expect(wishWeapons).toHaveCount(0);
 	await fourStars(page).getByRole('group', { name: R }).getByText('In this wish').click();
-	await expect(wishWeapons).toHaveValue('22');
+	await expect(wishWeapons).toHaveValue('23');
+	await fourStars(page).getByRole('group', { name: R }).getByText('None').click();
+	await pool.getByText('Standard').click();
+	await expect(roleOf(page, R, 'In this wish')).toBeChecked();
+	await expect(roleOf(page, R, 'None')).toBeDisabled();
 
 	// Copies by objective scale with one over the pool sizes.
 	await showInputs(page, 'Budget');
@@ -170,10 +205,10 @@ test('a 4★ in a Chronicled Wish asks for its list, and the Event pools show ou
 	await expect(item).toContainText("Character 2 (in the wish's list)");
 	const [, offBanner, , inList] = await byObjective();
 	await showInputs(page, 'Objectives');
-	await wishWeapons.fill('11');
+	await wishWeapons.fill('46');
 	await expect
-		.poll(async () => Math.abs((await byObjective())[3] - 2 * inList))
-		.toBeLessThanOrEqual(shown(2 * inList));
+		.poll(async () => Math.abs((await byObjective())[3] - inList / 2))
+		.toBeLessThanOrEqual(shown(inList / 2));
 
 	await fourStars(page).getByText('Advanced: Event pools').click();
 	const standard = page.getByRole('spinbutton', { name: 'Standard 4★ weapons' });

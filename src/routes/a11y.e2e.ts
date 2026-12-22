@@ -138,11 +138,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
 				.getByRole('group', { name: 'Type of 4★ character 2' })
 				.getByText('Weapon')
 				.click();
-			await fourStars
-				.getByRole('group', { name: '3. Character 3 · Chronicled Wish' })
-				.last()
-				.getByText('In this wish')
-				.click();
+			// A standard weapon is in every Chronicled Wish's list.
+			await expect(
+				fourStars
+					.getByRole('group', { name: '3. Character 3 · Chronicled Wish' })
+					.last()
+					.getByRole('radio', { name: 'In this wish' })
+			).toBeChecked();
 			await showInputs(page, 'Starting state');
 			const known = page.getByRole('switch', { name: 'Enter my 4★ pity' });
 			await expect(known).toHaveCount(3);

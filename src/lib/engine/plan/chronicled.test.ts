@@ -282,7 +282,7 @@ describe('Chronicled input checks', () => {
 			characters5: 5,
 			weapons5: 5,
 			characters4: 4,
-			weapons4: 22
+			weapons4: 23
 		});
 	});
 });

@@ -302,7 +302,7 @@ describe('budget from currency', () => {
 
 		p.fourStars = [
 			{ ...newFourStar(), id: 'x', name: 'Xiangling' },
-			{ ...newFourStar(), id: 'y', type: 'weapon', roles: { [w.id]: 'none', [r.id]: 'in-list' } }
+			{ ...newFourStar(), id: 'y', type: 'weapon', limited: true, roles: { [r.id]: 'in-list' } }
 		];
 		const input = toPlanInput(p);
 		expect(input.fourStars).toEqual([
@@ -314,7 +314,7 @@ describe('budget from currency', () => {
 			{
 				id: 'y',
 				type: 'weapon',
-				roles: { [c.id]: 'off-banner', [w.id]: 'none', [r.id]: 'in-list' },
+				roles: { [c.id]: 'none', [w.id]: 'featured', [r.id]: 'in-list' },
 				copies: 5
 			}
 		]);
@@ -325,9 +325,9 @@ describe('budget from currency', () => {
 		expect(input.start.weapon).not.toHaveProperty('fourStar');
 		expect(input.start.chronicled).toEqual({ pity: 0, fourStar: { pity: 7 } });
 		// The wish's 4★ weapons are read, its characters not.
-		expect(input.objectives[2]).toMatchObject({ pool: { weapons4: 22 } });
+		expect(input.objectives[2]).toMatchObject({ pool: { weapons4: 23 } });
 		expect(input.objectives[2].kind === 'chronicled' && input.objectives[2].pool).toEqual({
-			weapons4: 22
+			weapons4: 23
 		});
 		expect(validatePlan(input)).toEqual([]);
 		// An empty count is an error, on its field.
@@ -457,13 +457,14 @@ describe('budget from currency', () => {
 			],
 			start: { character: { fourStar: { known: true, pity: 3 } }, chronicled: { fourStar: 'x' } }
 		});
+		const blank = { name: '', type: 'character', roles: {}, limited: false, copies: 5 };
 		expect(got.fourStars).toEqual([
 			// Saved without copies, as before weapons could count past R5: the default.
-			{ id: 'x', name: 'Bennett', type: 'character', roles: { c: 'none' }, copies: 5 },
-			{ id: expect.stringMatching(/^\w{6}$/), name: '', type: 'character', roles: {}, copies: 5 },
-			{ id: 'y', name: '', type: 'weapon', roles: {}, copies: 15 },
-			{ id: 'z', name: '', type: 'weapon', roles: {}, copies: null },
-			{ id: 'w', name: '', type: 'weapon', roles: {}, copies: 5 }
+			{ ...blank, id: 'x', name: 'Bennett', roles: { c: 'none' } },
+			{ ...blank, id: expect.stringMatching(/^\w{6}$/) },
+			{ ...blank, id: 'y', type: 'weapon', copies: 15 },
+			{ ...blank, id: 'z', type: 'weapon', copies: null },
+			{ ...blank, id: 'w', type: 'weapon' }
 		]);
 		expect(got.start.character.fourStar).toEqual({ known: true, pity: 3, guaranteed: false });
 		expect(got.start.chronicled.fourStar).toEqual({ known: false, pity: 0 });
@@ -503,8 +504,107 @@ describe('budget from currency', () => {
 		);
 		expect(toPlanInput(got).fourStars!.map((f) => f.roles)).toEqual([
 			{ [a]: 'none', [b]: 'off-banner', c: 'none' },
-			{ [a]: 'off-banner', [b]: 'none', c: 'off-banner' }
+			{ [a]: 'none', [b]: 'none', c: 'none' }
 		]);
+	});
+
+	describe('a tracked 4★ weapon drops on every wish, or only where it is featured or listed', () => {
+		/** Two character cards, two weapon cards and a Chronicled one: c, w, d, v, r. */
+		const cards = () => {
+			const p = defaultPlan();
+			const c = { ...newCharacter(), id: 'c' };
+			p.objectives = [
+				c,
+				{ ...newWeapon(), id: 'w' },
+				{ ...c, id: 'd' },
+				{ ...newWeapon(), id: 'v' },
+				{ ...newChronicled(), id: 'r' }
+			];
+			return p;
+		};
+		const roles = (p: UiPlan) =>
+			p.objectives.map((o, i) => `${o.id} ${fourStarRole(p, p.fourStars[0], i)}`).join(', ');
+
+		it('whatever roles are set, in any order of cards', () => {
+			const p = cards();
+			const f: UiFourStar = { ...newFourStar(), id: 'x', type: 'weapon' };
+			p.fourStars = [f];
+			expect(roles(p)).toBe('c off-banner, w featured, d off-banner, v off-banner, r in-list');
+			f.limited = true;
+			expect(roles(p)).toBe('c none, w featured, d none, v none, r none');
+			// Every set of roles, with the first weapon card moved to each end: only the pool decides what
+			// isn't featured, and a set Featured stays. Only a limited one can be off a Chronicled list.
+			const weaponRoles = ['featured', 'off-banner', 'none', undefined] as const;
+			for (const limited of [false, true])
+				for (const c of ['off-banner', 'none', undefined] as const)
+					for (const w of weaponRoles)
+						for (const [v, r] of weaponRoles.flatMap((v) =>
+							(['in-list', 'none', undefined] as const).map((r) => [v, r] as const)
+						))
+							for (const to of [0, 1, 4]) {
+								const q = cards();
+								const set = Object.entries({ c, w, v, r } as const);
+								const roles = Object.fromEntries(set.flatMap(([id, x]) => (x ? [[id, x]] : [])));
+								q.fourStars = [{ ...f, limited, roles }];
+								moveObjective(q.objectives, 1, to, q.fourStars);
+								const got = toPlanInput(q).fourStars![0].roles!;
+								const rest = limited ? 'none' : 'off-banner';
+								const listed = limited ? (r ?? 'none') : 'in-list';
+								expect(got).toMatchObject({ c: rest, d: rest, r: listed });
+								for (const [id, x] of [['w', w] as const, ['v', v] as const])
+									if (x) expect(got[id]).toBe(x === 'featured' ? x : rest);
+									else expect(['featured', rest]).toContain(got[id]);
+							}
+			// Another card added to a limited weapon's plan doesn't drop it either.
+			p.objectives.push({ ...newCharacter(), id: 'e' });
+			expect(fourStarRole(p, f, 5)).toBe('none');
+			// A character can have both: None in its debut version, off-banner from the next.
+			p.fourStars = [{ ...newFourStar(), id: 'x', roles: { w: 'none' } }];
+			expect(roles(p)).toBe('c featured, w none, d off-banner, v off-banner, r none, e off-banner');
+		});
+
+		it('and one saved before that was kept is limited if an Event Wish was set to None', () => {
+			const saved = (roles: Record<string, string>, more: object = {}) => {
+				const p = JSON.parse(JSON.stringify(cards()));
+				p.fourStars = [{ id: 'x', type: 'weapon', roles, ...more }];
+				return p;
+			};
+			const limited = (raw: unknown) => sanitizePlan(raw).fourStars[0].limited;
+			expect(limited(saved({}))).toBe(false);
+			expect(limited(saved({ c: 'off-banner', w: 'featured', v: 'off-banner' }))).toBe(false);
+			// "Only when featured", then a card added after it (d) at the default, Off-banner.
+			const p = sanitizePlan(saved({ c: 'none', v: 'none', r: 'none' }));
+			expect(p.fourStars[0].limited).toBe(true);
+			expect(roles(p)).toBe('c none, w featured, d none, v none, r none');
+			// The mix that can't happen: no drop on the character banners, off-banner on the weapon one.
+			expect(roles(sanitizePlan(saved({ c: 'none', w: 'off-banner', d: 'none' })))).toBe(
+				'c none, w none, d none, v none, r none'
+			);
+			// Not in a Chronicled Wish's list says nothing about it, nor does a role that was never read:
+			// d takes c's role while they share a phase.
+			expect(limited(saved({ r: 'none' }))).toBe(false);
+			// Unless it dropped off-banner nowhere: "Only when featured" on a weapon and a Chronicled card.
+			const two = (roles: Record<string, string>) => {
+				const p = saved(roles);
+				p.objectives = p.objectives.filter((o: { id: string }) => 'wr'.includes(o.id));
+				return p;
+			};
+			expect(roles(sanitizePlan(two({ r: 'none' })))).toBe('w featured, r none');
+			expect(roles(sanitizePlan(two({})))).toBe('w featured, r in-list');
+			expect(roles(sanitizePlan(two({ w: 'off-banner', r: 'none' })))).toBe(
+				'w off-banner, r in-list'
+			);
+			const joined = saved({ d: 'none' });
+			expect(limited(joined)).toBe(true);
+			joined.objectives[1].phaseJoined = joined.objectives[2].phaseJoined = true;
+			expect(limited(joined)).toBe(false);
+			// Once kept, it is read as it is.
+			expect(limited(saved({ c: 'none' }, { limited: false }))).toBe(false);
+			expect(limited(saved({}, { limited: true }))).toBe(true);
+			expect(limited(saved({}, { limited: 'yes' }))).toBe(false);
+			// A character has none.
+			expect(limited(saved({ c: 'none' }, { type: 'character', limited: true }))).toBe(false);
+		});
 	});
 
 	it('invalid amounts are UI errors and give no budget', () => {
@@ -953,6 +1053,7 @@ describe('sanitizing saved and shared JSON', () => {
 				name: 'Fischl',
 				type: 'character',
 				roles: { [p.objectives[0].id]: 'none' },
+				limited: false,
 				copies: 5
 			}
 		];

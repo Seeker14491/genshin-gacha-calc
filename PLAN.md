@@ -527,8 +527,8 @@ five targets of up to 7 copies; it generalizes `chronicled_two_target.py`).
 
 **Starglitter mode (phase 8, 2026-11-09).** A Chronicled card asks, in Starglitter mode only (and
 since phase 11 with several targets in either mode), how many characters its wish holds: **5★ characters** (the Designated Item among them; character path
-only, 2–20) and **4★ characters** (1–99). They default to Dewlit Tranquility's 5 and 4
-(`CHRONICLED_POOL`), go into share links, and need no code change for a new wish. Examples: Ode to
+only, 2–20) and **4★ characters** (1–99). They default to the 7.2 wish's 5 and 4,
+as on Dewlit Tranquility (`CHRONICLED_POOL`), go into share links, and need no code change for a new wish. Examples: Ode to
 the Dawn Breeze 6 and 13 (12 on its first run), Heavenlit Prophecy (Lightrace) 5 and 50.
 - **Misses.** A weapon-path miss pays 10, exactly. A character-path miss gives one of the other
   `characters5 − 1` 5★ characters uniformly; their copy counts are tracked exactly, as for the
@@ -650,8 +650,16 @@ there are no odds of reaching a constellation and no pulling for the 4★ itself
   - every 4★ character, from the version after its debut
   - standard 4★ weapons, always
   - limited 4★ weapons (weapon-banner exclusives) only when featured
+
+  So whether a weapon drops off-banner is a property of the weapon, not of each objective: off-banner
+  on one Event Wish and None on another can't happen. The planner keeps it once per weapon (§4.2).
+  A character can have both, None in its debut version and off-banner from the next.
 - **Chronicled:** the item drops only on a card whose wish lists it, at ½ / list size of each 4★
-  (`CHRONICLED_POOL`, plus a 4★ weapon count for a tracked weapon).
+  (`CHRONICLED_POOL`, plus a 4★ weapon count for a tracked weapon). All eight wishes so far (4.5 to
+  7.2, the Lightrace Wish included) list all 18 standard 4★ weapons, with 0 to 5 of the region's
+  limited ones: 18 to 23 in all, 23 on 7.2's. So a standard weapon is in every wish's list, and only
+  a limited one or a character asks (2026-12-22; the notices' lists, and Paimon.moe's drops for 4.5
+  and 5.3). The rules let a later wish's items change, so check its notice.
 - A phase's two Character Event Wishes share the featured three, so the item is featured on both
   cards. On the phase of an earlier character card (phase 12, §1.7), a character card takes the
   previous one's role whatever is set on it, and counts once toward its 3 featured
@@ -1163,9 +1171,9 @@ suffice. The guaranteed badge's tooltip says it holds "even with the least Starg
   never restarts the counts; a tracked 4★'s name isn't in the input at all. Until each message
   arrives the update keeps the previous values, marked pending (`fourStarsPending`,
   `countsPending`, and from the edit on while the plan is queued or computing), and the views
-  match them by id; previous counts are kept only for an item with
-  the same cap, and a result whose cap isn't the item's type's (a type change keeps the id) is no
-  result for it. If the 4★ part fails, `fourStarsError` says so on the 4★ tab, and this request's
+  match them by id and type: a type change keeps the id, but one type's result is no result for
+  the other. The previous counts stay whatever cap they were counted to, and are shown with that
+  cap until the new ones come, so changing a weapon's count never blanks them. If the 4★ part fails, `fourStarsError` says so on the 4★ tab, and this request's
   expected copies stay if they came first, without counts. The main-thread fallback runs the same
   slices. A disposed client sends and delivers nothing, and its fallback slices stop.
 - Curves cover the whole budget range and the budget is not an engine input (§2.4), so **changing
@@ -1376,6 +1384,8 @@ shown at each fifth (another R5) and at the cap (`shownCopies`). Linearity gave 
     time (3.6× faster).
   - **Reuse.** A DP counted to one cap answers every lower one (`capCopies`), and a weapon's is
     counted by the five: 11 counts to 15, so 12–15, and anything lower, cost only the convolutions.
+    The items are counted from the highest cap down, so that weapons with the same shares take one
+    DP whatever their order: listed as 5, 10, 15 they took three (Codex review, 2026-12-22).
   - **Timings** in Node, cold, two tracked 4★s (a character and a weapon, default roles): C0 5 ms;
     C2 + R1 55 ms; C6 + R5 0.5 s; R5/R5 0.6 s; C2 + R1 + C2 + R1 0.5 s; C6 + C6 2.5 s. The last two
     use chain rows, about 3× the cost of count rows, since the second objective needs a node per
@@ -1616,12 +1626,19 @@ it.
   - Each card has a name (free text) and Character | Weapon.
   - A weapon has "Count up to this many copies" (5–50, default 5; 2026-12-22), for several R5s of
     it. A share link carries it only past 5, and plans saved without it read as 5.
+  - A weapon is Standard (the default) or Limited (`UiFourStar.limited`, 2026-12-22), which settles
+    every Event row that doesn't feature it: Off-banner for a standard one, None for a limited one.
+    Its rows offer only that and, on a weapon card, Featured, so no order of edits, moves or added
+    cards mixes the two (§1.8). On a Chronicled card a standard one is locked to In this wish,
+    None disabled, and a limited one chooses. A plan or link saved before this reads a weapon with any
+    Event row at None as limited, and one with None on a Chronicled row that drops off-banner
+    nowhere ("Only when featured" set both).
   - It has one row per objective with Featured | Off-banner | None. Chronicled rows offer
     In this wish | None, and need the wish's 4★ weapon count for a weapon.
   - Defaults: Featured on the first objective of the item's type, Off-banner on the other Event
-    objectives, None on Chronicled ones.
-  - "Only when featured" sets every other row to None, for a limited weapon or a character in its
-    debut version. The hint reads "New this version? It drops off-banner only from the next one."
+    objectives, None on Chronicled ones for a character or a limited weapon.
+  - On a character, "Only when featured" sets every other row to None, for its debut version. The
+    hint reads "New this version? It drops off-banner only from the next one."
   - Validation: Featured only on a card of the item's type, and never on a Chronicled card. At most
     3 tracked items featured on one character card, or 5 on a weapon card.
   - Phase 12: a character card on the phase of an earlier one shows that card's role, read-only:

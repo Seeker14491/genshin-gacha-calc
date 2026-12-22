@@ -658,6 +658,30 @@ describe('4★ copy counts (PLAN.md §2.11)', () => {
 		expect(work(16)).toBeGreaterThan(first);
 	});
 
+	it('count weapons with the same shares once, whatever order they are listed in', () => {
+		const run = (...caps: number[]) => {
+			clearFourStarCaches();
+			const start = counted();
+			const results = copies({
+				objectives: [weapon('w', 0, 2)],
+				fourStars: caps.map((n) => track(`x${n}`, 'weapon', undefined, n))
+			});
+			return { results, work: counted() - start };
+		};
+		// 5, 10, 15 took a count each: every one was past what the one before held (Codex review).
+		const up = run(5, 10, 15);
+		const down = run(15, 10, 5);
+		expect(up.work).toBe(down.work);
+		expect(up.work).toBeLessThan(run(15).work * 1.1);
+		// Each result stays with its item.
+		expect(up.results.map((r) => [r.id, r.cap])).toEqual([
+			['x5', 5],
+			['x10', 10],
+			['x15', 15]
+		]);
+		expect(down.results.toReversed()).toEqual(up.results);
+	});
+
 	it('lower a cap without losing a chance', () => {
 		const p = Float64Array.of(0.1, 0.2, 0.3, 0.4);
 		const g: Grid = { start: 4, n: 1, C: 4, p };
