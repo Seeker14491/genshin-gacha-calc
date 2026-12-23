@@ -1,0 +1,51 @@
+1. A 4★ target alone: pulls to the last copy
+                                                 mean   50%   90%   99%  99.9%
+   Featured character, first copy                34.5    26    73   141   209
+   Featured character, C6 (7 copies)            242.2   232   347   466   570
+   Featured weapon, first copy                   42.2    30    93   182   272
+   Featured weapon, R5 (5 copies)               211.3   199   328   468   592
+   Chronicled, 1 of 4 characters, first copy     61.4    44   137   271   405
+   Chronicled, 1 of 4 characters, C6            430.6   411   636   871  1073
+   Chronicled, 1 of 23 weapons, first copy      353.7   246   810  1617  2424
+
+2. Pulls until less than 1e-18 is still pulling, stopping at 10,000
+   Featured character, first copy              2.40e-15 still pulling at 1000
+   Featured character, C6 (7 copies)           1795
+   Featured weapon, first copy                 3.21e-15 still pulling at 1300
+   Featured weapon, R5 (5 copies)              2129
+   Chronicled, 1 of 4 characters, first copy   6.61e-15 still pulling at 1900
+   Chronicled, 1 of 4 characters, C6           3480
+   Chronicled, 1 of 23 weapons, first copy     4.09e-13 still pulling at 10000
+   Chronicled, 1 of 23 weapons, R5             1.35e-8 still pulling at 10000
+   Chronicled, 1 of 50 characters, first copy  2.14e-6 still pulling at 10000
+   Chronicled, 1 of 50 characters, C6          2.55e-2 still pulling at 10000
+   Featured C6 continued from 1,700 to 2,500 by one ratio: 1.67 times the exact chance of still pulling
+
+3. A character C0 and a featured 4★ to C6 on one card, then another C0
+   the card done:           242.9 (simulated 242.8 ± 0.1)
+   the next C0 done:        300.5 (simulated 300.4 ± 0.2)
+   … from pity 0, no guarantee instead: 331.7
+
+4. C0 and C0 on one phase, and C6 of a 4★ both cards feature
+   target on the first card   mean 300.5, within 300 52.42% (simulated 52.50% ± 0.09)
+   target on the last card    mean 258.3, within 300 75.45%
+
+5. Copies of one 4★ from an earlier card on another wish, on average
+   Character C0, a standard 4★ weapon          0.19
+   Character C6, a standard 4★ weapon          1.29
+   Weapon R5, a 4★ character                   0.24
+   Chronicled C0, 1 of 4 listed characters     1.46
+   Chronicled C0, 1 of 23 listed weapons       0.25
+   Character C6, then the weapon wish to R5 of a featured standard 4★ weapon:
+     counting the earlier copies  mean 791.5, within 800 54.13%, within 1,000 94.41%
+     ignoring them                mean 846.1, within 800 37.26%, within 1,000 87.73%
+     simulated                    mean 790.5 ± 0.4, within 800 54.33% ± 0.16, within 1,000 94.51% ± 0.07
+
+6. "In pulls after it": from the target of section 3 to the next C0
+   mean 57.66, within 60 57.94% (simulated 57.61 ± 0.07, 58.05% ± 0.09)
+
+7. An off-banner 4★ character as a target: pulls per copy in the long run
+   Character Event (15% characters, 46 of them)   6972
+   Weapon Event (92% characters, 49 of them)      1811
+
+300,000 simulated runs in sections 3, 4 and 6; 100,000 in 5.

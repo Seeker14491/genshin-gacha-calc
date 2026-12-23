@@ -1,13 +1,13 @@
 # Genshin Gacha Calc — Implementation Plan
 
-_Status: phases 0–10 implemented (phase 10: a milestone assumed reached, §2.12) · 2026-12-05 · Stack: SvelteKit + Svelte 5 (runes) + Tailwind CSS v4 + TypeScript, static build_
+_Status: phases 0–12 implemented; phase 13 (4★ targets, §1.9, §2.13) designed, not built · 2026-12-22 · Stack: SvelteKit + Svelte 5 (runes) + Tailwind CSS v4 + TypeScript, static build_
 
 A web app that, from a player's banner state and an **ordered list of wish objectives**, shows the
 probability of reaching **every milestone** (each character copy / weapon copy) as a function of the
 number of pulls, for the Character Event and Weapon Event banners and the Chronicled Wish (§1.7).
 Objectives are 5★ items. Phase 9 (§1.8) adds the expected copies of chosen 4★s that the plan's
-pulls give along the way, and the chance of each constellation or refinement. 4★ objectives come
-later.
+pulls give along the way, and the chance of each constellation or refinement. Phase 13 (§1.9) will
+let a card pull for a 4★ too.
 
 ---
 
@@ -21,6 +21,7 @@ later.
 | Exact 0% / 100% | A separate **exact support analysis** in integer arithmetic gives, per milestone, the smallest budget at which it becomes possible and the budget from which it is guaranteed. "0%" and "100%" appear only from that analysis. In Starglitter mode, "100%" uses a conservative worst case: never early, possibly slightly late. Every other value is shown from whichever of *p* (success) or *q* (failure) is smaller. Both are computed with sums of non-negative terms only, so tiny values keep their precision. |
 | Starglitter | Optional; the budget is then in fates. 5★ Starglitter is modeled **exactly** per outcome. The current constellation of each target is known. A phase can use the three featured 4★s' actual starting levels. Otherwise the slider sets the share of each group already at C6 at plan start ("owns nothing" ↔ "everything at C6"). 4★ Starglitter is a **random refund** with its distribution given the pull count, from the 4★ pity chain and Paimon.moe's measured 4★ mix. A Chronicled card asks for its wish's 5★ and 4★ character counts, which each card takes afresh. It is **pigeonhole-aware**: copies pulled during the plan become duplicates, so at low t the refund grows over a long run. Refunds fund pulls only after they arrive. The mode is approximate, **validated against a pull-by-pull simulation to 0.2 pp** for objectives that share no characters (§1.7). "Guaranteed" uses the **worst-case Starglitter** the mechanics allow (fewest 4★s, cheapest types under pigeonhole limits), which is usually not zero. |
 | 4★ copies (phase 9) | The expected copies of a chosen 4★ character or weapon that the 5★ plan's pulls give, within N pulls and by the plan's end, by objective. Its role on each objective (featured, off-banner, none) is an input. **Exact** in pull mode: one pull-by-pull DP per banner over (5★s so far, 5★ pity, 4★ pity, 4★ guarantee), placed in the plan by the other banners' pull counts (§2.10). Checked against Paimon.moe: one featured item drops at 2.89% (character banner) and 2.37% (weapon banner) per pull, as modeled. Also the **copy counts**, exact as well: the chance of each constellation (C0–C6) or number of weapon copies (×1–×5, or up to ×50) within N pulls, on a "4★ copies" results tab with its own panel, curves, pulls needed and table (§2.11). Not a 4★ objective: the pulls stay the 5★ plan's. |
+| 4★ targets (phase 13, designed) | A wish card can also want a featured 4★, up to a constellation or refinement, or want only the 4★. The card is done when everything on it is. Copies from every earlier card count, on any wish. **Exact** in pull mode: a pull-by-pull DP on the target's wish, combined with the copies and pulls of the other wishes. 5★ pity, the guarantee and the Radiance counter carry on from wherever the target leaves them. One specific 4★ can be missed forever, so nothing from the target on is ever Guaranteed. Not in Starglitter mode yet (§1.9, §2.13). |
 | Charts | Hand-built SVG Svelte components on `d3-scale` and `d3-shape`, with **linear axes only**. Near-0% and near-100% values are told apart in numeric labels and tooltips, never by distorting the chart. |
 | Hosting | `@sveltejs/adapter-static`, fully client-side, no backend. |
 
@@ -624,8 +625,8 @@ the Dawn Breeze 6 and 13 (12 on its first run), Heavenlit Prophecy (Lightrace) 5
 
 The player names a 4★ character or weapon. The app then shows how many copies of it the plan's own
 pulls are expected to give, both within N pulls (read at the budget and the gold line) and by the
-plan's end, with a breakdown by objective. It is a by-product of the 5★ plan, not a 4★ objective:
-there are no odds of reaching a constellation and no pulling for the 4★ itself (§7, Later).
+plan's end, with a breakdown by objective. It is a by-product of the 5★ plan: nothing here pulls for
+the 4★ itself, which is a 4★ target (§1.9).
 
 **Roles.** On each objective's banner the item has one role, set on its card:
 
@@ -742,6 +743,95 @@ featured item):
 From 5★ pity 0 with the 4★ state unknown, these are exactly the long-run rate × E[pulls]
 (renewal–reward: every 5★ interval starts from the state just after a 5★, and the objective ends on
 a 5★ drawn independently of the 4★s). Within N they differ from it by up to 0.027 copies.
+
+### 1.9 4★ targets (phase 13, designed 2026-12-22, not built)
+
+A wish card can also want a 4★, up to a level (C0–C6, R1–R5), and the plan then pulls for it. The
+target belongs to the card, not to a card of its own, since both wants share the same pulls. The 5★
+can be switched off, for a card that wants only the 4★. The 4★ is a tracked one (§1.8) with a target
+added, so it keeps its name, its type, its role on each card and its place on the 4★ tab.
+
+**What it means:**
+- **A card is done when everything on it is.** On one wish there is nothing to decide between pulls,
+  so "the 5★ first" and "the 4★ first" are the same pulls, and the card needs no order.
+- **Every copy from the plan counts**, on any wish and by the item's role there (§1.8), on top of the
+  level entered as its current one.
+- **A 4★ milestone on the card is reached once the cards before it are done** and the copies are
+  there. A copy that came on an earlier card counts from the moment this card starts. So every
+  milestone of a card implies the cards before it, as today, which "assume it reached" needs
+  (§2.12). The 4★ tab counts each copy when it comes.
+- A target already met when its card starts takes no pulls. On a card without a 5★, the card then
+  takes none.
+
+**Where a 4★ can be a target:**
+- **On an Event Wish, only where it is featured.** Off-banner, one 4★ character takes about 7,000
+  pulls a copy on the character banner and 1,800 on the weapon banner, so such a target is almost
+  surely a mistake. The engine takes any share, so this is a rule of the inputs only.
+- **On a Chronicled Wish, where it is in the list.** The wish features no 4★s, but its lists are
+  short: one of 4 characters takes 61 pulls a copy, one of 23 weapons 354.
+
+**Its place in a phase.** Character cards on one phase feature the same 4★s, so the target belongs on
+the phase's last one: the later 5★'s pulls then bring copies too. On an earlier card, the pulls made
+for the 4★ after that card's 5★ can only waste a later card's featured 5★. Example, C0 and C0 on one
+phase with a featured 4★ to C6:
+
+| Target on | Average pulls, whole plan | Done within 300 |
+|---|---|---|
+| the first card | 300.5 | 52.4% |
+| the last card | 258.3 | 75.5% |
+
+**5★s once the card's 5★s are done.** Pulling for the 4★ goes on past them, and those 5★s still move
+the pity, the guarantee and the Radiance counter, which later cards start from:
+- **Character Event:** the outcome chain runs on. A featured copy past the target counts for nothing.
+- **Weapon Event:** the course is cancelled. Nothing more is wanted, and without a course the next
+  5★ is guaranteed featured more often for the cards after it: 20% in the long run, against 15.4%
+  with one. A card with only a 4★ target sets no course either.
+- **Chronicled:** only the pity. A later card starts without a Fate Point (§1.4).
+- Two weapons, or a Chronicled card's several targets, keep following min-E (§2.4, §1.7).
+
+**Never guaranteed.** The 4★ guarantee promises one of the featured 4★s, not this one. So a target's
+copies, its card's completion and every milestone after it have no "Guaranteed from". The card's own
+5★ copies keep theirs, unless an earlier card has a target.
+
+Reference values (`research/fourstar_target.mjs`, exact but for a cut tail below 10⁻¹³; 5★ pity 0,
+4★ pity 0, no guarantees; the 4★ alone):
+
+| Target | Mean | 50% | 90% | 99% | 99.9% |
+|---|---|---|---|---|---|
+| Featured character, first copy | 34.5 | 26 | 73 | 141 | 209 |
+| Featured character, C6 (7 copies) | 242.2 | 232 | 347 | 466 | 570 |
+| Featured weapon, first copy | 42.2 | 30 | 93 | 182 | 272 |
+| Featured weapon, R5 | 211.3 | 199 | 328 | 468 | 592 |
+| Chronicled, one of 4 characters, first copy | 61.4 | 44 | 137 | 271 | 405 |
+| Chronicled, one of 4 characters, C6 | 430.6 | 411 | 636 | 871 | 1,073 |
+
+A character C0 on the same card (counter 1) barely adds to the C6: 242.9 on average.
+
+**What must not be left out** (each measured, against a simulation where given):
+- **The 5★ state it ends in.** After C0 + C6 on one card, the next card's C0 is done after 300.5 pulls
+  on average (simulated: 300.4). Starting that card from pity 0 without a guarantee, as every
+  objective does today (§1.4), gives 331.7.
+- **Copies from other wishes.** A character C6, then the weapon wish until R5 of a featured standard
+  4★ weapon, which also drops off-banner on the character banner:
+
+  | | Average pulls | Within 800 | Within 1,000 |
+  |---|---|---|---|
+  | Counting the earlier copies | 791.5 | 54.13% | 94.41% |
+  | Ignoring them | 846.1 | 37.26% | 87.73% |
+  | Simulated (100,000 runs) | 790.5 ± 0.4 | 54.33% ± 0.16 | 94.51% ± 0.07 |
+
+  An earlier card's average gift to one 4★: a character C0 0.19 and a C6 1.29 copies of a standard
+  weapon, a weapon R5 0.24 of a character, a Chronicled C0 1.46 of a listed character (one of 4)
+  and 0.25 of a listed weapon (one of 23).
+
+**Not covered at first:**
+- **Starglitter mode.** Its 4★ refunds are drawn given the pull count (§1.5), as if the 4★s had no
+  say in when the pulls stop. A target stops on one, so the mode needs its own design. Until then a
+  plan can't have both, and the planner says so.
+- **Several targets on one card.** Only the DP's size stands in the way (§2.13). Each tracked 4★ holds
+  its own target, so saved plans won't change shape.
+- **More than one R5** of a 4★ weapon: the target is a level.
+- **Two targets for one 4★**, such as C2 now and C6 on a rerun.
 
 ---
 
@@ -928,11 +1018,12 @@ The Horner pass in §2.3 takes `O_i ∗ f^(p)` directly as its `A`, so each mile
 **Cache** kernels per (objective spec, start state), so editing objective 3 does not recompute
 objectives 1–2.
 
-**Interface boundary for 4★ later:** the composer only needs, per objective, a function
-`(carried state) → { milestone pmfs, joint end-state pmf }` over pulls. A future 4★ objective can
-implement it with a pull-by-pull DP over joint (5★ pity, 4★ pity, 4★ guarantee). Two things must be
-in the contract from day one:
-- **Non-zero 5★ pity in κ.** A 4★ objective doesn't end on a 5★.
+**Interface boundary for 4★ targets:** the composer only needs, per objective, a function
+`(carried state) → { milestone pmfs, joint end-state pmf }` over pulls. Phase 13's design (§2.13)
+keeps the two points below, which were in the contract from day one, but composes wish by wish: a
+target can leave two wishes at a non-zero pity at once, and one κ for all of them would hold every
+pair.
+- **Non-zero 5★ pity in κ.** A 4★ target doesn't end on a 5★.
 - **Infinite support.** A *specific* featured 4★ can be dodged forever, because the 4★ guarantee
   only promises *one of* the three. So its completion has no finite maximum and is never
   guaranteed. Kernels therefore return pmfs up to an evaluation horizon plus an exactly tracked
@@ -1528,6 +1619,137 @@ chances given k agree to 10⁻¹² on both sides, exact where it is. E[T_j − T
 two modes answer the questions asked ("if I get k with these pulls" and "once I have k") without
 it.
 
+### 2.13 4★ targets (phase 13, designed 2026-12-22, not built)
+
+**What breaks.** The composer splits timing from outcomes because every objective ends on a 5★
+(§2.1, §2.5). A target ends its card on a 4★, at any 5★ pity, in any outcome state, and at a time
+that depends on the 4★s. Within one wish that takes a pull-by-pull DP; between wishes the
+independence §2.10 uses still holds, given how many copies each wish gave the target.
+
+A plan without a target keeps the composer of §2.5, bit for bit. So do the cards before the first
+target, and a target's card's own 5★ copies, which the 4★ can't delay.
+
+**On the target's own wish.** Let card k hold a target of K copies (target − current) on wish b.
+- **The DP** is §2.11's, from the wish's first card through k: (row, 5★ pity, 4★ pity, 4★ guarantee,
+  copies), with chain rows as far as the end of k's 5★ part. Rows for the pulling after it are new,
+  one per outcome state: 7 on the character banner (guarantee and counter), 2 on the weapon banner
+  (guarantee), 1 on the Chronicled Wish. Without a later card on b they merge into one.
+  - 5★s move between the new rows in cycles, while the DP updates in place and relies on a 5★ always
+    moving to a later row. Their arrivals need a buffer.
+- **Every level at once.** The DP isn't stopped at K − (copies from elsewhere), which it doesn't know.
+  It runs on to K, and records for each i = 0 … K, by b's pulls:
+  - U_i: the first pull with card k started and at least i copies from b
+  - D_i: the first with k's 5★ part done as well, and the 5★ state (5★ pity, outcome state) then
+  - which came first, the 5★ part or the 4★s, for the outcome bar's steps
+
+  What comes after D_i can't change it, so one run answers every number of copies still needed.
+
+**Copies from other wishes.** V is the pulls on the other wishes before k and Z the copies they gave,
+capped at K. Their joint distribution is §2.11's 2D convolution of those wishes' E. Both are
+independent of b, so
+
+```
+P(copy j of the target within N)  = Σ_z (V, Z = z) ∗ U_{max(0, j − z)}
+P(card k done within N)           = Σ_z (V, Z = z) ∗ D_{max(0, K − z)}
+```
+
+Timed on §1.9's example (C6, then a 4★ weapon's R5): 121 ms for the earlier card's DP, 91 ms for the
+target's, 23 ms to combine them.
+
+**After the target**, z stays as a label, since b's pulls and end state depend on it, and so may the
+other wishes' states. Offsets are kept per wish, in its own pulls, by (outcome state, z).
+- **On b,** D_{K − z}'s 5★ pities are swept forward once to the next 5★. That leaves one offset per
+  outcome state (up to 7), where κ would need 90 times as many, and the composer goes on from there
+  with its usual intervals.
+- **On another wish,** the pulls and the copies given before k are joint. On the character banner the
+  Radiance counter is too, so its E splits by the counter its cards end with.
+- A later milestone sums, over z, its own wish's curve convolved with the other wishes' pulls before
+  it.
+
+**Several cards with a target.** A later target on b carries its copies through the same DP, whose
+stopping then depends on the earlier z. One on another wish adds a label of its own. The size is the
+product of (copies + 1) over the targets still open, and over the labels. Plans past a limit get an
+input error, as large Chronicled cards do (§1.7). The limit starts at 64: two C6 targets on one wish,
+or one with copies from other wishes. Phase 13c settles it by measuring.
+
+**Starting from a mix of states.** The DP and the composer start from a distribution over each wish's
+state (outcome state, 5★ pity, 4★ pity and guarantee, copies so far) and over the labels, not from
+one known pity. A plan's start is then the case of one state, or of the Unknown priors. "In pulls
+after it" (§2.12) needs this after a target: the state at the milestone is the mix over every pull
+count it can come at. `restOfPlan`, which throws when end states differ in more than the counter,
+passes the mix on instead. Checked on C0 + C6, then a C0: from the target to that C0 takes 57.66
+pulls on average (simulated, 300,000 runs: 57.61 ± 0.07), and at most 60 with a chance of 57.94%
+(58.05% ± 0.09).
+
+**"Within the same pulls"** (§2.12) needs no change: every milestone of a card implies the card before
+it, a copy implies the ones before it, and completion implies them all. A card with a 5★ and a target
+is on the chain by its completion alone; a card with only a target is on it copy by copy.
+
+**Curves without a guarantee.**
+- **Cutoff.** A target's DP stops when the mass still pulling falls below 10⁻¹⁸, past what full
+  precision shows near 100% (15 decimals of a percent), or at 10,000 pulls on the wish. Alone from
+  pity 0, a featured C6 gets there at 1,795 pulls, a featured R5 at 2,129 and a C6 of one of 4 listed
+  characters at 3,480. Rarer listed items stop at 10,000: R5 of one of 23 weapons with 1.4 × 10⁻⁸
+  still pulling, a C6 of one of the Lightrace Wish's 50 characters with 2.6%.
+- **The mass left is tracked, never dropped** (§2.8: no silent truncation). It goes to 1 − P, which is
+  exact up to the cutoff. Past it, P is the value there, and 1 − P is known only to be below it.
+- `Curve` gains `end`, the last count its arrays hold, and `tail`, the mass left. `guaranteedFrom`
+  may be ∞, so nothing may size an array or a range by it any more. Today `computePlan`'s calls to
+  `cumulative`, `givenCurve`, `xMax`, `pullsNeeded` and both charts do.
+- `probAt` past `end` gives the value at `end`, marked as a lower bound (`Prob.atLeast`), and
+  `formatProb` writes it with ">", rounded down so that it stays true. Starglitter mode's `floor` is
+  something else: a value too close to 0 or 1 to resolve.
+
+**Exact support** (§2.7). "Possible from" is the fewest pulls over positive-probability paths: a
+shortest-path walk over the DP's states by copies, since a due 5★ or 4★ can rule a copy out on the
+next pull. "Guaranteed from" is ∞ from the target on.
+
+**The 4★ tab** (§2.10, §2.11), whose pulls now include the target's:
+- **The target's own item:** counts from the same DP, stopped at D_{K − z} for each z and counted on
+  through later cards to the item's cap.
+- **Another tracked 4★:** expected copies stay exact, as which featured 4★ comes is independent of
+  whether the card is still going. Its counts need the target's copies in the state as well. They
+  are given within the size limit above; past it, the expected copies alone, with a note.
+
+**Worker** (§2.9). Curves from the target on wait for its DP, so `computePlan` becomes a sliced task
+for these plans, as the 4★ task is, and a newer edit stops it. Results on screen stay, dimmed.
+
+**Cost, estimated.** From §2.11's DP, timed for one 4★ to C6 at 9 and 22 rows and taken to 1,700
+pulls and these row counts. It is that DP's own code, not the new one:
+
+| Card | Rows | Time |
+|---|---|---|
+| C0 and the target, a later card on the wish | 9 | 0.16–0.26 s |
+| C6 and the target, a later card on the wish | 19 | 0.4 s |
+
+That is over the 50 ms target for typical plans (§2.9), hence the slices.
+
+**Interface:**
+
+```ts
+interface FourStarTrack {
+  // … as in §2.10
+  /** The card's id, and levels as on a card of the 4★'s type. */
+  goal?: { on: string; current: number; target: number };
+}
+interface CharacterObjective { /* … */ fiveStar?: false } // only the 4★ is wanted; levels unread
+interface WeaponObjective { /* … */ fiveStar?: false }
+interface MilestoneRef { objectiveId: string; fourStar?: string; level?: number } // a 4★'s copy
+interface MilestoneResult { /* … */ fourStar?: string } // the tracked 4★ this copy is of
+interface Curve { /* … */ end: number; tail?: number } // guaranteedFrom may be Infinity
+interface Prob { /* … */ atLeast?: true } // past a curve's end: P is above p
+```
+
+**Rejected:**
+- **A 4★ card of its own in the list.** It would need a link to its wish, and an order against the 5★
+  card that changes nothing.
+- **Ignoring copies from other wishes**, or adding their average: 17 points off at 800 pulls in
+  §1.9's example, or no distribution.
+- **Resetting the 5★ state after a target:** 31 pulls off for the next C0 (§1.9).
+- **Continuing the tail past the cutoff by one ratio.** For a C6 it is 1.7 times too high 800 pulls
+  on: the tail isn't one exponential yet. A bound is honest.
+- **One κ over all wishes:** up to 630 states on the character banner times 160 on the weapon banner.
+
 ---
 
 ## 3. Probability display rules (`format.ts`)
@@ -1541,6 +1763,7 @@ it.
 | p ≥ ½ otherwise | 100 − q, rounded | computed from q, never from p |
 | underflow (p = 0 but possible) | **> 0%** | "below 10⁻³⁰⁰" |
 | p = 0 that may be exact (`mayBeZero`: a 4★ copy's per-pull chance, §2.11) | **< 10⁻³⁰⁰ %** | "below 10⁻³⁰⁰, or impossible" |
+| past a target's cutoff (phase 13, §2.13) | the value at the cutoff, rounded down: **> 99.99%**, or **> 97.39%** for a rare item | "Never guaranteed. Not worked out past N pulls" |
 
 - Display precision is a setting: 0, 1 or 2 decimals, or "full" with significant figures. In full
   mode near 1 it shows "99.999 999 82%" built from q.
@@ -1673,6 +1896,20 @@ it.
     3 tracked items featured on one character card, or 5 on a weapon card.
   - Phase 12: a character card on the phase of an earlier one shows that card's role, read-only:
     "Featured, as on card 1: the same phase".
+- **4★ targets** (phase 13, §1.9):
+  - "+ Also want a featured 4★" on a character or weapon card, one per card at first. It picks a 4★
+    already tracked that can be featured there, or adds one, and sets it to Featured on the card.
+    Then its current and target levels, and "Remove 4★ target", which keeps it tracked.
+  - With a target, the card's 5★ can be switched off ("Only the 4★"). Without one it can't, so a card
+    always wants something. Its 5★ fields are kept while off.
+  - The 4★'s own card below the list names the target ("Pulling for C6 on card 2") and locks its role
+    there. Changing the 4★'s type, or removing either card, clears the target.
+  - A target on a phase's earlier character card gets a hint with a button: "Move it to card 3, the
+    phase's last: its pulls bring copies too." A card with only a target beside a card of the same
+    wish and phase gets one too: "Put both on one card, or this card's 5★s are wasted."
+  - In Starglitter mode the button is disabled with the reason, and with a target so is "Count
+    Starglitter from these pulls". A saved plan or link with both shows an error on the card.
+  - Phase 13e: the Chronicled card, offering the 4★s in its list.
 - **Budget.** Tabs "Total pulls" | "From currency".
   - Currency: Intertwined Fates, Primogems, Genesis Crystals, Starglitter, each with an include
     toggle and a live breakdown.
@@ -1763,6 +2000,15 @@ it.
      view shows the curves after it. Until they arrive, the values within the same pulls show,
      dimmed.
 
+7. Phase 13: **4★ targets** (§1.9, §2.13) sit with the card's other milestones, in the tab renamed
+   "Objectives".
+   - A target's copies take the 4★'s hue, as on the 4★ tab; the card's completion takes the card's.
+   - The outcome bar has a step for only the 5★ part finished and one for only the 4★. A two-weapon
+     or several-item 5★ part counts as one there.
+   - Pulls needed runs, dashed, to 99.9% with no Guaranteed dot, and "Guaranteed from" reads "Never",
+     with the reason in its tooltip. The x range reaches 99.9% of every such curve, since there is
+     no last guarantee.
+
 Pointing at a milestone anywhere (panel rows, the outcome bar and its list, the legend, pulls-needed
 rows, table rows, the objective cards' chips) marks it in every view: lists highlight it, charts fade
 the others.
@@ -1794,6 +2040,8 @@ at most four, and the results table for everything.
   `samePhase: true` on a character to link it to the previous character. Loading one joins
   the whole span, including intervening weapon and Chronicled cards. Cards without either
   kind of link start their own phases.
+- Phase 13: a tracked 4★ carries its target, and a card whether its 5★ is off, in links only when set.
+  Plans saved without them read as no target and a wanted 5★.
 - Starglitter links carry entered 4★ starts and each phase's active featured levels. An older
   link without them uses unknown pity and the slider, regardless of the reader's saved starts.
   Inactive featured levels stay local by card id, including on linked followers. A switched-off
@@ -1972,6 +2220,26 @@ Setup:
     - **e2e and axe:** a 4★ card with its default roles, edited roles, the panel's values and a
       share-link round trip; the 4★ tab's panel, curves, pulls needed and table agreeing, the gold
       line, the tabs' keys and Starglitter mode; axe on the 4★ tab in both schemes.
+11. **4★ targets** (phase 13, §1.9, §2.13):
+    - **Unchanged plans:** without a target, results are bit-identical to the engine before it.
+    - **Brute force:** the pull-by-pull oracle stops a card on its 5★s and its 4★ copies, walked to a
+      fixed horizon, with the mass left compared too. To 1e-12 relative on P and 1 − P: a target
+      alone, with a 5★ and with two weapons; copies from an earlier card on the same wish and on
+      another; a later card on the target's wish and on another, the character counter included; two
+      cards with targets; and the curves after a target.
+    - **Hand checks:**
+      - With 4★ pity 9 and the guarantee, P(first copy on pull 1) is (1 − r₅)/3.
+      - A target met by earlier cards takes no pulls, and its card's completion is the previous one's.
+      - The card's 5★ copies equal the same plan's without the target.
+      - With the target on a phase's last card, the whole plan is never behind the same plan with it
+        on an earlier one, at any budget.
+      - §1.9's reference values to 1e-9, from `research/fourstar_target.mjs`.
+    - **Never 100%:** no milestone from a target on reads Guaranteed, at any budget up to the largest
+      entry, and P never falls as the budget passes the cutoff.
+    - **Simulator:** the stopping rule in `sim/reference.ts`, within 5σ, on mixed plans of all three
+      wishes.
+    - **e2e and axe:** adding, editing and removing a target, a 4★-only card, the phase hint, the
+      Starglitter lock, a reload, a share link, and a plan saved before targets.
 
 ---
 
@@ -1995,7 +2263,13 @@ Setup:
 | 10. Assumed milestones ✅ | assume a chain milestone reached: chances given it within the same count, and the curves in pulls after it (§2.12, §4.3) | brute force agrees to 1e-12 both ways; e2e and axe pass |
 | 11. Several Chronicled targets ✅ | any number of targets of one path per Chronicled card, up to the wish's 5★s of that type: min-E designation, order and count progress curves, Starglitter refunds by level, the support walk, the simulator, the card, results and methodology (§1.7) | brute force agrees to 1e-12; min-E matches an independent value iteration; error budget met; e2e and axe pass |
 | 12. One phase ✅ | cards grouped into phases, each character card linked to the previous one on its phase: one trio in Starglitter's 4★ stream (linked cards back to back composed as one), the support walk, the simulator and tracked 4★ roles; the phase frames, persistence and share links (§1.7, §4.2) | error budget met back to back; the 4★ oracle agrees from an owned trio; e2e and axe pass |
-| Later | **4★ objectives** (pull-level kernels with a horizon and residual tail, behind the same interface); 4★ copies at a fates budget in Starglitter mode; a joint trio for phases linked across another objective (§1.7); primogem income planner; i18n | — |
+| 13a. 4★ targets: research ✅ | `research/fourstar_target.mjs`: tails, the phase example, copies from other wishes, the state after a target (§1.9) | §1.9's figures come from a committed script |
+| 13b. 4★ targets: curves without a guarantee | `end` and `tail` on curves, `guaranteedFrom` = ∞ through the views, formatting and charts (§2.13) | current plans read the same; a made-up unbounded curve reads right in every view |
+| 13c. 4★ targets: engine | the own-wish DP with every level at once, copies from other wishes, the state carried on, starts from a mix of states, support, the 4★ tab's part, the sliced plan task; pull mode, any share, one target per card (§2.13) | test 11's engine parts pass; the size limit is set from measurements |
+| 13d. 4★ targets: UI | targets on character and weapon cards, 4★-only cards, hints, results, persistence and share links, methodology section (§4) | e2e and axe pass |
+| 13e. 4★ targets: Chronicled Wishes | targets on Chronicled cards, for 4★s in the list | brute force and simulator agree on Chronicled targets; e2e passes |
+| 13f. 4★ targets: several per card | up to three characters or five weapons, within the size limit | brute force agrees with two targets on a card |
+| Later | **4★ targets in Starglitter mode** (§1.9); 4★ copies at a fates budget in Starglitter mode; a joint trio for phases linked across another objective (§1.7); primogem income planner; i18n | — |
 
 **Phase 1 notes (2026-10-21).**
 - Some items in tests 1 and 4 depend on later phases, so they move there:
@@ -2992,7 +3266,7 @@ Prettier 3.10.1 with prettier-plugin-svelte 4.2.0; the commits describe them.
 
 **Decided (2026-11-10), 4★ copies (phase 9, §1.8, §2.10):**
 - The baseline is the **expected copies** of each tracked 4★ that the 5★ plan's pulls give. The
-  distribution and 4★ objectives come later.
+  distribution came the same day (below), 4★ targets are phase 13 (§1.9).
 - **The exact per-banner DP**, not the long-run-rate shortcut or renewal in the composer. Pull mode
   stays exact, and the DP is the oracle anyway. Optimize it before approximating.
 - **Off-banner drops count.** A standard 4★ weapon gains about 1 copy per 500 character-banner
@@ -3028,6 +3302,15 @@ Prettier 3.10.1 with prettier-plugin-svelte 4.2.0; the commits describe them.
   more, how many are finished, not each of the 2^N sets.
 - A chain of at most 7,776 states per card (five weapons to R5), about 2 s at worst in Starglitter
   mode.
+
+**Decided (2026-12-22), 4★ targets (phase 13, §1.9, §2.13), designed before building:**
+- **On the wish's card**, not a card of their own: one wish's pulls serve both, in any order.
+- **Copies from other wishes and "in pulls after it" are in the first version.** Both change what
+  passes from one card to the next, so adding them later would redo the composition and its tests.
+- **Featured 4★s only on Event Wishes**, by choice: off-banner, a copy takes thousands of pulls. A
+  Chronicled Wish's listed 4★s follow in 13e, with the engine ready for them from 13c.
+- **Several targets per card (13f) and Starglitter mode (Later) can wait**: the first only grows the
+  DP, the second needs a design of its own.
 
 **Waiting:**
 - Per-counter Radiance data (§1.2): an existing paimon-moe-api issue asks for it, still unanswered.
