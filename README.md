@@ -8,7 +8,8 @@ Starglitter mode counts the Masterless Starglitter the plan's own pulls refund o
 It works in fates and is approximate. With the ownership slider and unknown 4★ pity, it was within
 0.2 percentage points of simulation for the tested plans with separate pools (PLAN.md §1.7). The plan can also track chosen 4★ characters
 and weapons: the copies its own pulls give them, as expected copies and the exact chance of each
-constellation (C0–C6) or number of weapon copies within N pulls (PLAN.md §1.8). Design, model and
+constellation (C0–C6) or number of weapon copies within N pulls (PLAN.md §1.8). Outside Starglitter
+mode, a card can pull for its wish's 4★s too, or for them alone (PLAN.md §1.9). Design, model and
 evidence: [`PLAN.md`](PLAN.md); the app's own "How it works" page (`/methodology`) computes its
 figures from the same parameters the engine uses. Python prototypes behind the numbers:
 [`research/`](research/).
@@ -31,6 +32,8 @@ SvelteKit + Svelte 5 + Tailwind CSS v4 + TypeScript, built as a static site (`ad
 | 9. 4★ copies                   | tracked 4★s' expected copies and exact copy counts (C0–C6, ×1–×5), the "4★ copies" tab | done  |
 | 10. Assumed milestones         | a milestone assumed reached: chances given it, and the pulls after it                  | done  |
 | 11. Several Chronicled targets | any number of items of one type per Chronicled card, min-E designation, outcome steps  | done  |
+| 12. One phase                  | cards grouped into phases, whose character cards share their featured 4★s              | done  |
+| 13. 4★ targets                 | cards that also want 4★s up to a level, or only them, with copies from every wish      | done  |
 
 ## Engine
 
@@ -63,6 +66,10 @@ Each banner's optional `fourStar` start applies to both refunds
 and tracked copies. For example, `start.character.fourStar = { pity: 9, guaranteed: true }`
 makes the next non-5★ a featured 4★. The Chronicled Wish takes only `pity`.
 
+A tracked 4★ with a `goal: { on, current, target }` is wanted on objective `on`, which is done when its
+5★s and its 4★s are; `fiveStar: false` on the objective wants only the 4★s. Nothing guarantees one
+given 4★, so `guaranteedFrom` is `Infinity` from there on.
+
 - `model/`: rates and outcome chains (`character.ts`, `weapon.ts`, `chronicled.ts`), with every
   constant in `model/params.ts`;
   `starglitter.ts` holds the refunds (standard 5★ losses, the 4★ refund distributions).
@@ -72,7 +79,8 @@ makes the next non-5★ a featured 4★. The Chronicled Wish takes only `pity`.
   Fate Point strategy (`strategy.ts`: switch-timing candidates scored at the budget). Starglitter
   mode composes in `cost.ts` and bounds its supports in `support-sg.ts`. The tracked 4★s' expected
   copies are in `fourstar.ts` and their copy counts in `copycount.ts`, run as one task that yields
-  between slices of work (`slice.ts`).
+  between slices of work (`slice.ts`). Plans with 4★ targets run a pull-by-pull DP per wish
+  (`targets.ts`), sliced too, within a limit on its work (`targetsize.ts`).
 - `testing/`: test oracles: a pull-by-pull brute force, an exact BigInt rational chain, a path
   enumerator, the per-pull optimal Fate Point DP and a pull-by-pull search for the Starglitter
   supports.

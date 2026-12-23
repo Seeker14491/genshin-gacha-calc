@@ -12,7 +12,14 @@
 	import { scaleLinear } from 'd3-scale';
 	import { line } from 'd3-shape';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { formatProb, readAt, resolvedAt, type Precision, type Prob } from '#lib/engine/index.js';
+	import {
+		curveEnd,
+		formatProb,
+		readAt,
+		resolvedAt,
+		type Precision,
+		type Prob
+	} from '#lib/engine/index.js';
 	import {
 		crossing,
 		pmfAt,
@@ -140,10 +147,14 @@
 	const pct = (v: number) =>
 		mode === 'cdf' ? `${Math.round(v * 100)}%` : `${+(v * 100).toPrecision(2)}%`;
 
-	/** Where a curve ends: 1 from its guarantee on, or a capped curve's plan-end chance. */
-	const topOf = (s: Series) => (s.m.capped ? s.m.cdf[s.m.guaranteedFrom] : 1);
+	/**
+	 * Where a curve ends: 1 from its guarantee on, or a capped curve's plan-end chance, or how far one
+	 * without a guarantee is worked out.
+	 */
+	const topOf = (s: Series) =>
+		s.m.capped || s.m.guaranteedFrom === Infinity ? s.m.cdf[curveEnd(s.m)] : 1;
 	/** The cumulative curve's drawn value at N. */
-	const drawn = (s: Series, N: number) => (N >= s.m.guaranteedFrom ? topOf(s) : s.m.cdf[N]);
+	const drawn = (s: Series, N: number) => (N >= curveEnd(s.m) ? topOf(s) : s.m.cdf[N]);
 
 	/**
 	 * Every integer N in view is a point: the curves are exact, not smoothed. A chance given a
@@ -153,7 +164,7 @@
 		const m = s.m;
 		const pts: [number, number | null][] = [];
 		if (mode === 'cdf') {
-			const last = Math.min(xmax, m.guaranteedFrom);
+			const last = Math.min(xmax, curveEnd(m));
 			for (let N = 0; N <= last; N++) pts.push([N, resolvedAt(m, N) ? drawn(s, N) : null]);
 			if (last < xmax) pts.push([xmax, topOf(s)]);
 		} else {
@@ -181,6 +192,9 @@
 		return v ? formatProb(v, precision).text : '—';
 	};
 
+	/** Curves without a guarantee: a 4★ target's, and those after it. */
+	const never = $derived(series.some((s) => s.m.guaranteedFrom === Infinity));
+
 	// Direct labels: at most four series, at their 50% crossing (else 75% / 25%), skipping any that
 	// would collide. The legend and tooltip carry the rest.
 	const labels = $derived.by(() => {
@@ -191,7 +205,7 @@
 			for (const level of [0.5, 0.75, 0.25]) {
 				if (level > topOf(s)) continue;
 				// On the line where it crosses the level, not at the first pull past it.
-				const cx = crossing((N) => drawn(s, N), s.m.possibleFrom, s.m.guaranteedFrom, level);
+				const cx = crossing((N) => drawn(s, N), s.m.possibleFrom, curveEnd(s.m), level);
 				if (cx > xmax) continue;
 				// Only on a drawn part of a chance given a milestone.
 				if (!resolvedAt(s.m, Math.floor(cx)) || !resolvedAt(s.m, Math.ceil(cx))) continue;
@@ -406,7 +420,7 @@
 						/>
 						{#if mode === 'cdf'}
 							<!-- Guaranteed from here, a ringed dot on the 100% line; or a capped
-							     curve's end. -->
+							     curve's end. A curve without a guarantee has none. -->
 							{#if s.m.guaranteedFrom <= xmax}
 								<circle
 									cx={x(s.m.guaranteedFrom)}
@@ -596,8 +610,12 @@
 			guaranteed from there.
 		{:else if mode === 'cdf'}
 			{variant === 'copies'
-				? 'Each curve levels off at its dot, where the plan’s pulls end.'
-				: 'Dots at the top (100% line): guaranteed from there.'}
+				? never
+					? 'Each curve levels off where the plan’s pulls end, which with a 4★ target is at no fixed number.'
+					: 'Each curve levels off at its dot, where the plan’s pulls end.'
+				: series.every((s) => s.m.guaranteedFrom === Infinity)
+					? 'No curve reaches 100%: nothing guarantees one given 4★.'
+					: `Dots at the top (100% line): guaranteed from there.${never ? ' A curve without one never is: nothing guarantees one given 4★.' : ''}`}
 			{#if labels.length}
 				The other dots just pin each label to its curve.
 			{/if}
@@ -607,7 +625,8 @@
 			The spikes are soft pity, moved to fewer fates by the Starglitter that pays for some pulls.
 		{:else}
 			The spikes are soft pity: a 5★ is likeliest 75–79 pulls (characters) or 64–67 pulls (weapons)
-			after the previous one.
+			after the previous one.{#if series.some((s) => s.m.fourStar)}
+				The small ripples are the 4★s’ own pity, about every 10 pulls.{/if}
 		{/if}
 		{#if at !== null}
 			Drag the gold line to see results at other numbers of {u.many}; your budget then stays as a

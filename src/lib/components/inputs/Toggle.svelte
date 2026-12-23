@@ -3,11 +3,19 @@
 		label,
 		checked = $bindable(),
 		disabled = false,
-		labelHidden = false
-	}: { label: string; checked: boolean; disabled?: boolean; labelHidden?: boolean } = $props();
+		labelHidden = false,
+		title
+	}: {
+		label: string;
+		checked: boolean;
+		disabled?: boolean;
+		labelHidden?: boolean;
+		title?: string;
+	} = $props();
 </script>
 
 <label
+	{title}
 	class="inline-flex cursor-pointer items-center gap-2 text-sm select-none has-disabled:cursor-not-allowed has-disabled:opacity-50"
 >
 	<input type="checkbox" role="switch" class="peer sr-only" bind:checked {disabled} />

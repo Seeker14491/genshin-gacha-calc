@@ -73,6 +73,8 @@ export interface CharacterObjective {
 	 * Read only on the phase's first character objective with Starglitter enabled.
 	 */
 	trioFromWeapon?: string;
+	/** False: only the card's 4★ targets are wanted (`FourStarTrack.goal`), and the levels are unread. */
+	fiveStar?: false;
 }
 
 export interface WeaponTarget {
@@ -93,6 +95,8 @@ export interface WeaponObjective {
 	secondary?: WeaponTarget;
 	/** Only on the first weapon objective, the live banner's Epitomized Path. Later banners start fresh. */
 	banner?: { fatePoints: 0 | 1; charted: WeaponSlot };
+	/** As on a character objective. */
+	fiveStar?: false;
 }
 
 export interface ChronicledStart {
@@ -137,6 +141,8 @@ export interface ChronicledObjective {
 	 * to the latest Chronicled Wish's (`CHRONICLED_POOL`).
 	 */
 	pool?: { characters5?: number; weapons5?: number; characters4?: number; weapons4?: number };
+	/** As on a character objective; the targets are then unread. */
+	fiveStar?: false;
 }
 
 export type Objective = CharacterObjective | WeaponObjective | ChronicledObjective;
@@ -150,10 +156,20 @@ export type FourStarType = 'character' | 'weapon';
  */
 export type FourStarRole = 'featured' | 'off-banner' | 'in-list' | 'none';
 
-/** A 4★ whose copies from the plan's pulls are counted (PLAN.md §1.8). */
 /**
- * A tracked 4★. Its name is the views' alone, so it isn't part of the input: renaming it computes
- * nothing.
+ * A 4★ the plan can pull for (PLAN.md §1.9): a card is done when its 5★s and every target on it are.
+ */
+export interface FourStarGoal {
+	/** The objective whose card it is on: an Event Wish that features the 4★, or a list it is in. */
+	on: string;
+	/** Levels as on a card of the 4★'s type: −1 or 0 = not owned, then C0–C6 or R1–R5. */
+	current: number;
+	target: number;
+}
+
+/**
+ * A 4★ whose copies from the plan's pulls are counted (PLAN.md §1.8). Its name is the views' alone,
+ * so it isn't part of the input: renaming it computes nothing.
  */
 export interface FourStarTrack {
 	id: string;
@@ -165,6 +181,8 @@ export interface FourStarTrack {
 	 * Default 5. A character counts to C6 whatever it says.
 	 */
 	copies?: number;
+	/** The plan pulls until it reaches a level. Not in Starglitter mode. */
+	goal?: FourStarGoal;
 }
 
 export interface PlanInput {
@@ -200,11 +218,13 @@ export interface PlanInput {
 /**
  * A milestone on the plan's chain, assumed reached (PLAN.md §2.12): the copy that brings a
  * character, single-target Chronicled or single-weapon objective to `level` (C0–C6 or R1–R5), or
- * the completion of an objective with several targets (`level` left out).
+ * the completion of an objective with several targets (`level` left out). On an objective that wants
+ * one 4★ alone, the 4★'s copies: `fourStar` is its id and `level` the one it reaches.
  */
 export interface MilestoneRef {
 	objectiveId: string;
 	level?: number;
+	fourStar?: string;
 }
 
 export interface Issue {
@@ -231,6 +251,16 @@ export interface MilestoneResult extends Curve {
 	copy: number;
 	/** Constellation or refinement reached (−1 for 'complete'). */
 	level: number;
+	/**
+	 * A 4★ target's copy: the tracked 4★'s id. Its label is a stand-in, as names of 4★s aren't part of
+	 * the input.
+	 */
+	fourStar?: string;
+	/**
+	 * On the completion of an objective with 4★ targets: their ids. Its label names its 5★s alone, ''
+	 * without any.
+	 */
+	fourStars?: string[];
 	/** P(the milestone needs exactly N pulls, or N fates in Starglitter mode) for N = pmf.start + i. */
 	pmf: Dist;
 	/**
@@ -303,9 +333,10 @@ export interface ProgressResult {
 	/**
 	 * The steps before completion, partitioning "at least one finished, not all": with two targets by
 	 * target, `steps[t]` = target t finished and the other not; with more by count, `steps[j]` =
-	 * exactly j + 1 finished.
+	 * exactly j + 1 finished. With 5★s and 4★ targets by part: only the 5★s finished, then only the
+	 * 4★ targets, whatever each part holds.
 	 */
-	by: 'target' | 'count';
+	by: 'target' | 'count' | 'part';
 	steps: Between[];
 }
 
@@ -313,7 +344,10 @@ export interface ProgressResult {
 export interface FourStarResult {
 	id: string;
 	type: FourStarType;
-	/** E[copies within N pulls] for N = 0 … the plan's last guarantee; flat at `total` after it. */
+	/**
+	 * E[copies within N pulls] for N = 0 … the plan's last guarantee; flat at `total` after it. With a
+	 * 4★ target in the plan, to where next to nothing is still pulling (`tail`).
+	 */
 	expected: Float64Array;
 	/** By the plan's end. */
 	total: number;
@@ -340,6 +374,10 @@ export interface FourStarResult {
 	 * `dist`. Null exactly when `dist` is.
 	 */
 	gain: Float64Array | null;
+	/** With a 4★ target in the plan: P(still pulling) at the last count, which bounds what is left out. */
+	tail?: number;
+	/** The counts would take too long with this plan's 4★ targets: `dist` stays null. */
+	uncounted?: true;
 }
 
 export interface PlanResult {

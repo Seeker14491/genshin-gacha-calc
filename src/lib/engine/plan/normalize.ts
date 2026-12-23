@@ -15,7 +15,6 @@ import {
 	EVENT_POOL,
 	eventPools,
 	FEATURED_4,
-	FEATURED_4W,
 	FOUR_STAR,
 	MAX_PITY_INPUT,
 	type EventPoolInput,
@@ -29,6 +28,8 @@ import {
 	progressCurves,
 	type ChronicledSpec
 } from '../model/chronicled';
+import { FEATURED_COUNT } from './fourstar-shares';
+import { MAX_WORK, targetWork } from './targetsize';
 import { MAX_WEAPON_COPIES, ORDER_CURVES, type Decision, type Slot } from '../model/weapon';
 import {
 	NOT_OWNED,
@@ -67,6 +68,7 @@ export interface NormCharacterObjective {
 	 * pulled one after another are composed as one (`linkedRuns`). Left out: current + 1, + 2, ….
 	 */
 	levels?: number[];
+	fiveStar?: false;
 }
 
 /** A = the primary weapon, B = the other featured weapon (wanted only when `b` > 0). */
@@ -84,6 +86,7 @@ export interface NormWeaponObjective {
 	/** Set only on a weapon that starts a character phase's trio before its first character. */
 	trioGroup?: number;
 	featured4?: FeaturedFourStars;
+	fiveStar?: false;
 }
 
 /** One item a Chronicled card wants. */
@@ -110,8 +113,10 @@ export interface NormChronicledObjective {
 	 * on), its 4★ characters (Starglitter mode) and 4★ weapons (a tracked 4★ weapon).
 	 */
 	pool: { characters5: number; weapons5: number; characters4: number; weapons4: number };
+	fiveStar?: false;
 }
 
+/** With `fiveStar` false it wants only its 4★ targets, and no 5★ copies are left on it. */
 export type NormObjective = NormCharacterObjective | NormWeaponObjective | NormChronicledObjective;
 
 export const slotOf = (w: WeaponSlot): Slot => (w === 'primary' ? 'A' : 'B');
@@ -181,6 +186,18 @@ export interface NormFourStar {
 	cap: number;
 }
 
+/** A 4★ target (PLAN.md §1.9). */
+export interface NormGoal {
+	/** Index of its 4★ in `fourStars`. */
+	item: number;
+	/** Index of its card's objective. */
+	on: number;
+	/** Constellation (−1 = not owned) or refinement (0 = not owned) before the plan. */
+	current: number;
+	/** Copies wanted: target − current. */
+	copies: number;
+}
+
 export interface NormalizedPlan {
 	counter2Win: number;
 	/** The Event Wishes' pools, for Starglitter mode and tracked 4★s. */
@@ -202,6 +219,8 @@ export interface NormalizedPlan {
 	};
 	objectives: NormObjective[];
 	fourStars: NormFourStar[];
+	/** The 4★ targets, by card and then as tracked. */
+	goals: NormGoal[];
 }
 
 /** The roles a tracked 4★ can take on an objective of each kind. */
@@ -211,8 +230,7 @@ export const FOUR_STAR_ROLES: Readonly<Record<Objective['kind'], readonly FourSt
 	chronicled: ['in-list', 'none']
 };
 
-/** Featured 4★s on an Event Wish: three characters, or five weapons. */
-export const FEATURED_COUNT = { character: FEATURED_4, weapon: FEATURED_4W } as const;
+export { FEATURED_COUNT };
 
 /**
  * Copies counted per tracked 4★ (PLAN.md §2.11): up to C6 (7 copies) for a character, and R5 (5) for
@@ -498,16 +516,24 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 		if (!o.id || seen.has(o.id))
 			error(`${path}.id`, 'objective-id', 'Each objective needs a unique id.');
 		seen.add(o.id);
+		/** Only the card's 4★ targets are wanted: its 5★ levels and Fate Points are unread. */
+		const off = o.fiveStar === false;
+		if (off && !input.fourStars?.some((f) => f.goal?.on === o.id))
+			error(
+				`${path}.fiveStar`,
+				'nothing-wanted',
+				'This card wants nothing: add a 4★ target, or turn its 5★ back on.'
+			);
 		if (o.kind === 'weapon') {
 			const target = (t: WeaponTarget | undefined, sub: string): [number, number] | null => {
 				if (!t) return [0, 0];
 				const copies = refineCopies(`${path}.${sub}`, t.current, t.target);
 				return copies === null ? null : [t.current, copies];
 			};
-			const A = target(o.primary, 'primary');
-			const B = target(o.secondary, 'secondary');
+			const A = off ? [0, 0] : target(o.primary, 'primary');
+			const B = off ? [0, 0] : target(o.secondary, 'secondary');
 			let start: Decision = { fp: 0, chart: 'A' };
-			if (o.banner) {
+			if (o.banner && !off) {
 				if (!firstWeapon) {
 					warn(
 						`${path}.banner`,
@@ -535,17 +561,18 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				current: { A: A[0], B: B[0] },
 				a: A[1],
 				b: B[1],
-				start
+				start,
+				...(off && { fiveStar: false })
 			};
 			weaponsSinceCharacter.set(o.id, weapon);
 			objectives.push(weapon);
 			return;
 		}
 		if (o.kind === 'chronicled') {
-			const targets = Array.isArray(o.targets) ? o.targets : [];
+			const targets = Array.isArray(o.targets) && !off ? o.targets : [];
 			let fp: 0 | 1 = 0;
 			let toward = 0;
-			if (o.banner) {
+			if (o.banner && !off) {
 				const { fatePoints, toward: at = 0 } = o.banner;
 				if (!firstChronicled) {
 					warn(
@@ -575,7 +602,7 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				);
 				return;
 			}
-			if (!targets.length) {
+			if (!targets.length && !off) {
 				error(`${path}.targets`, 'chronicled-targets', 'Add the item you want from the wish.');
 				return;
 			}
@@ -590,7 +617,7 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 			const items5 = o.path === 'character' ? 'characters5' : 'weapons5';
 			const pool: NormChronicledObjective['pool'] = { ...CHRONICLED_POOL.default };
 			const read = {
-				characters5: o.path === 'character' && (targets.length > 1 || !!input.starglitter),
+				characters5: !off && o.path === 'character' && (targets.length > 1 || !!input.starglitter),
 				weapons5: o.path === 'weapon' && targets.length > 1,
 				characters4: !!input.starglitter || inList(i, 'character'),
 				weapons4: inList(i, 'weapon')
@@ -643,12 +670,13 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				})),
 				fp,
 				toward,
-				pool
+				pool,
+				...(off && { fiveStar: false })
 			});
 			return;
 		}
 		const { current, target } = o;
-		const copies = consCopies(path, current, target);
+		const copies = off ? 0 : consCopies(path, current, target);
 		let samePhase = false;
 		if (o.samePhase !== undefined && typeof o.samePhase !== 'boolean') {
 			error(`${path}.samePhase`, 'same-phase', 'Same phase must be on or off.');
@@ -693,31 +721,76 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 			copies,
 			samePhase,
 			trioGroup,
-			...(featured4 && { featured4: [...featured4] as FeaturedFourStars })
+			...(featured4 && { featured4: [...featured4] as FeaturedFourStars }),
+			...(off && { fiveStar: false })
 		});
 	});
 
+	const goals: NormGoal[] = [];
+	(input.fourStars ?? []).forEach(({ type, goal }, j) => {
+		if (!goal) return;
+		const path = `fourStars.${j}.goal`;
+		const item = fourStars.findIndex((f) => f.id === input.fourStars![j].id);
+		const on = input.objectives.findIndex((o) => o.id === goal.on);
+		if (on < 0 || item < 0) {
+			error(`${path}.on`, 'goal-card', 'A 4★ target must be on one of the plan’s cards.');
+			return;
+		}
+		if (input.starglitter)
+			error(
+				path,
+				'goal-starglitter',
+				'4★ targets don’t work with “Count Starglitter from these pulls”. Turn that off, or remove the target.'
+			);
+		const role = fourStars[item].roles[on];
+		const listed = input.objectives[on].kind === 'chronicled';
+		if (role !== (listed ? 'in-list' : 'featured'))
+			error(
+				`${path}.on`,
+				'goal-role',
+				listed
+					? 'A 4★ target on a Chronicled Wish must be in its list.'
+					: 'A 4★ target must be featured on its card: off-banner, one copy takes hundreds or thousands of pulls.'
+			);
+		const copies =
+			type === 'character'
+				? consCopies(path, goal.current, goal.target)
+				: refineCopies(path, goal.current, goal.target);
+		if (copies !== null) goals.push({ item, on, current: goal.current, copies });
+	});
+	goals.sort((a, b) => a.on - b.on || a.item - b.item);
+
 	if (issues.some((x) => x.severity === 'error')) return { plan: null, issues };
-	return {
-		plan: {
-			counter2Win,
-			pools: eventPools(poolInput),
-			starglitter,
-			start: {
-				character: {
-					pity: ch.pity,
-					guaranteed: ch.guaranteed,
-					counter: counter!,
-					fourStar: fourStarStarts.character
-				},
-				weapon: { pity: wp.pity, guaranteed: wp.guaranteed, fourStar: fourStarStarts.weapon },
-				chronicled: { pity: chronicledPity, fourStar: fourStarStarts.chronicled }
+	const plan: NormalizedPlan = {
+		counter2Win,
+		pools: eventPools(poolInput),
+		starglitter,
+		start: {
+			character: {
+				pity: ch.pity,
+				guaranteed: ch.guaranteed,
+				counter: counter!,
+				fourStar: fourStarStarts.character
 			},
-			objectives,
-			fourStars
+			weapon: { pity: wp.pity, guaranteed: wp.guaranteed, fourStar: fourStarStarts.weapon },
+			chronicled: { pity: chronicledPity, fourStar: fourStarStarts.chronicled }
 		},
-		issues
+		objectives,
+		fourStars,
+		goals
 	};
+	if (targetWork(plan) > MAX_WORK) {
+		const { id } = fourStars[goals.at(-1)!.item];
+		error(
+			`fourStars.${input.fourStars!.findIndex((f) => f.id === id)}.goal`,
+			'goal-size',
+			goals.length > 1
+				? 'These 4★ targets would take too long to work out together. Lower one, or remove one.'
+				: 'This 4★ target would take too long to work out. Lower it, or remove it.'
+		);
+		return { plan: null, issues };
+	}
+	return { plan, issues };
 }
 
 /**

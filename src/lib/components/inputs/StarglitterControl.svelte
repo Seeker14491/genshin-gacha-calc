@@ -15,12 +15,19 @@
 		sci
 	} from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
+	import { goalsOn } from '#lib/state/schema.js';
 	import EventPools from './EventPools.svelte';
 	import FieldIssues from './FieldIssues.svelte';
 	import Toggle from './Toggle.svelte';
 
 	const uid = $props.id();
 	const sg = $derived(store.plan.budget.starglitter);
+	/** The cards with a 4★ target, which this mode can't do yet (PLAN.md §1.9). */
+	const goalCards = $derived(
+		store.plan.objectives.flatMap((o, i) =>
+			goalsOn(store.plan.fourStars, o.id).length ? [i + 1] : []
+		)
+	);
 	let draft = $state<number | null>(null);
 	const t = $derived(Math.min(1, Math.max(0, draft ?? sg.maxedShare)));
 	/** The Event pools, at the default while the 4★ field is invalid. */
@@ -44,7 +51,18 @@
 </script>
 
 <div class="space-y-2">
-	<Toggle label="Count Starglitter from these pulls" bind:checked={sg.on} />
+	<Toggle
+		label="Count Starglitter from these pulls"
+		bind:checked={sg.on}
+		disabled={store.starglitterLocked}
+	/>
+	{#if goalCards.length}
+		<p class="text-xs text-muted">
+			Not with a 4★ target, which card{goalCards.length > 1 ? 's' : ''}
+			{goalCards.join(', ')}
+			{goalCards.length > 1 ? 'have' : 'has'}.
+		</p>
+	{/if}
 	<FieldIssues issues={store.issuesAt('starglitter')} />
 	{#if sg.on}
 		<div class="space-y-1.5 rounded-md bg-sunken px-3 py-2">

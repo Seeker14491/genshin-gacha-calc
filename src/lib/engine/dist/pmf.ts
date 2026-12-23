@@ -93,9 +93,14 @@ export class DistAccumulator {
 
 /**
  * Prefix sums `cdf[N] = P(X ≤ N)` and suffix sums `sf[N] = P(X > N)` for N = 0 … upTo. Each is
- * summed from its own side, so both stay accurate when small.
+ * summed from its own side, so both stay accurate when small. `beyond` is the chance of an X past
+ * the ones `d` lists.
  */
-export function cumulative(d: Dist, upTo: number): { cdf: Float64Array; sf: Float64Array } {
+export function cumulative(
+	d: Dist,
+	upTo: number,
+	beyond = 0
+): { cdf: Float64Array; sf: Float64Array } {
 	const cdf = new Float64Array(upTo + 1);
 	const sf = new Float64Array(upTo + 1);
 	const at = (x: number) => (x >= d.start && x <= end(d) ? d.p[x - d.start] : 0);
@@ -104,7 +109,7 @@ export function cumulative(d: Dist, upTo: number): { cdf: Float64Array; sf: Floa
 		s += at(N);
 		cdf[N] = s;
 	}
-	let tail = 0;
+	let tail = beyond;
 	for (let x = end(d); x > upTo; x--) tail += at(x);
 	for (let N = upTo; N >= 0; N--) {
 		sf[N] = tail;

@@ -6,7 +6,7 @@
 	// header stays and the tracked 4★s' copies take the body (FourStarPanel).
 	// Each chain milestone with one after it can be assumed reached (§2.12): those it implies read
 	// "Reached", the later ones read given it, within the same count or in pulls after it.
-	import { DEFAULT_COUNTER2_WIN, readAt, type PlanResult } from '#lib/engine/index.js';
+	import { curveEnd, DEFAULT_COUNTER2_WIN, readAt, type PlanResult } from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
 	import {
 		assumedOutcomeSteps,
@@ -177,7 +177,9 @@
 					reaching {k.label} within them too.
 				{:else}
 					Each later milestone's chance within that many {unit.many} after the one that gives {k.label},
-					however many that took. The Radiance counter there follows from the plan before it.
+					however many that took. {k.guaranteedFrom === Infinity
+						? 'Your pity, guarantee and Radiance counter there follow'
+						: 'The Radiance counter there follows'} from the plan before it.
 				{/if}
 			</p>
 		</div>
@@ -252,7 +254,11 @@
 								{#if s.assumed}
 									<span class="text-sm font-medium text-muted">Reached</span>
 								{:else if prob}
-									<ProbText {prob} {precision} support={{ ...s.m, unit: result.unit }} />
+									<ProbText
+										{prob}
+										{precision}
+										support={{ ...s.m, end: curveEnd(s.m), unit: result.unit }}
+									/>
 								{:else}
 									<span
 										class="text-muted"

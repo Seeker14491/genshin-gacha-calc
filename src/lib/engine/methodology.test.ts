@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { mean, quantile } from './dist/pmf';
 import {
+	FOUR_STAR_TARGETS,
 	fourStarCopyFacts,
 	fourStarFacts,
 	MEASURED_4STAR_MIX,
@@ -8,6 +10,9 @@ import {
 	STARGLITTER_VALIDATION
 } from './methodology';
 import { FOUR_STAR } from './model/params';
+import { computePlan } from './plan/compute';
+import type { Objective } from './plan/types';
+import { character, chronicled, OFF, targetInput, wanted, weapon } from './testing/targets';
 
 describe('methodology facts', () => {
 	it('match the pity figures in PLAN.md §1.1', () => {
@@ -108,5 +113,34 @@ describe('methodology facts', () => {
 			// Σ P(≥ k) = E[min(copies, cap)].
 			expect(x.atLeast.reduce((a, p) => a + p, 0)).toBeLessThanOrEqual(x.copies + 1e-12);
 		}
+	});
+
+	it('give the pulls 4★ targets take', () => {
+		const card = {
+			character: character('o', 0, OFF),
+			weapon: weapon('o', 1, 0, OFF),
+			// One of the 4 4★ characters listed.
+			chronicled: chronicled('o', 'character', [1], OFF)
+		};
+		const last = (objectives: Objective[], on: string, copies: number) => {
+			const wish = objectives[0].kind;
+			const type = wish === 'weapon' ? 'weapon' : 'character';
+			const roles = Object.fromEntries(
+				objectives.map((o) => [o.id, wish === 'chronicled' ? 'in-list' : 'featured'] as const)
+			);
+			const r = computePlan(targetInput(objectives, [wanted('x', type, on, copies, roles)]));
+			return r.milestones.at(-1)!;
+		};
+		const rows = FOUR_STAR_TARGETS.rows.map(({ wish, copies }) => {
+			const m = last([card[wish]], 'o', copies);
+			const by = [0.5, 0.9, 0.99].map((x) => quantile(m.cdf, m.sf, x));
+			return { wish, copies, mean: +mean(m.pmf).toFixed(1), by };
+		});
+		expect(rows).toEqual(FOUR_STAR_TARGETS.rows);
+		const phase = [character('a', 0), character('b', 0, { samePhase: true })];
+		expect({
+			first: +mean(last(phase, 'a', 7).pmf).toFixed(1),
+			last: +mean(last(phase, 'b', 7).pmf).toFixed(1)
+		}).toEqual(FOUR_STAR_TARGETS.phase);
 	});
 });

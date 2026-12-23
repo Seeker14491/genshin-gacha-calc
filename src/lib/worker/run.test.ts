@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fourStarTask, PlanCache, type PlanInput } from '../engine';
+import { fourStarTask, PlanCache, planTask, type PlanInput } from '../engine';
 import type { EngineResponse } from './protocol';
-import { FourStarRunner, fourStarKey } from './run';
+import { EngineRunner, FourStarRunner, fourStarKey } from './run';
 
 // The real task, counted.
 vi.mock('../engine', async (importOriginal) => {
 	const engine = await importOriginal<typeof import('../engine')>();
-	return { ...engine, fourStarTask: vi.fn(engine.fourStarTask) };
+	return {
+		...engine,
+		fourStarTask: vi.fn(engine.fourStarTask),
+		planTask: vi.fn(engine.planTask)
+	};
 });
 
 const plan = (name: string, target = 1): PlanInput => ({
@@ -110,5 +114,71 @@ describe('the 4★ runner (PLAN.md §2.9)', () => {
 		runner.run(4, plan('Furina'));
 		vi.runAllTimers();
 		expect(posted.at(-1)).toMatchObject({ gen: 4, final: true });
+	});
+});
+
+describe('the engine runner (PLAN.md §2.9, §2.13)', () => {
+	let posted: EngineResponse[];
+	let runner: EngineRunner;
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		let now = 0;
+		vi.spyOn(performance, 'now').mockImplementation(() => (now += 20));
+		vi.mocked(planTask).mockClear();
+		posted = [];
+		runner = new EngineRunner(new PlanCache(), (m) => posted.push(m));
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
+
+	/** The weapon card also wants `copies` of a 4★ it features. */
+	const withTarget = (copies: number): PlanInput => ({
+		...plan('Furina'),
+		fourStars: [
+			{
+				id: 'y',
+				type: 'weapon',
+				roles: { w: 'featured' },
+				goal: { on: 'w', current: 0, target: copies }
+			}
+		]
+	});
+	const kinds = () => posted.map((m) => `${m.gen} ${m.kind}`);
+
+	it('answers a plan without a target at once, its 4★s after', () => {
+		runner.run({ gen: 1, input: plan('Furina') });
+		expect(kinds()).toEqual(['1 plan']);
+		vi.advanceTimersToNextTimer();
+		runner.stop();
+		vi.runAllTimers();
+		expect(kinds().filter((x) => x.endsWith('plan'))).toEqual(['1 plan']);
+	});
+
+	it('runs a plan with a target in slices, which newer input stops', () => {
+		runner.run({ gen: 1, input: withTarget(5) });
+		vi.advanceTimersToNextTimer();
+		expect(posted).toEqual([]);
+		runner.run({ gen: 2, input: withTarget(1) });
+		while (!posted.length) vi.advanceTimersToNextTimer();
+		expect(kinds()).toEqual(['2 plan']);
+		const [msg] = posted;
+		expect(msg.kind === 'plan' && msg.ok && msg.fourStarsFollow).toBe(true);
+		vi.runAllTimers();
+		expect(new Set(posted.map((m) => m.gen))).toEqual(new Set([2]));
+		expect(posted.at(-1)).toMatchObject({ kind: 'fourStars', final: true });
+	});
+
+	it('stops for good, and says when a plan fails', () => {
+		runner.run({ gen: 1, input: withTarget(2) });
+		runner.stop();
+		vi.runAllTimers();
+		expect(posted).toEqual([]);
+		vi.mocked(planTask).mockImplementationOnce(() => {
+			throw new Error('boom');
+		});
+		runner.run({ gen: 2, input: withTarget(2) });
+		expect(posted).toEqual([{ kind: 'plan', gen: 2, ok: false, error: 'boom' }]);
 	});
 });

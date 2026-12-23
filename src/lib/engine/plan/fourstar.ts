@@ -17,16 +17,9 @@
 //     E[copies within N] = Σ_k Σ_ℓ x_k(ℓ)·P(V_k ≤ N − ℓ),   x_k(ℓ) = Σ_m a_k(m)·(w_f·F + w_o·O)(ℓ, m)
 // with w_f and w_o the item's share of a featured or an off-banner 4★ on k. Every step sums
 // non-negative terms over finite supports, with no truncation.
-import { DistAccumulator, pointMass, trim, type Dist } from '../dist/pmf';
+import { cumulative, DistAccumulator, pointMass, trim, type Dist } from '../dist/pmf';
 import { Lru } from '../lru';
-import {
-	eventPool4,
-	eventPoolW4,
-	FOUR_STAR,
-	PITY,
-	type EventPools,
-	type PityBanner
-} from '../model/params';
+import { FOUR_STAR, PITY, type PityBanner } from '../model/params';
 import { firstIntervalMax, intervalMax, rate } from '../model/pity';
 import { rate4 } from '../model/starglitter';
 import { MAX_WEAPON_COPIES } from '../model/weapon';
@@ -50,24 +43,20 @@ import {
 	type ModelSettings
 } from './kernels';
 import {
-	FEATURED_COUNT,
 	fiveStarStart,
 	normalizePlan,
 	type NormalizedPlan,
 	type NormFourStar,
 	type NormObjective
 } from './normalize';
-import { spend } from './slice';
+import { fourStarShares } from './fourstar-shares';
+import { convolveSliced, finish, spend } from './slice';
 import { initialSpans, supportStep } from './support';
-import type {
-	CopyPulls,
-	FourStarResult,
-	FourStarRole,
-	FourStarStart,
-	FourStarType,
-	PlanInput
-} from './types';
+import { clearTargetCache, Combined, lastCount, targetPlan } from './targets';
+import { MAX_COUNT_WORK, MAX_FLOW_WORK, MAX_PULLS, targetWork } from './targetsize';
+import type { CopyPulls, FourStarResult, FourStarStart, PlanInput } from './types';
 
+export { fourStarShares } from './fourstar-shares';
 export { fourStarPrior, fourStarStartState } from './fourstar-start';
 
 // -- The per-banner DP -----------------------------------------------------------------------------
@@ -266,20 +255,6 @@ export function activeWeights(
 
 // -- Placement: V_k, the pulls on other banners before objective k ---------------------------------
 
-/** `convolve` (the same products in the same order), yielding between slices of work. */
-export function* convolveSliced(a: Dist, b: Dist): Generator<undefined, Dist> {
-	const ap = a.p;
-	const bp = b.p;
-	const m = bp.length;
-	const out = new Float64Array(Math.max(0, ap.length + m - 1));
-	for (let i = 0; i < ap.length; i++) {
-		const ai = ap[i];
-		if (ai !== 0) for (let j = 0; j < m; j++) out[i + j] += ai * bp[j];
-		if (spend(ai !== 0 ? m + 1 : 1)) yield;
-	}
-	return { start: a.start + b.start, p: out };
-}
-
 /**
  * The pulls on banner b through each of its objectives (index j = how many have ended; j = 0 is
  * none), from the composer on b's objectives alone. Yields after each objective.
@@ -317,34 +292,6 @@ function* bannerDurations(
 	return out;
 }
 
-// -- Item shares ------------------------------------------------------------------------------------
-
-/** An item's share of a featured (f) and an off-banner (o) 4★ on objective `o` in `role`. */
-export function fourStarShares(
-	pools: EventPools,
-	o: NormObjective,
-	type: FourStarType,
-	role: FourStarRole
-): { f: number; o: number } {
-	if (role === 'none') return { f: 0, o: 0 };
-	if (o.kind === 'chronicled') {
-		const share = FOUR_STAR.chronicled.offCharacter;
-		return {
-			f: 0,
-			o: type === 'character' ? share / o.pool.characters4 : (1 - share) / o.pool.weapons4
-		};
-	}
-	if (role === 'featured') return { f: 1 / FEATURED_COUNT[o.kind], o: 0 };
-	const share = FOUR_STAR[o.kind].offCharacter;
-	return {
-		f: 0,
-		o:
-			type === 'character'
-				? share / eventPool4(pools, o.kind)
-				: (1 - share) / eventPoolW4(pools, o.kind)
-	};
-}
-
 // -- The plan ---------------------------------------------------------------------------------------
 
 /**
@@ -358,20 +305,13 @@ export type FourStarTask = Generator<FourStarResult[] | undefined, FourStarResul
 export function fourStarTask(input: PlanInput, cache?: PlanCache): FourStarTask | null {
 	const { plan } = normalizePlan(input);
 	if (!plan || !plan.fourStars.length) return null;
-	return fourStarCopies(plan, cache);
+	return plan.goals.length ? targetCopies(plan) : fourStarCopies(plan, cache);
 }
 
 /** fourStarTask, run to the end. */
 export function computeFourStars(input: PlanInput, cache?: PlanCache): FourStarResult[] | null {
 	const task = fourStarTask(input, cache);
 	return task ? finish(task) : null;
-}
-
-export function finish<T>(task: Generator<unknown, T>): T {
-	for (;;) {
-		const step = task.next();
-		if (step.done) return step.value;
-	}
 }
 
 /**
@@ -384,6 +324,7 @@ const copyCache = new Lru<{ cap: number; copies: BannerCopies }>(16);
 export function clearFourStarCaches(): void {
 	dpCache.clear();
 	copyCache.clear();
+	clearTargetCache();
 }
 
 export function* fourStarCopies(plan: NormalizedPlan, cache?: PlanCache): FourStarTask {
@@ -532,6 +473,63 @@ export function* fourStarCopies(plan: NormalizedPlan, cache?: PlanCache): FourSt
 		results[k].gain = gain;
 	}
 	return results;
+}
+
+/** Why a plan's 4★ copies aren't worked out: no bug, unlike any other failure. */
+export const COPIES_TOO_LONG =
+	'With this plan’s 4★ targets the 4★ copies would take too long to work out. Lower a target, or remove one.';
+
+/**
+ * `fourStarCopies` for a plan with 4★ targets (PLAN.md §2.13), whose pulls stop on a 4★: from the
+ * plan's own DPs, with every 4★ on them, and with each item's copies in their state for its counts.
+ */
+export function* targetCopies(plan: NormalizedPlan): FourStarTask {
+	if (targetWork(plan, { flows: true }) > MAX_FLOW_WORK) throw new Error(COPIES_TOO_LONG);
+	const model: ModelSettings = { counter2Win: plan.counter2Win };
+	const { objectives, fourStars, goals } = plan;
+	const t = targetPlan(plan);
+	const c = yield* Combined.of(t, model, { flows: true });
+	const ended = yield* c.done(objectives.length - 1);
+	const limited = c.limited(objectives.length - 1);
+	const lastPull = lastCount(ended.pmf, ended.miss, limited ? MAX_PULLS : Infinity);
+	const tail = cumulative(ended.pmf, lastPull, ended.miss).sf[lastPull];
+
+	const featured: (Dist | null)[] = [];
+	const offBanner: (Dist | null)[] = [];
+	const spans: CopyPulls[] = [];
+	let starts = initialSpans(plan);
+	for (let i = 0; i < objectives.length; i++) {
+		const wanted = fourStars.some((f) => f.roles[i] !== 'none');
+		const [f, o] = wanted ? yield* c.flows(i) : [null, null];
+		featured.push(f);
+		offBanner.push(o);
+		// As in `fourStarCopies` before the first target; from it on, nothing bounds a card's pulls.
+		if (i < goals[0].on) {
+			const { next } = supportStep(objectives[i], starts, model);
+			spans.push({
+				from: Math.min(...[...starts.values()].map((s) => s.min + 1)),
+				to: Math.max(...[...next.values()].map((s) => s.max - 1))
+			});
+			starts = next;
+		} else spans.push({ from: i ? (yield* c.done(i - 1)).from + 1 : 1, to: Infinity });
+	}
+	const results = fourStars.map((f) => ({
+		...itemResult(plan, f, featured, offBanner, spans, lastPull),
+		tail
+	}));
+	yield results.map((r) => ({ ...r }));
+
+	const counts: FourStarResult[] = [];
+	for (const [item, r] of results.entries()) {
+		const { cap } = fourStars[item];
+		if (targetWork(plan, { watch: { item, cap } }) > MAX_COUNT_WORK) {
+			counts.push({ ...r, uncounted: true });
+			continue;
+		}
+		const watched = yield* Combined.of(t, model, { watch: { item, cap } });
+		counts.push({ ...r, ...(yield* watched.counts(cap + 1, lastPull)) });
+	}
+	return counts;
 }
 
 function itemResult(

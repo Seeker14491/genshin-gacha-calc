@@ -1,8 +1,8 @@
 <script lang="ts">
 	// An objective's milestones as chips, which take part in the results' shared highlight.
-	import { milestoneColors } from '../charts/palette';
+	import { fourStarColors, milestoneColors } from '../charts/palette';
 	import { store } from '#lib/state/plan.svelte.js';
-	import { milestoneChips, type UiObjective } from '#lib/state/schema.js';
+	import { goalsOn, milestoneChips, type UiObjective } from '#lib/state/schema.js';
 
 	let {
 		o,
@@ -15,12 +15,26 @@
 		names?: string[];
 	} = $props();
 
-	const chips = $derived(milestoneChips(o));
-	const colors = $derived(milestoneColors(index, chips.length));
+	const goals = $derived(goalsOn(store.plan.fourStars, o.id));
+	const chips = $derived(milestoneChips(o, goals));
+	/** A 4★ target's copies take its own hue, the rest the card's, as in the results (`seriesOf`). */
+	const colors = $derived.by(() => {
+		const own = milestoneColors(index, chips.filter((c) => !c.fourStar).length);
+		let next = 0;
+		return chips.map(({ fourStar }) => {
+			if (!fourStar) return own[next++];
+			const n = chips.filter((c) => c.fourStar?.id === fourStar.id).length;
+			return fourStarColors(fourStar.j, n)[fourStar.copy - 1];
+		});
+	});
 	const label = (c: (typeof chips)[number]) =>
 		typeof c.group === 'number' ? `${names?.[c.group]} ${c.label}` : c.label;
-	/** The engine's id for the i-th milestone (chips list them in the same order). */
-	const idOf = (i: number) => `${o.id}#${i + 1}`;
+	/** The engine's id for the i-th milestone. Its 5★s' come first, in the chips' order. */
+	const idOf = (i: number) => {
+		const { fourStar, group } = chips[i];
+		if (fourStar) return `${o.id}#${fourStar.id}#${fourStar.copy}`;
+		return group === 'all' && goals.length ? `${o.id}#done` : `${o.id}#${i + 1}`;
+	};
 </script>
 
 {#if chips.length}

@@ -7,9 +7,13 @@
 	// results are on their way (`pending`) it dims, and copying waits for them.
 	// With a milestone assumed reached (PLAN.md §2.12) it lists the milestones after it: given it
 	// within the same count, with no pulls needed (they are no distribution), or in pulls after it.
-	import { formatProb, probAt, type Precision } from '#lib/engine/index.js';
+	import { formatProb, type Precision } from '#lib/engine/index.js';
 	import {
 		formatCopies,
+		guaranteedText,
+		neededText,
+		NEVER_WHY,
+		planEndText,
 		tableRows,
 		unitWords,
 		type Assumption,
@@ -97,13 +101,15 @@
 		({
 			milestone: () => r.m.label,
 			budget: () => (r.atBudget ? formatProb(r.atBudget, precision).text : '—'),
-			end: () => formatProb(probAt(r.m, r.m.guaranteedFrom), precision).text,
+			end: () => planEndText(r.m, precision),
 			possible: () => fmt(r.needed.possibleFrom),
-			median: () => fmt(r.needed.median),
+			median: () => neededText(r.m, r.needed.median),
 			mean: () => r.needed.mean?.toFixed(1) ?? '—',
-			conf: () => fmt(r.atConfidence),
-			guaranteed: () => fmt(r.needed.guaranteedFrom)
+			conf: () => neededText(r.m, r.atConfidence),
+			guaranteed: () => guaranteedText(r.needed.guaranteedFrom)
 		})[k]();
+	const why = (r: TableRow, k: Key) =>
+		k === 'guaranteed' && r.m.guaranteedFrom === Infinity ? NEVER_WHY : undefined;
 
 	/** Copies within the count read at show in pulls mode only (Starglitter mode's is in fates). */
 	const fourStarColumns = $derived([
@@ -209,6 +215,7 @@
 									<td
 										class="px-2 py-1.5 text-right tabular-nums"
 										class:font-semibold={c.key === 'budget'}
+										title={why(r, c.key)}
 									>
 										{cell(r, c.key)}
 									</td>

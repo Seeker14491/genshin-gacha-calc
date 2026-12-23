@@ -343,7 +343,9 @@ test('the 4★ tab charts and tabulates the copy milestones, at the gold line an
 	await showInputs(page, 'Objectives');
 	await page.getByRole('button', { name: '+ 4★' }).click();
 	await fourStars(page).getByRole('textbox', { name: '4★ character' }).fill('Xiangling');
-	const objectivesTab = page.getByRole('tab', { name: '5★ objectives' });
+	const objectivesTab = page
+		.getByRole('tablist', { name: 'Results' })
+		.getByRole('tab', { name: 'Objectives' });
 	await expect(objectivesTab).toHaveAttribute('aria-selected', 'true');
 	// The arrow keys move between the tabs.
 	await objectivesTab.focus();

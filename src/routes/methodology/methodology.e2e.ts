@@ -25,6 +25,11 @@ test('the methodology page renders the model and is linked from the planner', as
 	await expect(copies.getByRole('row', { name: /^C6 character/ })).toContainText('> 99.9%');
 	await expect(copies.getByRole('row', { name: /^R5 weapon/ })).toContainText('> 99.9%');
 
+	const targets = page.getByRole('region', { name: 'Pulls to finish a 4★ target' });
+	await expect(
+		targets.getByRole('row', { name: /^Featured 4★ character, C6/ }).getByRole('cell')
+	).toHaveText(['237.3', '228', '342', '461']);
+
 	// The chart reads out by keyboard.
 	const plot = page.getByRole('slider', { name: /Read the curves at a pull/ });
 	await plot.focus();

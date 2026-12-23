@@ -15,7 +15,9 @@ export interface FormattedProb {
 
 export interface SupportInfo {
 	possibleFrom: number;
+	/** Infinity without a guarantee; `end` is then the last count worked out. */
 	guaranteedFrom: number;
+	end?: number;
 	/** Budget unit; 'fates' in Starglitter mode, where "guaranteed" uses worst-case Starglitter. */
 	unit?: 'pulls' | 'fates';
 }
@@ -50,6 +52,7 @@ export function formatProb(
 				: null
 		};
 	}
+	if (prob.bound) return formatBound(prob, precision, support, unit);
 	const { p, q, floor } = prob;
 	if (floor && Math.min(p, q) < floor) {
 		const pct = floor * 100;
@@ -84,6 +87,49 @@ export function formatProb(
 		text: formatNearOne(q * 100, precision),
 		badge: null,
 		detail: nearOneDetail(q, precision)
+	};
+}
+
+/**
+ * A chance known only to be above p, or below it (`Prob.bound`): p rounded away from the chance, so
+ * the text stays true.
+ */
+function formatBound(
+	{ p, q, bound }: Prob,
+	precision: Precision,
+	support: SupportInfo | undefined,
+	unit: string
+): FormattedProb {
+	const past = support?.end
+		? `Not worked out past ${support.end.toLocaleString('en-US')} ${unit}`
+		: null;
+	const never = support?.guaranteedFrom === Infinity ? 'Never guaranteed' : null;
+	const detail = [bound === 'above' ? never : null, past].filter(Boolean).join('. ') || null;
+	const above = bound === 'above';
+	// In the last digit shown, from the smaller side.
+	const small = Math.min(p, q) * 100;
+	const d =
+		precision === 'full'
+			? Math.min(FULL_MAX_DECIMALS, small > 0 ? decimalsFor(small) : FULL_MAX_DECIMALS)
+			: precision;
+	const scaled = small * 10 ** d;
+	const down = above === p <= q;
+	const units = BigInt(down ? Math.floor(scaled) : Math.max(1, Math.ceil(scaled)));
+	const all = 100n * 10n ** BigInt(d);
+	const n = p <= q ? units : all - units;
+	const digits = n.toString().padStart(d + 1, '0');
+	const text =
+		n === 0n || n === all
+			? n === 0n
+				? '0'
+				: '100'
+			: d === 0
+				? digits
+				: `${digits.slice(0, -d)}.${digits.slice(-d)}`;
+	return {
+		text: `${above ? '>' : '<'} ${group(precision === 'full' ? trimZeros(text) : text)}%`,
+		badge: null,
+		detail
 	};
 }
 

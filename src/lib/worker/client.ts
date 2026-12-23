@@ -11,7 +11,7 @@ import {
 	type PlanResult
 } from '../engine';
 import type { EngineRequest, EngineResponse } from './protocol';
-import { FourStarRunner, fourStarsFollow, runPlanMessage } from './run';
+import { EngineRunner, fourStarsFollow } from './run';
 
 export const DEBOUNCE_MS = 120;
 
@@ -49,7 +49,7 @@ export interface EngineUpdate {
 
 export class EngineClient {
 	private worker: Worker | null = null;
-	private fallback: { cache: PlanCache; fourStars: FourStarRunner } | null = null;
+	private fallback: EngineRunner | null = null;
 	private gen = 0;
 	private timer: ReturnType<typeof setTimeout> | null = null;
 	/** The request in flight; `planDone` once its plan message is in and only 4★ messages are left. */
@@ -105,7 +105,7 @@ export class EngineClient {
 		this.pending = null;
 		this.worker?.terminate();
 		this.worker = null;
-		this.fallback?.fourStars.stop();
+		this.fallback?.stop();
 	}
 
 	private send(input: PlanInput, after: MilestoneRef | null, gen: number): void {
@@ -117,18 +117,11 @@ export class EngineClient {
 			return;
 		}
 		// Main-thread fallback: yield first so the input that triggered this stays responsive, and
-		// again before each slice of the 4★s so newer input can stop or take them over.
+		// again between slices so newer input can stop them, or take the 4★s over.
 		setTimeout(() => {
 			if (this.disposed || gen !== this.gen) return;
-			if (!this.fallback) {
-				const cache = new PlanCache();
-				const fourStars = new FourStarRunner(cache, (m) => this.receive(m));
-				this.fallback = { cache, fourStars };
-			}
-			const msg = runPlanMessage(gen, input, this.fallback.cache, after ?? undefined);
-			this.receive(msg);
-			if (fourStarsFollow(msg)) this.fallback.fourStars.run(gen, input);
-			else this.fallback.fourStars.stop();
+			this.fallback ??= new EngineRunner(new PlanCache(), (m) => this.receive(m));
+			this.fallback.run({ gen, input, ...(after && { after }) });
 		}, 0);
 	}
 

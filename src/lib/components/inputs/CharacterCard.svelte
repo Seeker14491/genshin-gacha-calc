@@ -9,11 +9,14 @@
 	import {
 		characterName,
 		characterPhaseLinks,
+		levelName,
 		MAX_NAME_LENGTH,
+		phaseRoot,
 		type UiCharacter
 	} from '#lib/state/schema.js';
 	import Chips from './Chips.svelte';
 	import FieldIssues from './FieldIssues.svelte';
+	import FourStarTargets from './FourStarTargets.svelte';
 
 	let { index }: { index: number } = $props();
 
@@ -22,17 +25,12 @@
 	const path = $derived(`objectives.${index}`);
 	const CURRENT = [-1, 0, 1, 2, 3, 4, 5, 6] as const;
 	const sg = $derived(store.plan.budget.starglitter);
-	const first = $derived.by(() => {
-		const links = characterPhaseLinks(store.plan.objectives);
-		let i = index;
-		while (links[i] >= 0) i = links[i];
-		return i;
-	});
+	const first = $derived(phaseRoot(characterPhaseLinks(store.plan.objectives), index));
 	const maxed = $derived(maxedCount(FEATURED_4, sg.maxedShare));
 	const levels = $derived<FeaturedFourStars>(
 		o.featured4 ?? [maxed >= 1 ? 6 : -1, maxed >= 2 ? 6 : -1, maxed >= 3 ? 6 : -1]
 	);
-	const levelName = (c: ConsLevel) => (c < 0 ? 'Not owned' : `C${c}`);
+	const cons = (c: ConsLevel) => levelName('character', c);
 
 	function setLevel(slot: number, value: ConsLevel) {
 		const next: FeaturedFourStars = [...levels];
@@ -48,55 +46,57 @@
 </script>
 
 <div class="space-y-3">
-	<div>
-		<label for="name-{uid}" class="block text-sm font-medium">Character</label>
-		<input
-			id="name-{uid}"
-			class="mt-1 w-full field"
-			bind:value={o.name}
-			maxlength={MAX_NAME_LENGTH}
-			placeholder={characterName({ ...o, name: '' }, index)}
-			autocomplete="off"
+	{#if o.fiveStar !== false}
+		<div>
+			<label for="name-{uid}" class="block text-sm font-medium">Character</label>
+			<input
+				id="name-{uid}"
+				class="mt-1 w-full field"
+				bind:value={o.name}
+				maxlength={MAX_NAME_LENGTH}
+				placeholder={characterName({ ...o, name: '' }, index)}
+				autocomplete="off"
+			/>
+		</div>
+		<div class="flex flex-wrap gap-4">
+			<div>
+				<label for="cur-{uid}" class="block text-sm font-medium">Current</label>
+				<select
+					id="cur-{uid}"
+					class="mt-1 field"
+					bind:value={() => o.current, setCurrent}
+					aria-invalid={store.issuesAt(`${path}.current`).length > 0 || undefined}
+				>
+					{#each CURRENT as c (c)}
+						<option value={c}>{cons(c)}</option>
+					{/each}
+				</select>
+			</div>
+			<div>
+				<label for="tgt-{uid}" class="block text-sm font-medium">Target</label>
+				<select
+					id="tgt-{uid}"
+					class="mt-1 field"
+					bind:value={o.target}
+					aria-invalid={store.issuesAt(`${path}.target`).length > 0 || undefined}
+				>
+					{#each [0, 1, 2, 3, 4, 5, 6] as c (c)}
+						<option value={c} disabled={c <= o.current}>C{c}</option>
+					{/each}
+				</select>
+			</div>
+		</div>
+		<FieldIssues
+			issues={[...store.issuesAt(`${path}.current`), ...store.issuesAt(`${path}.target`)]}
 		/>
-	</div>
-	<div class="flex flex-wrap gap-4">
-		<div>
-			<label for="cur-{uid}" class="block text-sm font-medium">Current</label>
-			<select
-				id="cur-{uid}"
-				class="mt-1 field"
-				bind:value={() => o.current, setCurrent}
-				aria-invalid={store.issuesAt(`${path}.current`).length > 0 || undefined}
-			>
-				{#each CURRENT as c (c)}
-					<option value={c}>{c < 0 ? 'Not owned' : `C${c}`}</option>
-				{/each}
-			</select>
-		</div>
-		<div>
-			<label for="tgt-{uid}" class="block text-sm font-medium">Target</label>
-			<select
-				id="tgt-{uid}"
-				class="mt-1 field"
-				bind:value={o.target}
-				aria-invalid={store.issuesAt(`${path}.target`).length > 0 || undefined}
-			>
-				{#each [0, 1, 2, 3, 4, 5, 6] as c (c)}
-					<option value={c} disabled={c <= o.current}>C{c}</option>
-				{/each}
-			</select>
-		</div>
-	</div>
-	<FieldIssues
-		issues={[...store.issuesAt(`${path}.current`), ...store.issuesAt(`${path}.target`)]}
-	/>
+	{/if}
 	{#if sg.on}
 		{#if first === index}
 			<details class="rounded-md bg-sunken px-3 py-2 text-xs">
 				<summary class="cursor-pointer py-1 font-medium">
 					Featured 4★ constellations
 					<span class="ml-1 text-muted">
-						{o.featured4 ? levels.map(levelName).join(' · ') : `Slider · ${maxed} of 3 at C6`}
+						{o.featured4 ? levels.map(cons).join(' · ') : `Slider · ${maxed} of 3 at C6`}
 					</span>
 				</summary>
 				<p class="mt-1 text-muted">
@@ -113,7 +113,7 @@
 								bind:value={() => level, (c) => setLevel(j, c)}
 							>
 								{#each CURRENT as c (c)}
-									<option value={c}>{levelName(c)}</option>
+									<option value={c}>{cons(c)}</option>
 								{/each}
 							</select>
 						</div>
@@ -132,5 +132,6 @@
 			</p>
 		{/if}
 	{/if}
+	<FourStarTargets {index} />
 	<Chips {o} {index} />
 </div>

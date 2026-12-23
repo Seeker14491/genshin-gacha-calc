@@ -16,9 +16,13 @@ import {
 import { EngineClient, type EngineUpdate } from '../worker/client';
 import {
 	budgetView,
+	canAddGoal,
 	counter2Setting,
 	defaultPlan,
 	fourStarRoles,
+	goalLevels,
+	goalsOn,
+	laterGoalCard,
 	MAX_BUDGET_PARTS,
 	MAX_FOUR_STARS,
 	MAX_OBJECTIVES,
@@ -32,9 +36,11 @@ import {
 	partCounted,
 	partFor,
 	removeObjective,
+	setGoal,
 	toPlanInput,
 	uiIssues,
 	type CounterHistory,
+	type UiFourStar,
 	type UiObjective,
 	type UiPlan
 } from './schema';
@@ -103,7 +109,7 @@ export class PlanStore {
 	confidence = $state(0.9);
 	/** The milestone id pointed at in any view; every view that shows milestones marks it. */
 	highlight = $state<string | null>(null);
-	/** The results tab: the 5★ objectives, or the tracked 4★s' copies (shown while any are tracked). */
+	/** The results tab: the objectives, or the tracked 4★s' copies (shown while any are tracked). */
 	resultsTab = $state<'objectives' | 'copies'>('objectives');
 	/**
 	 * A milestone assumed reached (PLAN.md §2.12), for this visit only: never saved or shared, and
@@ -266,7 +272,10 @@ export class PlanStore {
 
 	remove(index: number): void {
 		const o = removeObjective(this.plan.objectives, index, this.plan.fourStars);
-		for (const f of this.plan.fourStars) delete f.roles[o.id];
+		for (const f of this.plan.fourStars) {
+			delete f.roles[o.id];
+			if (f.goal?.on === o.id) delete f.goal;
+		}
 	}
 
 	move(from: number, to: number): void {
@@ -296,16 +305,18 @@ export class PlanStore {
 	}
 
 	removeFourStar(index: number): void {
+		this.removeGoal(index);
 		this.plan.fourStars.splice(index, 1);
 	}
 
 	/**
-	 * Another type is another item: all but its name goes back to the defaults. A weapon starts as
-	 * limited (PLAN.md §4.2).
+	 * Another type is another item: all but its name goes back to the defaults, and its target goes. A
+	 * weapon starts as limited (PLAN.md §4.2).
 	 */
 	setFourStarType(index: number, type: FourStarType): void {
 		const f = this.plan.fourStars[index];
 		if (f.type === type) return;
+		this.removeGoal(index);
 		f.type = type;
 		f.roles = {};
 		f.limited = type === 'weapon';
@@ -340,6 +351,68 @@ export class PlanStore {
 		this.plan.objectives.forEach((o, i) => {
 			if (roles[i].role !== 'featured') f.roles[o.id] = 'none';
 		});
+	}
+
+	/** Starglitter mode can't be turned on with a 4★ target in the plan (PLAN.md §1.9). */
+	get starglitterLocked(): boolean {
+		return !this.plan.budget.starglitter.on && this.plan.fourStars.some((f) => f.goal);
+	}
+
+	// 4★ targets (PLAN.md §1.9) ------------------------------------------------------------------
+
+	/** Tracked 4★ `j` is wanted on card `index` too, and featured there or in the wish's list. */
+	addGoal(index: number, j: number): void {
+		const f = this.plan.fourStars[j];
+		const o = this.plan.objectives[index];
+		if (!f || !o || f.goal) return;
+		setGoal(this.plan, f, { on: o.id, ...goalLevels(f.type) });
+	}
+
+	/** Tracks another 4★, wanted on card `index`. Returns its place in the list, or −1. */
+	addNewGoal(index: number, type: FourStarType): number {
+		if (!canAddGoal(this.plan, index)) return -1;
+		// With its target from the start: a tracked 4★ keeps the roles it read, and this one has none.
+		const f: UiFourStar = {
+			...newFourStar(this.plan.fourStars.map((x) => x.id)),
+			type,
+			limited: type === 'weapon',
+			goal: { on: this.plan.objectives[index].id, ...goalLevels(type) }
+		};
+		return this.plan.fourStars.push(f) - 1;
+	}
+
+	/** The 4★ stays tracked, with the role it has. A card left without a target wants its 5★ again. */
+	removeGoal(j: number): void {
+		const f = this.plan.fourStars[j];
+		const on = f?.goal?.on;
+		if (on === undefined) return;
+		setGoal(this.plan, f, null);
+		if (goalsOn(this.plan.fourStars, on).length) return;
+		const o = this.plan.objectives.find((x) => x.id === on);
+		if (o) delete o.fiveStar;
+	}
+
+	/** Whether card `index` wants its 5★, or only its 4★ targets, which it then needs. */
+	setFiveStar(index: number, wanted: boolean): void {
+		const o = this.plan.objectives[index];
+		if (wanted) delete o.fiveStar;
+		else if (goalsOn(this.plan.fourStars, o.id).length) o.fiveStar = false;
+	}
+
+	/**
+	 * Card `index`'s targets move to the later card they belong on (`laterGoalCard`), and the card
+	 * goes if it wanted only them. Returns that card's id, or null.
+	 */
+	moveGoalsLater(index: number): string | null {
+		const to = laterGoalCard(this.plan, index);
+		if (to < 0) return null;
+		const from = this.plan.objectives[index];
+		const { id } = this.plan.objectives[to];
+		for (const { f } of goalsOn(this.plan.fourStars, from.id)) {
+			setGoal(this.plan, f, { ...f.goal, on: id });
+		}
+		if (from.fiveStar === false) this.remove(index);
+		return id;
 	}
 
 	// Budget and the explored pull count ---------------------------------------------------------

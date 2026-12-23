@@ -8,13 +8,17 @@
 //
 // computeAfter(input, ref) gives the curves after a chain milestone, in pulls counted from it
 // (after.ts, PLAN.md §2.12).
+//
+// With 4★ targets (§2.13) the curves from the first one on come from the pull-by-pull DPs
+// (targets.ts), which take long enough to run in slices: `planTask` and `afterTask` yield between
+// them. Without a target neither yields, and the two functions above run them to the end.
 import { FFT_FLOOR } from '../dist/cost';
 import { cumulative, DistAccumulator, end, total, type Dist } from '../dist/pmf';
-import type { Between } from '../dist/prob';
+import type { Between, Curve } from '../dist/prob';
 import { MODEL_VERSION } from '../model/params';
 import { chronicledMove, explainChronicled } from '../model/chronicled';
 import { explainMinE, minEDecision } from '../model/weapon';
-import { restOfPlan } from './after';
+import { restOfPlan, targetsAfter } from './after';
 import { composeObjective, initialOffsets, type PlanCache } from './compose';
 import { composeSgObjective, initialSgContext, linkedRuns, mergeRun } from './cost';
 import { initialCarries, objectiveSpecKey, weaponStartState, type ModelSettings } from './kernels';
@@ -22,6 +26,7 @@ import {
 	chronicledSpec,
 	curveCount,
 	fiveStarStart,
+	fourStarName,
 	milestoneCount,
 	normalizePlan,
 	targetCount,
@@ -33,8 +38,20 @@ import {
 } from './normalize';
 import { initialSpans, supportStep } from './support';
 import { fatesFor, starglitterSupport } from './support-sg';
+import { finish } from './slice';
+import {
+	Combined,
+	lastCount,
+	targetPlan,
+	type Orders,
+	type PlanLaw,
+	type TargetCard,
+	type TargetPlan
+} from './targets';
+import { MAX_PULLS } from './targetsize';
 import type {
 	ChronicledStrategyResult,
+	FourStarType,
 	MilestoneRef,
 	MilestoneResult,
 	PlanInput,
@@ -53,6 +70,18 @@ export function runPlan(
 	input: PlanInput,
 	cache?: PlanCache
 ): { result: PlanResult; plan: NormalizedPlan | null } {
+	return finish(runTask(input, cache));
+}
+
+/** computePlan in slices: a caller can stop it between two for newer input. */
+export function* planTask(input: PlanInput, cache?: PlanCache): Generator<undefined, PlanResult> {
+	return (yield* runTask(input, cache)).result;
+}
+
+function* runTask(
+	input: PlanInput,
+	cache?: PlanCache
+): Generator<undefined, { result: PlanResult; plan: NormalizedPlan | null }> {
 	const { plan, issues } = normalizePlan(input);
 	const unit = input.starglitter ? 'fates' : 'pulls';
 	if (!plan) {
@@ -70,7 +99,9 @@ export function runPlan(
 	const model: ModelSettings = { counter2Win: plan.counter2Win };
 	const { milestones, progress } = plan.starglitter
 		? starglitterCurves(plan, plan.starglitter, model, cache)
-		: pullCurves(plan, model, cache);
+		: plan.goals.length
+			? yield* targetCurves(targetPlan(plan), model, cache)
+			: pullCurves(plan, model, cache);
 	return {
 		result: {
 			modelVersion: MODEL_VERSION,
@@ -96,24 +127,43 @@ export function computeAfter(
 	ref: MilestoneRef,
 	cache?: PlanCache
 ): PlanResult | null {
+	return finish(afterTask(input, ref, cache));
+}
+
+/** computeAfter in slices. */
+export function* afterTask(
+	input: PlanInput,
+	ref: MilestoneRef,
+	cache?: PlanCache
+): Generator<undefined, PlanResult | null> {
 	const { plan } = normalizePlan(input);
 	if (!plan) return null;
 	const model: ModelSettings = { counter2Win: plan.counter2Win };
-	const rest = restOfPlan(plan, ref, model);
-	if (!rest) return null;
-	const { milestones, progress } = pullCurves(rest.plan, model, cache, rest);
-	return {
+	const after = ({ milestones, progress }: Curves, strategies: StrategyResult[]): PlanResult => ({
 		modelVersion: MODEL_VERSION,
 		unit: 'pulls',
 		ok: true,
 		issues: [],
 		milestones,
-		strategies: strategiesOf(rest.plan).map((x) => ({
+		strategies,
+		progress
+	});
+	if (plan.goals.length) {
+		const rest = targetsAfter(plan, ref);
+		if (!rest) return null;
+		const curves = yield* targetCurves(rest.t, model, cache, rest.offset);
+		const cards = rest.t.cards.slice(rest.t.origin + 1);
+		return after(curves, strategiesOf({ ...plan, objectives: cards.map((c) => c.o) }, cards));
+	}
+	const rest = restOfPlan(plan, ref, model);
+	if (!rest) return null;
+	return after(
+		pullCurves(rest.plan, model, cache, rest),
+		strategiesOf(rest.plan).map((x) => ({
 			...x,
 			objectiveIndex: x.objectiveIndex + rest.first
-		})),
-		progress
-	};
+		}))
+	);
 }
 
 interface Curves {
@@ -136,7 +186,21 @@ const WHOLE: Placement = { first: 0, offset: 0 };
 interface Composed {
 	pmf: Dist;
 	possibleFrom: number;
+	/** Infinity from a 4★ target on. */
 	guaranteedFrom: number;
+	/** Without a guarantee: the chance left past the pulls worked out, and the last of those. */
+	miss?: number;
+	last?: number;
+}
+
+/**
+ * P and 1 − P by budget, to the guarantee; without one, to where less than CUT is still ahead (or
+ * to the last count worked out).
+ */
+function curveOf(c: Composed): Curve {
+	const { pmf, possibleFrom, guaranteedFrom, miss = 0 } = c;
+	const upTo = guaranteedFrom < Infinity ? guaranteedFrom : lastCount(pmf, miss, c.last);
+	return { possibleFrom, guaranteedFrom, ...cumulative(pmf, upTo, miss) };
 }
 
 /**
@@ -163,7 +227,9 @@ function addCurves(
 	i: number,
 	curves: Composed[],
 	floor?: number,
-	offset = 0
+	offset = 0,
+	/** The order of its two targets, where the DPs of a plan with 4★ targets stopped short of them. */
+	order?: Orders
 ) {
 	const count = milestoneCount(o);
 	const labels = milestoneLabels(o);
@@ -175,40 +241,25 @@ function addCurves(
 			objectiveId: o.id,
 			objectiveIndex: i,
 			...labels[m],
-			...c,
-			...cumulative(c.pmf, c.guaranteedFrom),
+			pmf: c.pmf,
+			...curveOf(c),
 			...(floor && { floor })
 		});
 	});
 	if (curves.length === count) return;
 	// Each value below adds or subtracts two curves, whose floors add up.
-	const floors = floor && { floor: 2 * floor };
+	const floors = floor ? { floor: 2 * floor } : undefined;
 	const progress = curves.slice(count);
 	const of = o.kind === 'chronicled' ? o.path : 'weapon';
 	if (targetCount(o) === 2) {
 		// The order two targets finish in: A first, B then too, B first, A then too.
 		const [firstA, thenB, firstB, thenA] = progress;
-		const any = new DistAccumulator();
-		any.add(firstA.pmf, 1);
-		any.add(firstB.pmf, 1);
-		const guaranteedFrom = Math.max(firstA.guaranteedFrom, firstB.guaranteedFrom);
 		out.progress.push({
 			objectiveId: o.id,
 			objectiveIndex: i,
 			of,
-			finished: [
-				{
-					possibleFrom: Math.min(firstA.possibleFrom, firstB.possibleFrom),
-					guaranteedFrom,
-					...cumulative(any.toDist(), guaranteedFrom),
-					...floors
-				}
-			],
 			by: 'target',
-			steps: [
-				{ ...between(firstA, thenB, total(firstB.pmf)), ...floors },
-				{ ...between(firstB, thenA, total(firstA.pmf)), ...floors }
-			]
+			...twoParts([firstA, firstB], [thenB, thenA], order, floors)
 		});
 		return;
 	}
@@ -218,31 +269,84 @@ function addCurves(
 		objectiveId: o.id,
 		objectiveIndex: i,
 		of,
-		finished: progress.map((c) => ({
-			possibleFrom: c.possibleFrom,
-			guaranteedFrom: c.guaranteedFrom,
-			...cumulative(c.pmf, c.guaranteedFrom),
-			...(floor && { floor })
-		})),
+		finished: progress.map((c) => ({ ...curveOf(c), ...(floor && { floor }) })),
 		by: 'count',
-		steps: progress.map((c, j) => ({ ...between(c, nested[j + 1], 0), ...floors }))
+		steps: nestedSteps(nested).map((x) => ({ ...x, ...floors }))
 	});
+}
+
+/** The steps between nested curves, each implied by the next. */
+const nestedSteps = (nested: Composed[]) =>
+	nested.slice(1).map((then, j) =>
+		between(nested[j], then, 0, {
+			neither: nested[j].miss ?? 0,
+			held: Math.max(0, (then.miss ?? 0) - (nested[j].miss ?? 0))
+		})
+	);
+
+/**
+ * The progress of two parts that finish in either order: one first (`firsts`), then the other too.
+ * `by`: one of them is guaranteed by then, whether first or not.
+ */
+function twoParts(
+	firsts: [Composed, Composed],
+	thens: [Composed, Composed],
+	order?: Orders,
+	floors?: { floor: number },
+	by = Infinity
+): Pick<ProgressResult, 'finished' | 'steps'> {
+	const [a, b] = firsts;
+	const any = new DistAccumulator();
+	any.add(a.pmf, 1);
+	any.add(b.pmf, 1);
+	const neither = order?.neither ?? 0;
+	return {
+		finished: [
+			{
+				...curveOf({
+					pmf: any.toDist(),
+					possibleFrom: Math.min(a.possibleFrom, b.possibleFrom),
+					guaranteedFrom: Math.min(by, Math.max(a.guaranteedFrom, b.guaranteedFrom)),
+					miss: neither,
+					last: a.last
+				}),
+				...floors
+			}
+		],
+		steps: firsts.map((first, x) => ({
+			...between(first, thens[x], total(firsts[1 - x].pmf), {
+				neither,
+				held: order?.orders[x].held ?? 0
+			}),
+			...floors
+		}))
+	};
 }
 
 /**
  * The chance that `first` is reached and `then`, which follows it, is not; `never` is the chance of
  * the other order. Both tails are differenced on the smaller side and q is a sum of non-negative
- * terms, so each keeps its precision when small.
+ * terms, so each keeps its precision when small. Where the DPs of a plan with 4★ targets stopped,
+ * `left` is the chance they did before either first and between these two.
  */
-function between(first: Composed, then: Composed, never: number): Between {
+function between(
+	first: Composed,
+	then: Composed,
+	never: number,
+	left = { neither: 0, held: 0 }
+): Between {
 	// An order that can't happen: impossible at every budget.
 	if (first.possibleFrom === Infinity)
 		return { from: 0, to: -1, p: new Float64Array(0), q: new Float64Array(0) };
 	const to = then.guaranteedFrom - 1;
-	const a = cumulative(first.pmf, to);
-	const b = cumulative(then.pmf, to);
+	const open = left.neither > 0 || left.held > 0 || to === Infinity;
+	// Without a guarantee of it, to where next to nothing is still between them.
+	const last = open ? Math.min(to, lastCount(then.pmf, left.held, then.last)) : to;
+	const a = cumulative(first.pmf, last);
+	const b = cumulative(then.pmf, last, left.held);
 	const p = a.cdf.map((x, N) => Math.max(0, x <= b.sf[N] ? x - b.cdf[N] : b.sf[N] - a.sf[N]));
-	return { from: first.possibleFrom, to, p, q: a.sf.map((x, N) => never + x + b.cdf[N]) };
+	const q = a.sf.map((x, N) => never + left.neither + x + b.cdf[N]);
+	return { from: first.possibleFrom, to, p, q, ...(last < to && { tail: p[last] }) };
 }
 
 /** Curves in pulls: the composer and the support analysis, objective by objective. */
@@ -253,10 +357,30 @@ function pullCurves(
 	place: Placement = WHOLE
 ): Curves {
 	const out: Curves = { milestones: [], progress: [] };
+	composedCurves(plan, plan.objectives, model, cache).forEach((curves, i) =>
+		addCurves(
+			out,
+			plan.objectives[i],
+			place.first + i,
+			curves,
+			undefined,
+			i === 0 ? place.offset : 0
+		)
+	);
+	return out;
+}
+
+/** The curves of `objectives`, the plan's first ones, with their supports. */
+function composedCurves(
+	plan: NormalizedPlan,
+	objectives: NormObjective[],
+	model: ModelSettings,
+	cache: PlanCache | undefined
+): Composed[][] {
 	let offsets = initialOffsets(plan);
 	let spans = initialSpans(plan);
 	let prefix = JSON.stringify({ model, start: fiveStarStart(plan) });
-	plan.objectives.forEach((o, i) => {
+	return objectives.map((o) => {
 		prefix += `/${objectiveSpecKey(o)}`;
 		let stage = cache?.get(prefix);
 		if (!stage) {
@@ -272,12 +396,158 @@ function pullCurves(
 			}
 			return { pmf, possibleFrom, guaranteedFrom };
 		});
-		addCurves(out, o, place.first + i, curves, undefined, i === 0 ? place.offset : 0);
 		offsets = stage.next;
 		spans = support.next;
+		return curves;
 	});
+}
+
+// -- With 4★ targets (PLAN.md §2.13) -----------------------------------------------------------------
+
+/**
+ * The curves of a plan with 4★ targets, from its start or its origin. From the start, the cards
+ * before the first target and that card's own 5★ copies are the composer's, as without a target.
+ */
+function* targetCurves(
+	t: TargetPlan,
+	model: ModelSettings,
+	cache: PlanCache | undefined,
+	offset = 0
+): Generator<undefined, Curves> {
+	const { plan, cards, origin } = t;
+	const out: Curves = { milestones: [], progress: [] };
+	const goalAt = cards.findIndex((c) => c.goals.length > 0);
+	const lead =
+		origin < 0
+			? composedCurves(
+					plan,
+					plan.objectives.slice(0, cards[goalAt].five ? goalAt + 1 : goalAt),
+					model,
+					cache
+				)
+			: [];
+	const c = yield* Combined.of(t, model);
+	for (let k = origin + 1; k < cards.length; k++) {
+		const card = cards[k];
+		const last = c.limited(k) ? MAX_PULLS : Infinity;
+		const composed = ({ pmf, from, to, miss }: PlanLaw): Composed =>
+			to === -Infinity
+				? never(pmf, `${card.o.id} on card ${k}`)
+				: { pmf, possibleFrom: from, guaranteedFrom: to, miss, last };
+		const laws = card.five && !lead[k] ? yield* c.curves(k) : [];
+		const five = lead[k] ?? laws.map(composed);
+		const from = k === origin + 1 ? offset : 0;
+		if (!card.goals.length) {
+			const order =
+				laws.length && targetCount(card.o) === 2 ? yield* c.fiveOrder(k, laws) : undefined;
+			addCurves(out, card.o, card.i, five, undefined, from, order);
+		} else yield* addTargets(out, t, k, c, five.slice(0, copyCount(card.o)), composed, from);
+	}
 	return out;
 }
+
+/** An objective's 5★ copies: its milestones without the completion. */
+const copyCount = (o: NormObjective) => milestoneCount(o) - +(targetCount(o) > 1);
+
+/**
+ * Adds card k's curves, one with 4★ targets: its 5★ copies, each target's copies, and the card's
+ * completion where it has more than one part. `done` of its milestones came before the origin.
+ */
+function* addTargets(
+	out: Curves,
+	t: TargetPlan,
+	k: number,
+	c: Combined,
+	five: Composed[],
+	composed: (x: PlanLaw) => Composed,
+	done: number
+): Generator<undefined, void> {
+	const card = t.cards[k];
+	const { o, i } = card;
+	const { plan } = t;
+	const place = { objectiveId: o.id, objectiveIndex: i };
+	const labels = milestoneLabels(o);
+	five.forEach((x, m) =>
+		out.milestones.push({
+			id: `${o.id}#${m + 1}`,
+			...place,
+			...labels[m],
+			pmf: x.pmf,
+			...curveOf(x)
+		})
+	);
+	for (let g = 0; g < card.goals.length; g++) {
+		const { item, current } = plan.goals[card.goals[g].v];
+		const { id, type } = plan.fourStars[item];
+		const laws = yield* c.copies(k, g);
+		laws.slice(done).forEach((law, x) => {
+			const copy = done + x + 1;
+			const level = current + copy;
+			out.milestones.push({
+				id: `${o.id}#${id}#${copy}`,
+				...place,
+				label: `${fourStarName('', type, item)} ${type === 'weapon' ? 'R' : 'C'}${level}`,
+				kind: 'copy',
+				fourStar: id,
+				copy,
+				level,
+				pmf: law.pmf,
+				...curveOf(composed(law))
+			});
+		});
+	}
+	if (!card.five && card.goals.length === 1) return;
+	const law = yield* c.done(k);
+	const complete = composed(law);
+	out.milestones.push({
+		id: `${o.id}#done`,
+		...place,
+		label: card.five ? partLabel(o) : '',
+		kind: 'complete',
+		fourStars: card.goals.map(({ v }) => plan.fourStars[plan.goals[v].item].id),
+		copy: 0,
+		level: -1,
+		pmf: law.pmf,
+		...curveOf(complete)
+	});
+	const progress = (x: Pick<ProgressResult, 'by' | 'finished' | 'steps'>) =>
+		out.progress.push({ ...place, of: card.five ? partType(o) : targetType(t, card), ...x });
+	const order = yield* c.order(k);
+	if (order) {
+		const [a, b] = order.orders;
+		const parts = twoParts(
+			[composed(a.first), composed(b.first)],
+			[composed(a.then), composed(b.then)],
+			order,
+			undefined,
+			card.five ? Math.max(...five.map((x) => x.guaranteedFrom)) : undefined
+		);
+		// The DP lists the targets first; the 5★s come first here.
+		if (card.five) parts.steps.reverse();
+		progress({ by: card.five ? 'part' : 'target', ...parts });
+	} else {
+		const laws = (yield* c.finished(k)).map(composed);
+		progress({ by: 'count', finished: laws.map(curveOf), steps: nestedSteps([...laws, complete]) });
+	}
+}
+
+const partType = (o: NormObjective) => (o.kind === 'chronicled' ? o.path : o.kind);
+
+/** What a card's 4★ targets are: characters only where all of them are. */
+const targetType = ({ plan }: TargetPlan, card: TargetCard): FourStarType =>
+	card.goals.every(({ v }) => plan.fourStars[plan.goals[v].item].type === 'character')
+		? 'character'
+		: 'weapon';
+
+/** The 5★s an objective wants, by name. */
+const partLabel = (o: NormObjective): string =>
+	o.kind === 'character'
+		? o.name
+		: o.kind === 'chronicled'
+			? o.targets.map((x) => x.name).join(' + ')
+			: o.b > 0
+				? `${o.names.A} + ${o.names.B}`
+				: o.names.A;
 
 /** Curves in fates (Starglitter): requirement distributions, then the exact support walk. */
 function starglitterCurves(
@@ -360,12 +630,15 @@ function toFates(R: Dist, leftover: number, lo: number, hi: number): Dist {
 
 /**
  * The min-E policy of each objective with several targets, for display. Only weapon objectives
- * change the weapon guarantee, and each one ends with it cleared.
+ * change the weapon guarantee, and each one ends with it cleared, but for one with a 4★ target. That
+ * changes nothing here: the first move depends on it only with a Fate Point, which only the plan's
+ * first weapon objective can start with.
  */
-function strategiesOf(plan: NormalizedPlan): StrategyResult[] {
+function strategiesOf(plan: NormalizedPlan, places?: { i: number }[]): StrategyResult[] {
 	const out: StrategyResult[] = [];
 	let guaranteed = plan.start.weapon.guaranteed;
-	plan.objectives.forEach((o, i) => {
+	plan.objectives.forEach((o, k) => {
+		const i = places ? places[k].i : k;
 		if (o.kind === 'chronicled' && o.targets.length > 1) out.push(chronicledStrategy(o, i));
 		if (o.kind !== 'weapon') return;
 		if (o.b > 0) out.push(weaponStrategy(o, i, guaranteed));

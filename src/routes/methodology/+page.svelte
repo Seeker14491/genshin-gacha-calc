@@ -15,6 +15,7 @@
 		WEAPON_COPIES_RANGE
 	} from '#lib/engine/index.js';
 	import {
+		FOUR_STAR_TARGETS,
 		fourStarCopyFacts,
 		fourStarFacts,
 		pityFacts,
@@ -39,6 +40,7 @@
 		MAX_CHRONICLED_STATES
 	} from '#lib/engine/model/chronicled.js';
 	import { explainMinE, weaponOutcomes } from '#lib/engine/model/weapon.js';
+	import { MAX_PULLS } from '#lib/engine/plan/targetsize.js';
 
 	const pity = {
 		character: pityFacts('character'),
@@ -56,6 +58,17 @@
 	const offBanner = eventPools().offBanner4;
 	const weaponPool4 = eventPools().weaponW4;
 	const copies = fourStarCopyFacts();
+	/** 4★ targets on a card of their own. */
+	const TARGET_WISH = {
+		character: 'Featured 4★ character',
+		weapon: 'Featured 4★ weapon',
+		chronicled: `Chronicled Wish, one of ${chronPool.characters4} characters`
+	} as const;
+	const targetRows = FOUR_STAR_TARGETS.rows.map((r) => ({
+		...r,
+		label: `${TARGET_WISH[r.wish]}, ${r.copies === 1 ? 'first copy' : r.wish === 'weapon' ? `R${r.copies}` : `C${r.copies - 1}`}`
+	}));
+	const phasePulls = FOUR_STAR_TARGETS.phase;
 	const weaponRules = explainMinE(5, 5, { A: 'A', B: 'B' });
 
 	const weaponRows = (
@@ -122,6 +135,7 @@
 		['plans', 'Multi-banner plans'],
 		['starglitter', 'Starglitter refunds'],
 		['four-star', '4★ copies'],
+		['four-star-targets', 'Pulling for a 4★'],
 		['under-the-hood', 'Under the hood & accuracy'],
 		['limits', 'Limitations & sources']
 	] as const;
@@ -761,7 +775,10 @@
 				Both work for any character, Chronicled or single-weapon copy, and for having both of two
 				weapons or every item on a Chronicled card. One of two weapons alone can't be assumed, nor
 				some of a Chronicled card's items: they can come in any order, so one implies nothing about
-				the others.
+				the others. The same goes for a card's 5★ and <a class="link" href="#four-star-targets">
+					the 4★ it also wants
+				</a>: only having everything on the card can be assumed. On a card that wants one 4★ alone,
+				any of its copies can.
 			</p>
 		</section>
 
@@ -1012,11 +1029,13 @@
 			</p>
 			<p>
 				One important thing to keep in mind: <strong>
-					pulling still stops when your 5★ plan finishes.
+					counting a 4★ doesn't make the plan pull for it.
 				</strong>
-				That's why 4★ copy curves flatten out below 100%—if you get your 5★ early, you stop wishing and
-				don't get more chances at the 4★. (In Starglitter mode, where the budget is measured in starting
-				fates rather than total pulls, only the end-of-plan 4★ numbers are shown.)
+				Pulling still stops when your plan finishes. That's why 4★ copy curves flatten out below 100%—if
+				you get your 5★ early, you stop wishing and don't get more chances at the 4★. To keep wishing
+				until you have it, <a class="link" href="#four-star-targets">make it a target</a>. (In
+				Starglitter mode, where the budget is measured in starting fates rather than total pulls,
+				only the end-of-plan 4★ numbers are shown.)
 			</p>
 			<h3>Where a tracked 4★ can drop</h3>
 			<ul>
@@ -1094,6 +1113,93 @@
 			</p>
 		</section>
 
+		<section id="four-star-targets" aria-labelledby="four-star-targets-title">
+			<h2 id="four-star-targets-title">Pulling for a 4★</h2>
+			<p>
+				A wish card can also want a 4★, up to a constellation or refinement you choose:
+				<strong>"+ Also want a featured 4★"</strong> on an Event card, or a 4★ from the wish's list
+				on a Chronicled one. The card is then done when you have <em>everything</em> on it, in whatever
+				order it comes. Want only the 4★? Switch the 5★ off with "Only the 4★".
+			</p>
+			<ul>
+				<li>
+					<strong>Copies from earlier cards count,</strong> on any banner. If you already have enough
+					when a card starts, its 4★ takes no pulls at all.
+				</li>
+				<li>
+					<strong>Nothing guarantees it.</strong> The 4★ guarantee promises <em>one of</em> the featured
+					4★s, not the one you want, and you can miss yours again and again. So the 4★, its card and everything
+					after them never show "Guaranteed", however many pulls you have. The card's own 5★ keeps its
+					guarantee.
+				</li>
+				<li>
+					<strong>5★s keep coming while you pull for it.</strong> Once the card's own 5★s are done, any
+					further ones are extra copies or losses, but they still move your pity, guarantee and Radiance
+					counter. The next card starts from wherever those end up. On the Weapon Event Wish, the calculator
+					assumes you cancel your Epitomized Path course once you want no more of its 5★s.
+				</li>
+			</ul>
+			<h3>How many pulls a 4★ takes</h3>
+			<p>For the 4★ alone, from not owned and 0 pity, with unknown 4★ pity:</p>
+			<ScrollTable label="Pulls to finish a 4★ target">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">4★ target</th>
+							<th scope="col">Average pulls</th>
+							<th scope="col">Enough 50% of the time</th>
+							<th scope="col">90%</th>
+							<th scope="col">99%</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each targetRows as r (r.label)}
+							<tr>
+								<th scope="row">{r.label}</th>
+								<td>{r.mean.toFixed(1)}</td>
+								{#each r.by as n, i (i)}<td>{n}</td>{/each}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</ScrollTable>
+			<p>
+				Off-banner, each copy of one particular 4★ takes hundreds or thousands of pulls, so an Event
+				card offers only its featured 4★s as targets.
+			</p>
+			<h3>Two character banners in one phase</h3>
+			<p>
+				Both feature the same 4★s, so it pays to want the 4★ on the <em>last</em> card you pull on:
+				the pulls for its 5★ bring copies too, and no featured 5★ you still need comes while you are
+				pulling only for the 4★. For two C0s and a featured 4★ to C6, the whole plan takes {phasePulls.last.toFixed(
+					0
+				)} pulls on average that way, against {phasePulls.first.toFixed(0)} with the 4★ on the first card.
+				The planner points it out and can move the 4★ for you.
+			</p>
+			<details class="detail-box">
+				<summary>How 4★ targets are computed, and where the numbers stop</summary>
+				<div class="detail-body">
+					<p>
+						A plan with a 4★ target can't use the shortcut described below, which relies on every
+						goal ending on a 5★. Instead, each banner is followed pull by pull: 5★ pity, guarantee
+						and Radiance counter, 4★ pity and guarantee, and the copies so far. The banners are then
+						combined by the copies each one gave the target. The results are still exact.
+					</p>
+					<p>
+						With no last pull, the numbers have to stop somewhere: where less than one plan in 10¹⁸
+						is still pulling, or at {MAX_PULLS.toLocaleString('en-US')} pulls on one banner. Past that,
+						a chance shows as a bound, such as "&gt; 99.9%". "Pulls after it", for a milestone past a
+						4★ that rare, counts only the ways of reaching it within those pulls.
+					</p>
+					<p>
+						Several large targets in one plan can take seconds, and a plan that would take much
+						longer gets a message instead. If only the 4★ tab's exact copy counts would take too
+						long, it shows the averages alone.
+					</p>
+				</div>
+			</details>
+		</section>
+
 		<section id="under-the-hood" aria-labelledby="exact-title">
 			<h2 id="exact-title">Under the hood &amp; accuracy</h2>
 			<p>
@@ -1103,13 +1209,15 @@
 			<ol class="list-decimal space-y-2 pl-5">
 				<li>
 					<strong>Split "when" from "what."</strong> The number of pulls between two 5★s never
-					depends on <em>which</em> 5★ you got. So the engine solves two much smaller problems separately—how
-					many 5★s your goal takes (accounting for 50/50s, Radiance, and Fate Points) and how many pulls
-					that many 5★s take—and combines them exactly.
+					depends on <em>which</em> 5★ you got. So, unless a card
+					<a class="link" href="#four-star-targets">also wants a 4★</a>, the engine solves two much
+					smaller problems separately—how many 5★s your goal takes (accounting for 50/50s, Radiance,
+					and Fate Points) and how many pulls that many 5★s take—and combines them exactly.
 				</li>
 				<li>
 					<strong>Never throw away tiny tails.</strong> Every probability distribution is kept all the
 					way to its final possible pull, so even a 1-in-10¹⁸ lucky streak is computed rather than dropped.
+					A 4★ target has no final pull; what is left where its numbers stop is kept and shown as a bound.
 				</li>
 				<li>
 					<strong>Track both success and failure.</strong> Standard computer math loses precision near
@@ -1135,7 +1243,8 @@
 					<ul>
 						<li>
 							<strong>Brute-force cross-check:</strong> on small plans, an independent pull-by-pull solver
-							with zero shortcuts matches the engine to 1 part in 10¹² (for both 5★ odds and 4★ copy distributions).
+							with zero shortcuts matches the engine to 1 part in 10¹² (for both 5★ odds and 4★ copy distributions),
+							and to 1 part in 10¹¹ on plans with 4★ targets.
 						</li>
 						<li>
 							<strong>Exact fractions:</strong> arbitrary-precision rational arithmetic verifies extreme
@@ -1148,8 +1257,8 @@
 						</li>
 						<li>
 							<strong>Monte Carlo simulation:</strong> millions of simulated runs confirm that Starglitter-off
-							odds, 4★ copy counts, and Starglitter-on approximations all match real pull-by-pull mechanics,
-							with zero runs ever falling outside the Impossible / Guaranteed bounds.
+							odds, 4★ copy counts, 4★ targets, and Starglitter-on approximations all match real pull-by-pull
+							mechanics, with zero runs ever falling outside the Impossible / Guaranteed bounds.
 						</li>
 					</ul>
 				</div>
@@ -1161,8 +1270,8 @@
 			<h3>What this calculator does not model</h3>
 			<ul>
 				<li>
-					<strong>4★ characters or weapons as standalone goals:</strong> tracked 4★s only count copies
-					picked up during your 5★ plan.
+					<strong>4★ targets in Starglitter mode:</strong> a plan can have one or the other. Event cards
+					also can't pull for a 4★ they don't feature, nor any card for more than one R5 of a 4★ weapon.
 				</li>
 				<li>
 					<strong>Shared wishes in Starglitter mode:</strong> each Chronicled card assumes its own wish.

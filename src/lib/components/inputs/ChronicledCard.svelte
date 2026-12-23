@@ -12,6 +12,7 @@
 		chronicledNames,
 		defaultChronicledName,
 		inWishList,
+		levelName,
 		MAX_NAME_LENGTH,
 		maxChronicledTargets,
 		newChronicledTarget,
@@ -21,6 +22,7 @@
 	import { firstDesignation } from '#lib/state/strategy.js';
 	import Chips from './Chips.svelte';
 	import FieldIssues from './FieldIssues.svelte';
+	import FourStarTargets from './FourStarTargets.svelte';
 	import NumberField from './NumberField.svelte';
 	import Segmented from './Segmented.svelte';
 
@@ -29,7 +31,9 @@
 	const uid = $props.id();
 	const o = $derived(store.plan.objectives[index] as UiChronicled);
 	const path = $derived(`objectives.${index}`);
-	const many = $derived(o.targets.length > 1);
+	/** Only its 4★ targets are wanted: the 5★ fields aren't read. */
+	const off = $derived(o.fiveStar === false);
+	const many = $derived(!off && o.targets.length > 1);
 	const names = $derived(chronicledNames(o, index));
 	const noun = $derived(o.path === 'character' ? 'character' : 'weapon');
 	const LEVELS = {
@@ -37,8 +41,7 @@
 		weapon: { current: [0, 1, 2, 3, 4, 5], target: [1, 2, 3, 4, 5] }
 	};
 	const levels = $derived(LEVELS[o.path]);
-	const levelLabel = (v: number) =>
-		o.path === 'character' ? (v < 0 ? 'Not owned' : `C${v}`) : v === 0 ? 'None' : `R${v}`;
+	const levelLabel = (v: number) => levelName(o.path, v);
 	const levelIssues = (j: number) => [
 		...store.issuesAt(`${path}.targets.${j}.current`),
 		...store.issuesAt(`${path}.targets.${j}.target`)
@@ -49,7 +52,7 @@
 	const most = $derived(maxChronicledTargets(o));
 	/** The fields shown: what several items, Starglitter mode and the tracked 4★s in its list read. */
 	const shows = $derived({
-		items5: many || (sg.on && o.path === 'character'),
+		items5: many || (sg.on && !off && o.path === 'character'),
 		characters4: sg.on || inWishList(store.plan, index, 'character'),
 		weapons4: inWishList(store.plan, index, 'weapon')
 	});
@@ -126,124 +129,128 @@
 </script>
 
 <div class="space-y-3">
-	<Segmented
-		legend="Designated Items"
-		size="sm"
-		bind:value={() => o.path, setPath}
-		options={[
-			{ value: 'character', label: 'Characters' },
-			{ value: 'weapon', label: 'Weapons' }
-		]}
-	/>
-	<FieldIssues issues={store.issuesAt(`${path}.path`)} />
+	{#if !off}
+		<Segmented
+			legend="Designated Items"
+			size="sm"
+			bind:value={() => o.path, setPath}
+			options={[
+				{ value: 'character', label: 'Characters' },
+				{ value: 'weapon', label: 'Weapons' }
+			]}
+		/>
+		<FieldIssues issues={store.issuesAt(`${path}.path`)} />
 
-	{#each o.targets as t, j (j)}
-		<div class="space-y-2 {many ? 'border-l-2 border-line pl-3' : ''}">
-			<div class="flex items-end gap-2">
-				<div class="min-w-0 grow">
-					<label for="name-{uid}-{j}" class="block text-sm font-medium">
-						{o.path === 'character' ? 'Character' : 'Weapon'}{many
-							? ` ${String.fromCharCode(65 + j)}`
-							: ''}
-					</label>
-					<input
-						id="name-{uid}-{j}"
-						class="mt-1 w-full field"
-						bind:value={t.name}
-						maxlength={MAX_NAME_LENGTH}
-						placeholder={defaultChronicledName(o, index, j)}
-						autocomplete="off"
-					/>
+		{#each o.targets as t, j (j)}
+			<div class="space-y-2 {many ? 'border-l-2 border-line pl-3' : ''}">
+				<div class="flex items-end gap-2">
+					<div class="min-w-0 grow">
+						<label for="name-{uid}-{j}" class="block text-sm font-medium">
+							{o.path === 'character' ? 'Character' : 'Weapon'}{many
+								? ` ${String.fromCharCode(65 + j)}`
+								: ''}
+						</label>
+						<input
+							id="name-{uid}-{j}"
+							class="mt-1 w-full field"
+							bind:value={t.name}
+							maxlength={MAX_NAME_LENGTH}
+							placeholder={defaultChronicledName(o, index, j)}
+							autocomplete="off"
+						/>
+					</div>
+					{#if many}
+						<button
+							type="button"
+							class="mb-1 btn-icon hover:text-danger"
+							aria-label="Remove {names[j]} from this wish"
+							onclick={() => removeTarget(j)}
+						>
+							✕
+						</button>
+					{/if}
 				</div>
-				{#if many}
-					<button
-						type="button"
-						class="mb-1 btn-icon hover:text-danger"
-						aria-label="Remove {names[j]} from this wish"
-						onclick={() => removeTarget(j)}
-					>
-						✕
-					</button>
-				{/if}
-			</div>
-			<div class="flex flex-wrap gap-4">
-				<div>
-					<label for="cur-{uid}-{j}" class="block text-sm font-medium">Current</label>
-					<select
-						id="cur-{uid}-{j}"
-						class="mt-1 field"
-						bind:value={() => t.current, (v) => setCurrent(t, v)}
-						aria-invalid={store.issuesAt(`${path}.targets.${j}.current`).length > 0 || undefined}
-					>
-						{#each levels.current as v (v)}
-							<option value={v}>{levelLabel(v)}</option>
-						{/each}
-					</select>
-				</div>
-				<div>
-					<label for="tgt-{uid}-{j}" class="block text-sm font-medium">Target</label>
-					<select
-						id="tgt-{uid}-{j}"
-						class="mt-1 field"
-						bind:value={t.target}
-						aria-invalid={store.issuesAt(`${path}.targets.${j}.target`).length > 0 || undefined}
-					>
-						{#each levels.target as v (v)}
-							<option value={v} disabled={v <= t.current}>{levelLabel(v)}</option>
-						{/each}
-					</select>
-				</div>
-			</div>
-			<FieldIssues issues={levelIssues(j)} />
-		</div>
-	{/each}
-
-	<div class="space-y-1">
-		<button
-			type="button"
-			class="btn"
-			disabled={o.targets.length >= most}
-			title={o.targets.length >= most
-				? `The wish has ${most} 5★ ${noun}s; raise its count below to want more`
-				: undefined}
-			onclick={addTarget}
-		>
-			+ Another {noun} from this wish
-		</button>
-		<FieldIssues issues={store.issuesAt(`${path}.targets`)} />
-	</div>
-
-	{#if firstChronicled}
-		<div class="space-y-2">
-			<div class="flex flex-wrap gap-4">
-				<Segmented
-					legend={many ? 'Fate Points' : 'Fate Points toward this item'}
-					size="sm"
-					bind:value={o.banner.fatePoints}
-					options={[
-						{ value: 0, label: '0' },
-						{ value: 1, label: '1' }
-					]}
-				/>
-				{#if many && o.banner.fatePoints === 1}
+				<div class="flex flex-wrap gap-4">
 					<div>
-						<label for="toward-{uid}" class="block text-sm font-medium">Toward</label>
-						<select id="toward-{uid}" class="mt-1 field" bind:value={o.banner.toward}>
-							{#each names as name, j (j)}
-								<option value={j}>{name}</option>
+						<label for="cur-{uid}-{j}" class="block text-sm font-medium">Current</label>
+						<select
+							id="cur-{uid}-{j}"
+							class="mt-1 field"
+							bind:value={() => t.current, (v) => setCurrent(t, v)}
+							aria-invalid={store.issuesAt(`${path}.targets.${j}.current`).length > 0 || undefined}
+						>
+							{#each levels.current as v (v)}
+								<option value={v}>{levelLabel(v)}</option>
 							{/each}
 						</select>
 					</div>
-				{/if}
+					<div>
+						<label for="tgt-{uid}-{j}" class="block text-sm font-medium">Target</label>
+						<select
+							id="tgt-{uid}-{j}"
+							class="mt-1 field"
+							bind:value={t.target}
+							aria-invalid={store.issuesAt(`${path}.targets.${j}.target`).length > 0 || undefined}
+						>
+							{#each levels.target as v (v)}
+								<option value={v} disabled={v <= t.current}>{levelLabel(v)}</option>
+							{/each}
+						</select>
+					</div>
+				</div>
+				<FieldIssues issues={levelIssues(j)} />
 			</div>
-			<FieldIssues
-				issues={[
-					...store.issuesAt(`${path}.banner.fatePoints`),
-					...store.issuesAt(`${path}.banner.toward`)
-				]}
-			/>
+		{/each}
+
+		<div class="space-y-1">
+			<button
+				type="button"
+				class="btn"
+				disabled={o.targets.length >= most}
+				title={o.targets.length >= most
+					? `The wish has ${most} 5★ ${noun}s; raise its count below to want more`
+					: undefined}
+				onclick={addTarget}
+			>
+				+ Another {noun} from this wish
+			</button>
+			<FieldIssues issues={store.issuesAt(`${path}.targets`)} />
 		</div>
+
+		{#if firstChronicled}
+			<div class="space-y-2">
+				<div class="flex flex-wrap gap-4">
+					<Segmented
+						legend={many ? 'Fate Points' : 'Fate Points toward this item'}
+						size="sm"
+						bind:value={o.banner.fatePoints}
+						options={[
+							{ value: 0, label: '0' },
+							{ value: 1, label: '1' }
+						]}
+					/>
+					{#if many && o.banner.fatePoints === 1}
+						<div>
+							<label for="toward-{uid}" class="block text-sm font-medium">Toward</label>
+							<select id="toward-{uid}" class="mt-1 field" bind:value={o.banner.toward}>
+								{#each names as name, j (j)}
+									<option value={j}>{name}</option>
+								{/each}
+							</select>
+						</div>
+					{/if}
+				</div>
+				<FieldIssues
+					issues={[
+						...store.issuesAt(`${path}.banner.fatePoints`),
+						...store.issuesAt(`${path}.banner.toward`)
+					]}
+				/>
+			</div>
+		{/if}
 	{/if}
+
+	<FourStarTargets {index} />
 
 	{#if shows.items5 || shows.characters4 || shows.weapons4}
 		<fieldset class="space-y-2 rounded-lg border border-line p-3">

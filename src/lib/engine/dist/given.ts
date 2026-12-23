@@ -17,6 +17,9 @@ import { GUARANTEED, IMPOSSIBLE, probAt, type Curve, type Prob } from './prob';
  */
 export const GIVEN_FLOOR_MAX = 1e-3;
 
+/** A chance of missing k below this moves no digit of a chance given it. */
+const RESOLVED = 1e-15;
+
 /** Rounding allowed, relative to the larger term, when P(k) − P(X) is differenced. */
 const ROUNDING = 1e-12;
 
@@ -48,6 +51,9 @@ export function given(x: Prob, k: Prob): Prob | null {
 	if (x.exact === 'zero') return IMPOSSIBLE;
 	if (x.exact === 'one') return GUARANTEED;
 	if (k.exact === 'one') return x;
+	// Read past where the curves are worked out to: X alone is the least it can be given k.
+	if (x.bound || (k.bound && k.q > RESOLVED))
+		return { p: x.p, q: x.q, exact: null, bound: 'above' };
 	// Each side's unresolved part (Starglitter mode) is divided by P(k), and P(k)'s own moves both.
 	const xf = x.floor ?? 0;
 	const kf = k.floor ?? 0;
@@ -64,7 +70,8 @@ export function given(x: Prob, k: Prob): Prob | null {
 /** 1 − P, with the exact flags swapped. */
 export function complement(x: Prob): Prob {
 	const exact = x.exact === 'one' ? 'zero' : x.exact === 'zero' ? 'one' : null;
-	return { p: x.q, q: x.p, exact, ...(x.floor && { floor: x.floor }) };
+	const bound = x.bound && (x.bound === 'above' ? 'below' : 'above');
+	return { p: x.q, q: x.p, exact, ...(x.floor && { floor: x.floor }), ...(bound && { bound }) };
 }
 
 /**
@@ -75,7 +82,7 @@ export function complement(x: Prob): Prob {
  * with N: a larger budget also admits the ways of reaching k late, with fewer pulls left.
  */
 export function givenCurve(j: Curve, k: Curve, nested: (N: number) => boolean = () => true): Curve {
-	const n = j.guaranteedFrom + 1;
+	const n = j.cdf.length;
 	const cdf = new Float64Array(n);
 	const sf = new Float64Array(n).fill(1);
 	const resolved = new Uint8Array(n);
@@ -94,6 +101,8 @@ export function givenCurve(j: Curve, k: Curve, nested: (N: number) => boolean = 
 		cdf,
 		sf,
 		resolved,
-		...(floors && { floors })
+		...(floors && { floors }),
+		// Past the arrays, what `given` says there: j's own chance.
+		...(j.guaranteedFrom === Infinity && { past: probAt(j, n) })
 	};
 }

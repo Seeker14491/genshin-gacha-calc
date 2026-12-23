@@ -1,47 +1,44 @@
-// The engine's messages per request (PLAN.md §2.9, §2.10), shared by the worker and the main-thread
-// fallback.
+// The engine's messages per request (PLAN.md §2.9, §2.10, §2.13), shared by the worker and the
+// main-thread fallback.
 import {
-	computeAfter,
-	computePlan,
+	afterTask,
 	fourStarTask,
+	planTask,
 	type FourStarResult,
 	type FourStarTask,
-	type MilestoneRef,
 	type PlanCache,
 	type PlanInput
 } from '../engine';
-import type { EngineResponse } from './protocol';
+import type { EngineRequest, EngineResponse } from './protocol';
+
+type PlanMessage = Extract<EngineResponse, { kind: 'plan'; ok: true }>;
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-export function runPlanMessage(
-	gen: number,
-	input: PlanInput,
-	cache: PlanCache,
-	after?: MilestoneRef
-): EngineResponse {
-	try {
-		const t0 = performance.now();
-		const result = computePlan(input, cache);
-		return {
-			kind: 'plan',
-			gen,
-			ok: true,
-			result,
-			...(after && { after: result.ok ? computeAfter(input, after, cache) : null }),
-			ms: performance.now() - t0,
-			fourStarsFollow: result.ok && (input.fourStars?.length ?? 0) > 0
-		};
-	} catch (err) {
-		return { kind: 'plan', gen, ok: false, error: message(err) };
-	}
+/**
+ * The plan message for a request: its curves, and those after a milestone if it asks for them. A plan
+ * with 4★ targets yields between slices of its work (§2.13); any other is done in one step.
+ */
+function* planMessage(
+	{ gen, input, after }: EngineRequest,
+	cache: PlanCache
+): Generator<undefined, Omit<PlanMessage, 'ms'>> {
+	const result = yield* planTask(input, cache);
+	return {
+		kind: 'plan',
+		gen,
+		ok: true,
+		result,
+		...(after && { after: result.ok ? yield* afterTask(input, after, cache) : null }),
+		fourStarsFollow: result.ok && (input.fourStars?.length ?? 0) > 0
+	};
 }
 
 /** Whether a 4★ message follows this one. */
 export const fourStarsFollow = (msg: EngineResponse) =>
 	msg.kind === 'plan' && msg.ok && msg.fourStarsFollow;
 
-/** Work per slice of the 4★ task, in ms, before giving way to newer input. */
+/** Work per slice of a task, in ms, before giving way to newer input. */
 export const SLICE_MS = 30;
 
 /**
@@ -136,6 +133,11 @@ export class FourStarRunner {
 		setTimeout(slice, 0);
 	}
 
+	/** A plan for `input` is about to run: stop a task it won't take over, which would slow it. */
+	expect(input: PlanInput): void {
+		if (this.job && this.job.key !== fourStarKey(input)) this.stop();
+	}
+
 	/** Stop the task in flight, for a request without a 4★ part or for good. */
 	stop(): void {
 		if (this.job) this.job.stopped = true;
@@ -144,5 +146,63 @@ export class FourStarRunner {
 
 	private send(job: Job, fourStars: FourStarResult[] | null, final: boolean, extra = 0): void {
 		this.post({ kind: 'fourStars', gen: job.gen, ok: true, fourStars, ms: job.ms + extra, final });
+	}
+}
+
+/**
+ * Answers requests, the latest alone: the plan message, then the tracked 4★s'. The first slice runs
+ * at once, which is the whole plan but for one with 4★ targets; that one runs on in slices of about
+ * SLICE_MS, until it is done or a newer request replaces it. The caches keep each wish's finished DP,
+ * so the newer one starts from those it shares.
+ */
+export class EngineRunner {
+	private readonly fourStars: FourStarRunner;
+	/** The request being answered; another object once a newer one has come. */
+	private current: object | null = null;
+
+	constructor(
+		private readonly cache: PlanCache,
+		private readonly post: (msg: EngineResponse) => void
+	) {
+		this.fourStars = new FourStarRunner(cache, post);
+	}
+
+	run(req: EngineRequest): void {
+		const mine = (this.current = {});
+		const { gen, input } = req;
+		this.fourStars.expect(input);
+		const task = planMessage(req, this.cache);
+		let ms = 0;
+		const slice = () => {
+			if (this.current !== mine) return;
+			const t0 = performance.now();
+			let msg: EngineResponse;
+			try {
+				for (;;) {
+					const step = task.next();
+					if (step.done) {
+						msg = { ...step.value, ms: ms + performance.now() - t0 };
+						break;
+					}
+					if (performance.now() - t0 < SLICE_MS) continue;
+					ms += performance.now() - t0;
+					setTimeout(slice, 0);
+					return;
+				}
+			} catch (err) {
+				msg = { kind: 'plan', gen, ok: false, error: message(err) };
+			}
+			this.current = null;
+			this.post(msg);
+			if (fourStarsFollow(msg)) this.fourStars.run(gen, input);
+			else this.fourStars.stop();
+		};
+		slice();
+	}
+
+	/** Stop whatever is in flight, for good. */
+	stop(): void {
+		this.current = null;
+		this.fourStars.stop();
 	}
 }

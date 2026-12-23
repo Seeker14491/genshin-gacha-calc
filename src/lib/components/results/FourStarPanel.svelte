@@ -5,7 +5,7 @@
 	// a disclosure. In Starglitter mode the budget is in fates, so everything is read at the plan's
 	// end. While newer results are computed the previous ones stay, dimmed. If the engine fails on
 	// them, an alert says so and keeps whatever came before the failure (the expected copies).
-	import { probAt, type FourStarRole, type Precision } from '#lib/engine/index.js';
+	import { COPIES_TOO_LONG, probAt, type FourStarRole, type Precision } from '#lib/engine/index.js';
 	import {
 		copyNote,
 		copyOutcomesAt,
@@ -57,7 +57,9 @@
 </script>
 
 <div class="space-y-5 transition-opacity" class:opacity-70={pending} aria-busy={pending}>
-	{#if error}
+	{#if error === COPIES_TOO_LONG}
+		<p class="rounded-md bg-warn-soft px-3 py-2 text-sm">{error}</p>
+	{:else if error}
 		<div class="rounded-md bg-danger-soft px-3 py-2 text-sm" role="alert">
 			<p class="font-medium text-danger">
 				The 4★ copies couldn't be {rows.some((r) => r.total !== null) ? 'counted' : 'computed'}.

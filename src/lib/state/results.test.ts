@@ -11,6 +11,7 @@ import {
 	type PlanInput,
 	type PlanResult
 } from '#lib/engine/index.js';
+import { cumulative } from '../engine/dist/pmf';
 import {
 	fourStarColor,
 	fourStarColors,
@@ -42,7 +43,9 @@ import {
 	refOf,
 	seriesOf,
 	tableRows,
-	xMax
+	xMax,
+	guaranteedText,
+	neededText
 } from './results';
 import {
 	defaultPlan,
@@ -597,6 +600,113 @@ describe('chart range and table', () => {
 			expect(r.atConfidence).toBe(quantileOf(res.milestones[i], 0.9));
 		});
 		expect(tableRows(res.milestones, null, 0.5).every((r) => r.atBudget === null)).toBe(true);
+	});
+});
+
+describe('a curve without a guarantee (PLAN.md §2.13)', () => {
+	/** Reached on each pull with chance r, worked out to pull `end`. */
+	function made(r: number, end: number, id = 'x#1', copy = 1): MilestoneResult {
+		const p = Float64Array.from({ length: end }, (_, i) => r * (1 - r) ** i);
+		const pmf = { start: 1, p };
+		return {
+			id,
+			objectiveId: 'x',
+			objectiveIndex: 0,
+			label: `X C${copy - 1}`,
+			kind: 'copy',
+			copy,
+			level: copy - 1,
+			pmf,
+			possibleFrom: 1,
+			guaranteedFrom: Infinity,
+			...cumulative(pmf, end, (1 - r) ** end)
+		};
+	}
+	const plan = (...milestones: MilestoneResult[]): PlanResult => ({
+		modelVersion: '',
+		unit: 'pulls',
+		ok: true,
+		issues: [],
+		milestones,
+		strategies: [],
+		progress: []
+	});
+
+	it('is never certain, and past its last count reads as a bound', () => {
+		const m = made(0.01, 600);
+		const left = 0.99 ** 600;
+		for (const N of [1, 300, 600]) {
+			expect(probAt(m, N)).toMatchObject({ exact: null });
+			expect(probAt(m, N).bound).toBeUndefined();
+			expect(probAt(m, N).q).toBeCloseTo(0.99 ** N, 14);
+		}
+		for (const N of [601, 5000, 1e9]) {
+			const past = probAt(m, N);
+			expect(past).toMatchObject({ exact: null, bound: 'above', p: m.cdf[600] });
+			expect(past.q / left).toBeCloseTo(1, 9);
+			// Nor is one pull's chance worked out there: less than was still to come.
+			expect(pmfProbAt(m, N)).toMatchObject({ exact: null, bound: 'below', p: past.q });
+		}
+		expect(probAt(m, 0).exact).toBe('zero');
+		expect(pmfProbAt(m, 600).bound).toBeUndefined();
+	});
+
+	it('gives the pulls needed up to its last count', () => {
+		const m = made(0.05, 700);
+		const n = pullsNeeded(m);
+		expect(n.guaranteedFrom).toBe(Infinity);
+		expect(guaranteedText(n.guaranteedFrom)).toBe('Never');
+		expect(n.mean).toBeCloseTo(20, 9);
+		expect(n.median).toBe(14);
+		// ln(0.001) / ln(0.95) = 134.7.
+		expect(n.drawnTo).toBe(135);
+		expect(xMax(plan(m), 100)).toBe(135);
+		expect(neededText(m, n.q95)).toBe('59');
+		// Cut short of 99%: no such count, no mean, and drawn to where it stops.
+		const cut = made(0.001, 3000);
+		expect(quantileOf(cut, 0.9)).toBe(2302);
+		expect(quantileOf(cut, 0.99)).toBeNull();
+		expect(neededText(cut, quantileOf(cut, 0.99))).toBe('> 3,000');
+		expect(pullsNeeded(cut)).toMatchObject({ mean: null, q95: 2995, drawnTo: 3000 });
+	});
+
+	it('keeps the outcomes and the chances given a milestone true past it', () => {
+		// The second copy is only ever later than the first.
+		const a = made(0.02, 800);
+		const pmf = {
+			start: 2,
+			p: Float64Array.from({ length: 1499 }, (_, i) => {
+				const n = i + 2;
+				return (n - 1) * 0.02 ** 2 * 0.98 ** (n - 2);
+			})
+		};
+		const tail = 0.98 ** 1500 + 1500 * 0.02 * 0.98 ** 1499;
+		const b: MilestoneResult = {
+			...made(0.02, 1, 'x#2', 2),
+			pmf,
+			possibleFrom: 2,
+			...cumulative(pmf, 1500, tail)
+		};
+		const result = plan(a, b);
+		for (const N of [0, 1, 50, 800, 801, 1500]) {
+			const steps = outcomesAt(result, N);
+			expect(steps.reduce((s, x) => s + x.prob.p, 0)).toBeCloseTo(1, 6);
+		}
+		const [none, first, second] = outcomesAt(result, 2000);
+		expect(none.prob).toMatchObject({ bound: 'below', p: a.sf[800] });
+		expect(first.prob).toMatchObject({ bound: 'below', p: b.sf[1500] });
+		expect(second.prob).toMatchObject({ bound: 'above', p: b.cdf[1500] });
+
+		const series = seriesOf(result);
+		const [, given2] = assumedSeries(result, series, { k: a, mode: 'same', rest: null });
+		expect(given2.m.guaranteedFrom).toBe(Infinity);
+		// Mostly the first copy's own chance divides out early on.
+		expect(readAt(given2.m, 50)!.p).toBeCloseTo(b.cdf[50] / a.cdf[50], 12);
+		expect(readAt(given2.m, 2000)).toMatchObject({ exact: null, bound: 'above', p: b.cdf[1500] });
+		for (let N = 1; N < 2000; N += 7) {
+			const x = readAt(given2.m, N)!;
+			expect(x.exact === null ? x.p : 0).toBeLessThan(1);
+		}
 	});
 });
 

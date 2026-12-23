@@ -9,8 +9,10 @@ import {
 	DEFAULT_COUNTER2_WIN,
 	COPY_CAP,
 	defaultFourStarRole,
+	FEATURED_COUNT,
 	FIVE_STAR_RESULTS,
 	FOUR_STAR_ROLES,
+	fourStarName,
 	isFeaturedFourStars,
 	MAX_HISTORY,
 	MAX_WEAPON_COPIES,
@@ -58,6 +60,8 @@ export interface UiCharacter {
 	featured4?: FeaturedFourStars;
 	/** On the same phase as the card above it (see `UiObjective`). */
 	phaseJoined: boolean;
+	/** Off: the card wants only its 4★ targets (`UiGoal`), and keeps its 5★ fields unread. */
+	fiveStar?: false;
 }
 
 export interface UiWeapon {
@@ -73,6 +77,8 @@ export interface UiWeapon {
 	banner: { fatePoints: 0 | 1; charted: WeaponSlot };
 	/** On the same phase as the card above it (see `UiObjective`). */
 	phaseJoined: boolean;
+	/** As on a character card. */
+	fiveStar?: false;
 }
 
 /** One item a Chronicled card wants. */
@@ -109,6 +115,8 @@ export interface UiChronicled {
 	};
 	/** On the same phase as the card above it (see `UiObjective`). */
 	phaseJoined: boolean;
+	/** As on a character card. */
+	fiveStar?: false;
 }
 
 /**
@@ -160,6 +168,15 @@ export interface UiFourStarStart {
 	guaranteed: boolean;
 }
 
+/** A tracked 4★'s target: the plan pulls for it too, on one of its cards (PLAN.md §1.9). */
+export interface UiGoal {
+	/** The objective's id. The 4★ is featured there, or in the wish's list (`fourStarRoles`). */
+	on: string;
+	/** As on a card of the 4★'s type: −1 or 0 = not owned, then C0–C6 or R1–R5. */
+	current: number;
+	target: number;
+}
+
 /** A 4★ whose copies the plan's pulls give (PLAN.md §1.8, §4.2). */
 export interface UiFourStar {
 	id: string;
@@ -175,6 +192,7 @@ export interface UiFourStar {
 	limited: boolean;
 	/** A weapon's copies to count up to, past R5 for more than one of it. Not read on a character. */
 	copies: number | null;
+	goal?: UiGoal;
 }
 
 export interface UiPlan {
@@ -253,6 +271,13 @@ export function newWeapon(taken: Iterable<string> = []): UiWeapon {
 /** The lowest current level and the target above it, by path. */
 export const chronicledLevels = (path: ChronicledPath) =>
 	path === 'character' ? { current: -1, target: 0 } : { current: 0, target: 1 };
+
+/** The highest level, by path or 4★ type. */
+export const TOP_LEVEL = { character: 6, weapon: MAX_WEAPON_COPIES } as const;
+
+/** A level's name, by path or 4★ type. */
+export const levelName = (path: ChronicledPath, v: number): string =>
+	path === 'character' ? (v < 0 ? 'Not owned' : `C${v}`) : v === 0 ? 'None' : `R${v}`;
 
 export const newChronicledTarget = (path: ChronicledPath): UiChronicledTarget => ({
 	name: '',
@@ -376,8 +401,26 @@ export function defaultChronicledName(o: UiChronicled, index: number, target: nu
 export const chronicledNames = (o: UiChronicled, index: number): string[] =>
 	o.targets.map((x, j) => x.name.trim() || defaultChronicledName(o, index, j));
 
-/** An objective's title, as on its card. */
-export function objectiveTitle(o: UiObjective, index: number): string {
+/** A tracked 4★ with a target on some card, and its place in the plan's list. */
+export interface GoalOn {
+	f: UiFourStar & { goal: UiGoal };
+	j: number;
+}
+
+/** The 4★s with a target on objective `id`, as tracked. */
+export const goalsOn = (fourStars: readonly UiFourStar[], id: string): GoalOn[] =>
+	fourStars.flatMap((f, j) => (f.goal?.on === id ? [{ f: f as GoalOn['f'], j }] : []));
+
+/** An objective's title, as on its card: its 5★s, or its 4★ targets on one that wants only those. */
+export function objectiveTitle(
+	o: UiObjective,
+	index: number,
+	fourStars: readonly UiFourStar[] = []
+): string {
+	if (o.fiveStar === false) {
+		const names = goalsOn(fourStars, o.id).map(({ f, j }) => fourStarName(f.name, f.type, j));
+		if (names.length) return names.join(' + ');
+	}
 	if (o.kind === 'character') return characterName(o, index);
 	if (o.kind === 'chronicled') return chronicledNames(o, index).join(' + ');
 	const n = weaponNames(o, index);
@@ -416,6 +459,12 @@ export function characterPhaseLinks(objectives: readonly UiObjective[]): number[
 		previous = i;
 		return link;
 	});
+}
+
+/** The card whose 4★ settings card `i` reads: its phase's first character card, or itself. */
+export function phaseRoot(links: readonly number[], i: number): number {
+	while (links[i] >= 0) i = links[i];
+	return i;
 }
 
 /** Sets each card's `phaseJoined` from its phase (−1 for a new one of its own). */
@@ -525,6 +574,10 @@ const canHaveRole = (type: FourStarType, kind: UiObjective['kind'], role: unknow
 	(FOUR_STAR_ROLES[kind] as readonly unknown[]).includes(role) &&
 	(role !== 'featured' || kind === type);
 
+/** The role a 4★ target needs on its card. */
+const goalRole = (kind: UiObjective['kind']): FourStarRole =>
+	kind === 'chronicled' ? 'in-list' : 'featured';
+
 /** A tracked 4★'s role on an objective, and the role the others leave it unable to take there. */
 export interface FourStarRow {
 	role: FourStarRole;
@@ -535,7 +588,8 @@ export interface FourStarRow {
  * A tracked 4★'s role on each objective: as set, else the default (PLAN.md §4.2), within what can
  * happen in the game (§1.8), so that no order of edits, moves or loads gives anything else. A
  * character card on the same phase as an earlier one features the same 4★s, so it takes that card's
- * role (`characterPhaseLinks`).
+ * role (`characterPhaseLinks`). A 4★ with a target is featured on the target's card, or in its list,
+ * whatever was set there, and by default on no other: that is the wish it is wanted from.
  * - A standard weapon is off-banner on an Event Wish that doesn't feature it and in every Chronicled
  *   Wish's list. A limited one is never off-banner.
  * - A character drops off-banner from the version after its debut, and for good: on the Event Wishes
@@ -547,13 +601,19 @@ export function fourStarRoles(plan: UiPlan, f: UiFourStar): FourStarRow[] {
 	const kinds = objectives.map((o) => o.kind);
 	const links = characterPhaseLinks(objectives);
 	const phase = phaseOf(objectives);
-	const set = objectives.map((o) => {
+	const goalCard = objectives.findIndex((o) => o.id === f.goal?.on);
+	const goalRoot = goalCard < 0 ? -1 : phaseRoot(links, goalCard);
+	const set = objectives.map((o, i) => {
+		if (i === goalRoot && canHaveRole(f.type, o.kind, goalRole(o.kind))) return goalRole(o.kind);
 		// A plain read, which the state proxy tracks even before the role is set (`Object.hasOwn` isn't
 		// tracked for a missing key). What an id inherits from Object is no role, so it can't pass.
 		const role = f.roles[o.id];
 		return role && canHaveRole(f.type, o.kind, role) ? role : undefined;
 	});
-	const asked = set.map((role, i) => role ?? defaultFourStarRole(kinds, i, f.type));
+	const asked = set.map((role, i) => {
+		const byDefault = defaultFourStarRole(kinds, i, f.type);
+		return role ?? (goalCard >= 0 && byDefault === 'featured' ? 'off-banner' : byDefault);
+	});
 	// A version has two phases, so a character is out by the second phase after one that featured it.
 	const featured = asked.findIndex((role, i) => role === 'featured' && links[i] < 0);
 	const lastNonePhase = featured < 0 ? Infinity : phase[featured] + 1;
@@ -615,6 +675,84 @@ export function fourStarRoles(plan: UiPlan, f: UiFourStar): FourStarRow[] {
 /** A tracked 4★'s role on objective `index` (`fourStarRoles`). */
 export const fourStarRole = (plan: UiPlan, f: UiFourStar, index: number): FourStarRole =>
 	fourStarRoles(plan, f)[index].role;
+
+// -- 4★ targets (PLAN.md §1.9, §4.2) --------------------------------------------------------------
+
+/** The lowest current level and the target above it of a 4★ of `type`. */
+export const goalLevels: (type: FourStarType) => { current: number; target: number } =
+	chronicledLevels;
+
+/** The card whose target decides `f`'s role on card `i`, or −1: its own, or one on its phase. */
+export function goalCardFor(plan: UiPlan, f: UiFourStar, i: number): number {
+	const card = plan.objectives.findIndex((o) => o.id === f.goal?.on);
+	return card >= 0 && phaseRoot(characterPhaseLinks(plan.objectives), card) === i ? card : -1;
+}
+
+/** Whether objective `index` can still feature another 4★: three characters, or five weapons. */
+function featuresMore(plan: UiPlan, index: number): boolean {
+	const { kind } = plan.objectives[index];
+	if (kind === 'chronicled') return true;
+	return (
+		plan.fourStars.filter((f) => fourStarRole(plan, f, index) === 'featured').length <
+		FEATURED_COUNT[kind]
+	);
+}
+
+/** Whether another 4★ can be tracked with a target on objective `index`. */
+export const canAddGoal = (plan: UiPlan, index: number) =>
+	plan.fourStars.length < MAX_FOUR_STARS && featuresMore(plan, index);
+
+/** The tracked 4★s, by index, without a target yet that could have one on objective `index`. */
+export function goalCandidates(plan: UiPlan, index: number): number[] {
+	const { kind } = plan.objectives[index];
+	const more = featuresMore(plan, index);
+	return plan.fourStars.flatMap((f, j) =>
+		!f.goal &&
+		canHaveRole(f.type, kind, goalRole(kind)) &&
+		(more || fourStarRole(plan, f, index) === goalRole(kind))
+			? [j]
+			: []
+	);
+}
+
+/**
+ * Gives `f` a target, moves it or takes it away (`goal` null). The role the target needs is stored
+ * where its card reads it, so the 4★ keeps it without one, and its other roles stay as they read.
+ */
+export function setGoal(plan: UiPlan, f: UiFourStar, goal: UiGoal | null): void {
+	const { objectives } = plan;
+	const before = fourStarRoles(plan, f);
+	if (goal) f.goal = goal;
+	else delete f.goal;
+	const card = objectives.findIndex((o) => o.id === goal?.on);
+	const root = card < 0 ? -1 : phaseRoot(characterPhaseLinks(objectives), card);
+	if (root >= 0) f.roles[objectives[root].id] = goalRole(objectives[root].kind);
+	fourStarRoles(plan, f).forEach(({ role }, i) => {
+		if (i !== root && role !== before[i].role) f.roles[objectives[i].id] = before[i].role;
+	});
+}
+
+/**
+ * The later card that objective `index`'s 4★ targets belong on (PLAN.md §1.9), or −1: the last one
+ * of its phase on the same wish, whose own pulls then bring copies too. The other way round, the
+ * pulls for the 4★ can only waste that card's 5★s.
+ */
+export function laterGoalCard(plan: UiPlan, index: number): number {
+	const { objectives, fourStars } = plan;
+	const o = objectives[index];
+	const goals = goalsOn(fourStars, o.id);
+	const run = phaseRuns(objectives).find((r) => r.start <= index && index <= r.end)!;
+	let last = run.end;
+	while (last > index && objectives[last].kind !== o.kind) last--;
+	if (!goals.length || last <= index) return -1;
+	const role = goalRole(o.kind);
+	const missing = goals.filter(({ f }) => fourStarRole(plan, f, last) !== role).length;
+	if (!missing) return last;
+	// Two Chronicled cards can be two wishes; two weapon cards on one phase are always one.
+	if (o.kind !== 'weapon') return -1;
+	const there = fourStars.filter((f) => fourStarRole(plan, f, last) === role).length;
+	return there + missing <= FEATURED_COUNT.weapon ? last : -1;
+}
 
 /** Whether a tracked 4★ of `type` is in the list of the Chronicled objective at `index`. */
 export const inWishList = (plan: UiPlan, index: number, type: FourStarType) =>
@@ -837,6 +975,8 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 	const fourStar = (s: UiFourStarStart) =>
 		(tracked || sgOn) && s.known ? { fourStar: { pity: n(s.pity), guaranteed: s.guaranteed } } : {};
 	const { character: ch, weapon: wp, chronicled: rp } = plan.start;
+	/** A card that wants only its 4★ targets. */
+	const only = (o: UiObjective) => o.fiveStar === false && { fiveStar: false as const };
 	const input: PlanInput = {
 		start: {
 			character: pullsOn(plan, 'character')
@@ -860,6 +1000,7 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 					name: o.name,
 					current: o.current,
 					target: o.target,
+					...only(o),
 					...(links[i] >= 0 && { samePhase: true }),
 					...(sgOn && links[i] < 0 && phaseWeapon && { trioFromWeapon: phaseWeapon }),
 					...(sgOn && links[i] < 0 && o.featured4 && { featured4: o.featured4 })
@@ -867,9 +1008,11 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 			}
 			if (o.kind === 'chronicled') {
 				const { banner, pool, targets } = o;
-				const many = targets.length > 1;
+				const off = o.fiveStar === false;
+				const many = !off && targets.length > 1;
 				const sent: NonNullable<ChronicledObjective['pool']> = {
-					...(o.path === 'character' && (sgOn || many) && { characters5: n(pool.characters5) }),
+					...(o.path === 'character' &&
+						((sgOn && !off) || many) && { characters5: n(pool.characters5) }),
 					...(o.path === 'weapon' && many && { weapons5: n(pool.weapons5) }),
 					...((sgOn || inWishList(plan, i, 'character')) && {
 						characters4: n(pool.characters4)
@@ -881,6 +1024,7 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 					id: o.id,
 					path: o.path,
 					targets: targets.map((x) => ({ ...x })),
+					...only(o),
 					...(i === firstChronicled && {
 						banner: {
 							fatePoints: banner.fatePoints,
@@ -896,6 +1040,7 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 				id: o.id,
 				primary: { ...o.primary },
 				...(o.secondary && { secondary: { ...o.secondary } }),
+				...only(o),
 				...(i === first && {
 					banner: {
 						fatePoints: o.banner.fatePoints,
@@ -933,7 +1078,8 @@ export function toPlanInput(plan: UiPlan): PlanInput {
 			roles: Object.fromEntries(
 				fourStarRoles(plan, f).map((r, i) => [plan.objectives[i].id, r.role])
 			),
-			...(f.type === 'weapon' && { copies: n(f.copies) })
+			...(f.type === 'weapon' && { copies: n(f.copies) }),
+			...(f.goal && { goal: { ...f.goal } })
 		}));
 	}
 	if (plan.settings.counter2Win !== null) {
@@ -949,13 +1095,15 @@ export interface Chip {
 	 * 'all' for its completion milestone.
 	 */
 	group: number | 'all' | null;
+	/** A 4★ target's copy: the 4★'s id and place in the plan's list, and the copy from 1 up. */
+	fourStar?: { id: string; j: number; copy: number };
 }
 
 /**
  * The milestones a card will produce, before any result arrives. None for a range outside the
  * game's limits (the card shows the input error), so a shared or saved value never sizes this.
  */
-export function milestoneChips(o: UiObjective): Chip[] {
+export function milestoneChips(o: UiObjective, goals: readonly GoalOn[] = []): Chip[] {
 	const range = (from: number, to: number, lowest: number, highest: number) =>
 		Number.isInteger(from) && Number.isInteger(to) && from >= lowest && to <= highest
 			? Array.from({ length: Math.max(0, to - from) }, (_, i) => from + 1 + i)
@@ -964,16 +1112,29 @@ export function milestoneChips(o: UiObjective): Chip[] {
 		path === 'character'
 			? range(from, to, -1, 6).map((l) => `C${l}`)
 			: range(from, to, 0, MAX_WEAPON_COPIES).map((l) => `R${l}`);
-	/** One group of chips per target; with several, a completion chip once every one has some. */
+	const fourStars = goals.map(({ f, j }) =>
+		levels(f.type, f.goal.current, f.goal.target).map((level, c): Chip => {
+			const label = `${fourStarName(f.name, f.type, j)} ${level}`;
+			return { label, group: null, fourStar: { id: f.id, j, copy: c + 1 } };
+		})
+	);
+	/**
+	 * One group of chips per target, the 4★s' after the 5★s'; with several, a completion chip once
+	 * every one has some.
+	 */
 	const groups = (each: string[][]): Chip[] => {
-		if (each.length === 1) return each[0].map((label) => ({ label, group: null }));
+		const wanted = each.length + fourStars.length;
 		return [
-			...each.flatMap((labels, j) => labels.map((label) => ({ label, group: j }))),
-			...(each.every((x) => x.length)
-				? [{ label: each.length === 2 ? 'Both' : 'All', group: 'all' as const }]
+			...each.flatMap((labels, j) =>
+				labels.map((label) => ({ label, group: each.length === 1 ? null : j }))
+			),
+			...fourStars.flat(),
+			...(wanted > 1 && [...each, ...fourStars].every((x) => x.length)
+				? [{ label: wanted === 2 ? 'Both' : 'All', group: 'all' as const }]
 				: [])
 		];
 	};
+	if (o.fiveStar === false) return groups([]);
 	if (o.kind === 'character') return groups([levels('character', o.current, o.target)]);
 	if (o.kind === 'chronicled')
 		return groups(o.targets.map((x) => levels(o.path, x.current, x.target)));
@@ -993,6 +1154,11 @@ export function sameBannerHints(plan: UiPlan): Set<number> {
 	let prev: Set<string> | null = null;
 	plan.objectives.forEach((o, i) => {
 		if (o.kind !== 'weapon') return;
+		// Its weapons aren't wanted, so there is nothing to put on another card.
+		if (o.fiveStar === false) {
+			prev = null;
+			return;
+		}
 		const names = new Set(
 			[o.primary.name, o.secondary?.name ?? ''].map((s) => s.trim().toLowerCase()).filter(Boolean)
 		);
@@ -1038,6 +1204,7 @@ const savedId = (x: unknown): string =>
 function sanitizeObjective(x: Obj): UiObjective | null {
 	const id = savedId(x.id);
 	const phaseJoined = bool(x.phaseJoined, false);
+	const only = x.fiveStar === false && { fiveStar: false as const };
 	if (x.kind === 'character') {
 		return {
 			kind: 'character',
@@ -1046,7 +1213,8 @@ function sanitizeObjective(x: Obj): UiObjective | null {
 			current: num(x.current, -1) as ConsLevel,
 			target: num(x.target, 0),
 			...(isFeaturedFourStars(x.featured4) && { featured4: [...x.featured4] as FeaturedFourStars }),
-			phaseJoined
+			phaseJoined,
+			...only
 		};
 	}
 	if (x.kind === 'chronicled') {
@@ -1082,7 +1250,8 @@ function sanitizeObjective(x: Obj): UiObjective | null {
 				characters4: numOrNull(pool.characters4, characters4),
 				weapons4: numOrNull(pool.weapons4, weapons4)
 			},
-			phaseJoined
+			phaseJoined,
+			...only
 		};
 	}
 	if (x.kind === 'weapon') {
@@ -1098,7 +1267,8 @@ function sanitizeObjective(x: Obj): UiObjective | null {
 				fatePoints: oneOf(banner.fatePoints, [0, 1] as const, 0),
 				charted: oneOf(banner.charted, SLOTS, 'primary')
 			},
-			phaseJoined
+			phaseJoined,
+			...only
 		};
 	}
 	return null;
@@ -1151,6 +1321,10 @@ export function sanitizePlan(raw: unknown): UiPlan {
 	// The first card has no card above to share a phase with.
 	if (objectives[0]?.phaseJoined) objectives[0].phaseJoined = false;
 
+	const fourStars = sanitizeFourStars(raw.fourStars, objectives, renamed);
+	// A card without a 4★ target always wants its 5★.
+	for (const o of objectives) if (!goalsOn(fourStars, o.id).length) delete o.fiveStar;
+
 	const counter2 = numOrNull(settings.counter2Win, null);
 	return {
 		v: SCHEMA_VERSION,
@@ -1174,7 +1348,7 @@ export function sanitizePlan(raw: unknown): UiPlan {
 			}
 		},
 		objectives: Array.isArray(raw.objectives) ? objectives : d.objectives,
-		fourStars: sanitizeFourStars(raw.fourStars, objectives, renamed),
+		fourStars,
 		pools: pools && {
 			standard5: pool('standard5'),
 			characters4: pool('characters4'),
@@ -1242,7 +1416,8 @@ function sanitizeFourStarStart(raw: unknown): UiFourStarStart {
  * Tracked 4★s, with roles kept only for the plan's objectives and where they can have them, following
  * the objectives whose ids were replaced (`renamed`). A weapon saved before `limited` is limited if
  * any Event Wish was set to None, which only a limited one can be; its other roles then follow. So
- * is one set to None on a Chronicled Wish, unless it dropped off-banner on an Event Wish.
+ * is one set to None on a Chronicled Wish, unless it dropped off-banner on an Event Wish. A target is
+ * kept only on a card of the plan that can feature or list the 4★.
  */
 function sanitizeFourStars(
 	raw: unknown,
@@ -1287,11 +1462,29 @@ function sanitizeFourStars(
 			roles,
 			limited: type === 'weapon' && bool(x.limited, wasLimited),
 			// Plans saved before weapons could count past R5 have none.
-			copies: numOrNull(x.copies, COPY_CAP.weapon)
+			copies: numOrNull(x.copies, COPY_CAP.weapon),
+			...sanitizeGoal(x.goal, type, kinds, renamed)
 		});
 		if (out.length === MAX_FOUR_STARS) break;
 	}
 	return out;
+}
+
+function sanitizeGoal(
+	raw: unknown,
+	type: FourStarType,
+	kinds: Map<string, UiObjective['kind']>,
+	renamed: Map<string, string>
+): { goal: UiGoal } | null {
+	if (!isObj(raw) || typeof raw.on !== 'string') return null;
+	const on = renamed.get(raw.on) ?? raw.on;
+	const kind = kinds.get(on);
+	if (!kind || !canHaveRole(type, kind, goalRole(kind))) return null;
+	const levels = goalLevels(type);
+	const { current, target } = raw;
+	return {
+		goal: { on, current: num(current, levels.current), target: num(target, levels.target) }
+	};
 }
 
 /** 5★ results, keeping only valid ones. */

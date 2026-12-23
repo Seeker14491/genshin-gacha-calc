@@ -3,12 +3,13 @@
 	// With room for two columns, the panel and the table go left and the charts, stacked on one x
 	// frame, right. While a newer result is on its way the previous one stays, dimmed (no skeleton
 	// flash); so do the 4★ results while their engine messages are on their way.
-	// With tracked 4★s, tabs switch all three between the 5★ objectives and the 4★s' copy milestones
+	// With tracked 4★s, tabs switch all three between the objectives and the 4★s' copy milestones
 	// (PLAN.md §4.3); the panel's header, the pull count read at and the x range stay. In Starglitter
 	// mode the 4★ tab has no charts: its copies are read at the plan's end.
-	// With a milestone assumed reached (PLAN.md §2.12), the 5★ tab's views show the later milestones
+	// With a milestone assumed reached (PLAN.md §2.12), the objectives tab's views show the later milestones
 	// given it: within the same count, or in pulls after it once those curves are in (until then,
 	// dimmed, within the same count).
+	import { COPIES_TOO_LONG, type PlanResult } from '#lib/engine/index.js';
 	import { store } from '#lib/state/plan.svelte.js';
 	import {
 		assumedIn,
@@ -17,6 +18,7 @@
 		fourStarRows,
 		fourStarStatus,
 		formatMs,
+		named,
 		sameRef,
 		seriesOf,
 		type Assumption
@@ -26,8 +28,12 @@
 	import AtBudget from './AtBudget.svelte';
 	import ResultsTable from './ResultsTable.svelte';
 
-	const result = $derived(store.engine?.result ?? null);
-	const series = $derived(result ? seriesOf(result) : []);
+	/** An engine result with the 4★ targets' milestones under the 4★s' names. */
+	const withNames = (r: PlanResult | null | undefined) =>
+		r ? named(r, store.plan.fourStars) : null;
+	const result = $derived(withNames(store.engine?.result));
+	const after = $derived(withNames(store.engine?.after));
+	const series = $derived(result ? seriesOf(result, store.plan.fourStars) : []);
 	const errors = $derived(store.issues.filter((i) => i.severity === 'error'));
 	const stale = $derived(store.computing && !!result);
 	const fourStars = $derived(
@@ -52,7 +58,7 @@
 	});
 
 	const TABS = [
-		{ value: 'objectives', label: '5★ objectives' },
+		{ value: 'objectives', label: 'Objectives' },
 		{ value: 'copies', label: '4★ copies' }
 	] as const;
 	const tracked = $derived(store.plan.fourStars.length > 0);
@@ -66,10 +72,10 @@
 		const rest =
 			result.unit === 'pulls' &&
 			store.assumeMode === 'after' &&
-			e?.after &&
-			e.afterRef &&
+			after &&
+			e?.afterRef &&
 			sameRef(e.afterRef, store.assumed!)
-				? e.after
+				? after
 				: null;
 		return { k, mode: rest ? 'after' : 'same', rest };
 	});
@@ -78,6 +84,16 @@
 	const later = $derived(shown.filter((s) => !s.assumed));
 	/** The result the charts' range and unit follow: in pulls after the milestone, its curves. */
 	const shownResult = $derived(assumption?.rest ?? result);
+	/** Why the 4★ tab has no copy milestones, or null while they may still come. */
+	const noCopies = $derived(
+		fourStarsError === COPIES_TOO_LONG || items.some((i) => i.r?.uncounted)
+			? 'The chances of each copy would take too long to work out with this plan’s 4★ targets.'
+			: fourStarsError
+				? 'The copies couldn’t be counted.'
+				: fourStarsPending
+					? null
+					: 'The plan’s pulls can’t give a tracked 4★ a copy.'
+	);
 	const charts = $derived(!copiesTab || (result?.unit === 'pulls' && copySeries.length > 0));
 </script>
 
@@ -176,11 +192,9 @@
 				class="card text-sm text-muted @min-[68rem]:col-start-2 @min-[68rem]:row-span-2 @min-[68rem]:row-start-1"
 				aria-busy={fourStarsPending}
 			>
-				{fourStarsError
-					? 'The copies couldn’t be counted, so there is nothing to chart.'
-					: fourStarsPending
-						? 'Counting copies…'
-						: 'The plan’s pulls can’t give a tracked 4★ a copy, so there is nothing to chart.'}
+				{noCopies
+					? `${noCopies.replace(/\.$/, '')}, so there is nothing to chart.`
+					: 'Counting copies…'}
 			</div>
 		{/if}
 		<div class="self-start card">
@@ -194,11 +208,7 @@
 				precision={store.plan.settings.precision}
 				fourStars={copiesTab ? fourStars : []}
 				pending={copiesTab && fourStarsPending}
-				empty={fourStarsError
-					? 'The copies couldn’t be counted.'
-					: fourStarsPending
-						? 'Counting copies…'
-						: 'No copy milestones within the plan’s pulls.'}
+				empty={noCopies ?? 'Counting copies…'}
 				bind:highlight={store.highlight}
 			/>
 		</div>

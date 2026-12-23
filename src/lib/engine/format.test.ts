@@ -89,6 +89,40 @@ describe('probability display rules (PLAN.md §3)', () => {
 		expect(text(floored(1, 1.5e-12, 2e-12), 'full')).toBe(`> 99.999${T}999${T}999%`);
 	});
 
+	it('rounds a bound away from the chance, so it stays true (PLAN.md §2.13)', () => {
+		const above = (q: number, precision: Precision = 2) =>
+			text({ p: 1 - q, q, exact: null, bound: 'above' }, precision);
+		// 97.394…%: down, not to 97.40.
+		expect(above(0.02605)).toBe('> 97.39%');
+		expect(above(0.0260501)).toBe('> 97.39%');
+		expect(above(0.0260501, 1)).toBe('> 97.3%');
+		expect(above(0.0260501, 0)).toBe('> 97%');
+		expect(above(1e-18)).toBe('> 99.99%');
+		expect(above(1e-18, 0)).toBe('> 99%');
+		expect(above(1e-18, 'full')).toBe(`> 99.${Array(5).fill('999').join(T)}%`);
+		expect(above(0.7)).toBe('> 30.00%');
+		expect(above(0.70001)).toBe('> 29.99%');
+		expect(above(0.999999)).toBe('> 0%');
+		const below = (p: number, precision: Precision = 2) =>
+			text({ p, q: 1 - p, exact: null, bound: 'below' }, precision);
+		expect(below(1e-18)).toBe('< 0.01%');
+		expect(below(0.02605)).toBe('< 2.61%');
+		expect(below(0.02605, 0)).toBe('< 3%');
+		expect(below(0.70001)).toBe('< 70.01%');
+		expect(below(1 - 1e-9)).toBe('< 100%');
+		expect(
+			formatProb({ p: 0.97, q: 0.03, exact: null, bound: 'above' }, 2, {
+				possibleFrom: 7,
+				guaranteedFrom: Infinity,
+				end: 10000
+			})
+		).toEqual({
+			text: '> 97.00%',
+			badge: null,
+			detail: 'Never guaranteed. Not worked out past 10,000 pulls'
+		});
+	});
+
 	it('number helpers', () => {
 		expect(sci(3.14e19, 2)).toBe('3.1 × 10¹⁹');
 		expect(sci(4.2e-10, 2)).toBe('4.2 × 10⁻¹⁰');

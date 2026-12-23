@@ -181,6 +181,32 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			expect(await axe(page)).toEqual([]);
 		});
 
+		test('planner: 4★ targets beside a 5★ and alone, the picker and the phase hint', async ({
+			page
+		}) => {
+			await page.goto('/');
+			await page.getByRole('button', { name: '+ Character' }).click();
+			await page.getByRole('button', { name: '+ Chronicled' }).click();
+			await page.getByRole('button', { name: '+ Also want a featured 4★' }).first().click();
+			await page.getByRole('button', { name: 'Same phase: Character 1 and Character 2' }).click();
+			await expect(page.getByRole('button', { name: 'Move it to card 2' })).toBeVisible();
+			await page.getByRole('button', { name: '+ Also want a 4★ from its list' }).click();
+			await page.getByRole('button', { name: 'New 4★ weapon' }).click();
+			await page.getByRole('switch', { name: 'Only the 4★' }).last().check({ force: true });
+			await page.getByRole('button', { name: '+ Another 4★ from its list' }).click();
+			await expect(page.getByRole('group', { name: 'Which 4★?' })).toBeVisible();
+			await settled(page);
+			expect(await axe(page)).toEqual([]);
+			await page.getByRole('tab', { name: '4★ copies' }).click();
+			await settled(page);
+			expect(await axe(page)).toEqual([]);
+			await showInputs(page, 'Budget');
+			await expect(
+				page.getByRole('switch', { name: 'Count Starglitter from these pulls' })
+			).toBeDisabled();
+			expect(await axe(page)).toEqual([]);
+		});
+
 		test('planner: input errors', async ({ page }) => {
 			await page.goto('/');
 			await showInputs(page, 'Starting state');

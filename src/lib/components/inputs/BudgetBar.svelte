@@ -61,6 +61,11 @@
 		>
 			Reset
 		</button>
-		<Toggle label="Starglitter" bind:checked={store.plan.budget.starglitter.on} />
+		<Toggle
+			label="Starglitter"
+			bind:checked={store.plan.budget.starglitter.on}
+			disabled={store.starglitterLocked}
+			title={store.starglitterLocked ? 'Not with a 4★ target' : undefined}
+		/>
 	</div>
 </div>

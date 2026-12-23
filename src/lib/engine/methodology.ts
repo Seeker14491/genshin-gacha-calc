@@ -299,3 +299,22 @@ export function fourStarCopyFacts() {
 		C0fresh: run(char(0), 'character', { pity: 0, guaranteed: false })
 	};
 }
+
+/**
+ * Pulls to finish a 4★ target on a card of its own (PLAN.md §1.9), from pity 0 with the 4★ state
+ * unknown: the average, and how many are enough 50%, 90% and 99% of the time. `phase` is the average
+ * for two C0 cards on one phase, counter 1, with a featured 4★ to C6 on the first card or on the
+ * last. Kept as numbers, which `methodology.test.ts` works out again: each takes the engine a
+ * pull-by-pull DP, some 250 ms for all of them.
+ */
+export const FOUR_STAR_TARGETS = {
+	rows: [
+		{ wish: 'character', copies: 1, mean: 29.7, by: [21, 68, 136] },
+		{ wish: 'character', copies: 7, mean: 237.3, by: [228, 342, 461] },
+		{ wish: 'weapon', copies: 1, mean: 38.8, by: [27, 89, 179] },
+		{ wish: 'weapon', copies: 5, mean: 207.9, by: [195, 324, 465] },
+		{ wish: 'chronicled', copies: 1, mean: 57.9, by: [40, 134, 267] },
+		{ wish: 'chronicled', copies: 7, mean: 427.1, by: [408, 632, 867] }
+	],
+	phase: { first: 296.2, last: 254.9 }
+} as const;

@@ -16,17 +16,27 @@ export interface Prob {
 	 * and reads as a bound that holds either way.
 	 */
 	readonly mayBeZero?: true;
+	/**
+	 * p is a bound, not the value: read past the counts a curve without a guarantee is worked out to
+	 * (PLAN.md §2.13). The chance is `above` p, or `below` it.
+	 */
+	readonly bound?: 'above' | 'below';
 }
 
 export const IMPOSSIBLE: Prob = { p: 0, q: 1, exact: 'zero' };
 export const GUARANTEED: Prob = { p: 1, q: 0, exact: 'one' };
 
 /**
- * Cumulative curve of one milestone: cdf/sf indexed by budget N = 0 … guaranteedFrom, in pulls (or
- * in fates in Starglitter mode).
+ * Cumulative curve of one milestone: cdf/sf indexed by budget N = 0 … `curveEnd`, in pulls (or in
+ * fates in Starglitter mode).
  */
 export interface Curve {
 	readonly possibleFrom: number;
+	/**
+	 * Where the curve reaches 1, and its last count. Infinity from a 4★ target on, which nothing ever
+	 * guarantees (PLAN.md §2.13): the arrays then stop where next to nothing is still pulling, and
+	 * `sf`'s last entry is what is.
+	 */
 	readonly guaranteedFrom: number;
 	readonly cdf: Float64Array;
 	readonly sf: Float64Array;
@@ -38,6 +48,12 @@ export interface Curve {
 	 */
 	readonly capped?: boolean;
 	/**
+	 * With `capped`, in a plan with a 4★ target, whose pulls have no last one: P(still pulling) at the
+	 * last count. `guaranteedFrom` is then Infinity, and a curve with no more than this left at its last
+	 * count is certain by the plan's end, whenever that comes.
+	 */
+	readonly open?: number;
+	/**
 	 * A chance given an earlier milestone (`givenCurve`, PLAN.md §2.12), which is not a distribution:
 	 * 1 at each budget where it is defined, 0 where that milestone is impossible or (Starglitter
 	 * mode) the model doesn't resolve it. Defined from `guaranteedFrom` on.
@@ -45,17 +61,24 @@ export interface Curve {
 	readonly resolved?: Uint8Array;
 	/** Per-budget floors, in place of `floor` (a Starglitter-mode `givenCurve`). */
 	readonly floors?: Float64Array;
+	/** What it reads past its last count, when that isn't its last value (a `givenCurve`). */
+	readonly past?: Prob;
 }
+
+/** The last count a curve is worked out to: its guarantee, if it has one. */
+export const curveEnd = (c: Curve) => c.cdf.length - 1;
 
 /**
  * The chance of being between two milestones, by budget N = 0 … to: possible exactly from `from` to
- * `to`, and never certain.
+ * `to`, and never certain. Without a guarantee of the second, `to` is Infinity and the arrays stop
+ * as the curves' do, the chance staying below `tail` past them.
  */
 export interface Between {
 	readonly from: number;
 	readonly to: number;
 	readonly p: Float64Array;
 	readonly q: Float64Array;
+	readonly tail?: number;
 	/** Values below this are not resolved (Starglitter mode). */
 	readonly floor?: number;
 }
@@ -63,6 +86,7 @@ export interface Between {
 /** P(between the two milestones at budget N). */
 export function betweenAt(b: Between, N: number): Prob {
 	if (N < b.from || N > b.to) return IMPOSSIBLE;
+	if (N >= b.p.length) return { p: b.tail!, q: 1 - b.tail!, exact: null, bound: 'below' };
 	return { p: b.p[N], q: b.q[N], exact: null, ...(b.floor && { floor: b.floor }) };
 }
 
@@ -70,14 +94,21 @@ export function betweenAt(b: Between, N: number): Prob {
 export function probAt(c: Curve, N: number): Prob {
 	if (N < c.possibleFrom) return IMPOSSIBLE;
 	if (c.capped) {
-		const i = Math.min(N, c.guaranteedFrom);
-		return { p: c.cdf[i], q: c.sf[i], exact: null };
+		const i = Math.min(N, curveEnd(c));
+		const over = N > i && certainByEnd(c) && { bound: 'above' as const };
+		return { p: c.cdf[i], q: c.sf[i], exact: null, ...over };
 	}
 	if (N >= c.guaranteedFrom) return GUARANTEED;
+	const end = curveEnd(c);
+	if (N > end) return c.past ?? { p: c.cdf[end], q: c.sf[end], exact: null, bound: 'above' };
 	const floor = c.floors ? c.floors[N] : c.floor;
 	if (floor) return { p: c.cdf[N], q: c.sf[N], exact: null, floor };
 	return { p: c.cdf[N], q: c.sf[N], exact: null };
 }
+
+/** An `open` curve's milestone that the plan doesn't end without. */
+export const certainByEnd = (c: Curve) =>
+	c.open !== undefined && c.sf[curveEnd(c)] <= c.open * (1 + 1e-9);
 
 /** Whether a curve is defined at budget N: false only where a `givenCurve` is not. */
 export const resolvedAt = (c: Curve, N: number) =>

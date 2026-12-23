@@ -102,7 +102,7 @@
 		chronicled: 'Chronicled Wish'
 	};
 
-	const title = (i: number) => objectiveTitle(objectives[i], i);
+	const title = (i: number) => objectiveTitle(objectives[i], i, store.plan.fourStars);
 
 	/** The dragged unit's offset, kept within the list. */
 	function dragOffset(d: Drag): number {

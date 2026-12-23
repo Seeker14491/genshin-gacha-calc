@@ -14,6 +14,10 @@
 // pull by pull, the chance that the pull gives each item. An Unknown 4★ state starts from the
 // engine's prior, which its own test checks against the joint chain's long run. For one item's copy
 // counts it carries that item's copies too, capped.
+//
+// With 4★ targets (PLAN.md §6.11) it carries each target's copies as well, and whether the card's 5★s
+// are done: a card ends once both are, on whichever pull that is. Nothing guarantees a target, so its
+// walks stop at a horizon, or, up to a milestone, once next to nothing is left.
 import {
 	FEATURED_4,
 	FEATURED_4W,
@@ -111,10 +115,14 @@ interface S {
 	chart: Slot;
 	/** Copies of the counted item, capped. */
 	x: number;
+	/** The card's 5★s are done (or not wanted), and it goes on for its 4★ targets. */
+	past: 0 | 1;
+	/** Copies toward each 4★ target, capped at what it needs. */
+	y: readonly number[];
 }
 
 const keyOf = (s: S) =>
-	`${s.i},${s.cp},${s.cg},${s.c},${s.wp},${s.wg},${s.rp},${s.k},${s.r.join('.')},${s.tw},${s.a},${s.b},${s.fp},${s.chart},${s.c4},${s.c4g},${s.w4},${s.w4g},${s.r4},${s.x}`;
+	`${s.i},${s.cp},${s.cg},${s.c},${s.wp},${s.wg},${s.rp},${s.k},${s.r.join('.')},${s.tw},${s.a},${s.b},${s.fp},${s.chart},${s.c4},${s.c4g},${s.w4},${s.w4g},${s.r4},${s.x},${s.past},${s.y.join('.')}`;
 
 const FIELDS4 = {
 	character: ['c4', 'c4g'],
@@ -137,7 +145,8 @@ const withFour = (s: S, b: PityBanner, p4: number, g4: number): S => {
 
 /**
  * P and 1 − P of every milestone (plan order: per objective, its copies, then "complete" for one
- * with several targets) for N = 0 … maxN, each summed from its own side.
+ * with several targets; with 4★ targets its 5★ copies, each target's, then "complete" unless one
+ * target is all it wants) for N = 0 … maxN, each summed from its own side.
  */
 export function bruteForcePlan(
 	plan: NormalizedPlan,
@@ -156,6 +165,7 @@ export interface Parts {
 	neither: Float64Array;
 	/**
 	 * With two targets, P(only target t is finished) (A, then B); with more, P(exactly j + 1 are).
+	 * With 5★s and 4★ targets, P(only the 5★s are), then P(only the 4★ targets are).
 	 */
 	steps: Float64Array[];
 }
@@ -240,33 +250,43 @@ function walk(
 	/** Copies held by plans already finished. */
 	const done = new Sums(C);
 	const objs = plan.objectives;
+	const { goals } = plan;
+	track ||= goals.length > 0;
 	const tracked = track ? plan.fourStars : [];
 	const copies = tracked.map(() => new Float64Array(rows));
 	const shares = tracked.map((_, j) => objs.map((_, i) => itemShares(plan, j, i)));
 	const r2 = 2 * plan.counter2Win - 1;
 	const rc = [RADIANCE.baseRate, RADIANCE.baseRate, r2, 1];
 
-	const countOf = (o: NormalizedPlan['objectives'][number]) =>
+	/** The 4★ targets on objective i. */
+	const goalsOn = objs.map((_, i) => goals.flatMap((g, v) => (g.on === i ? [v] : [])));
+	/** 5★ copies wanted on an objective. */
+	const fives = (o: NormalizedPlan['objectives'][number]) =>
 		o.kind === 'weapon'
-			? o.a + o.b + (o.b > 0 ? 1 : 0)
+			? o.a + o.b
 			: o.kind === 'chronicled'
-				? needsOf(o).reduce((a, c) => a + c, 0) + (o.targets.length > 1 ? 1 : 0)
+				? needsOf(o).reduce((a, c) => a + c, 0)
 				: o.copies;
+	/** Parts of objective i that finish on their own: its 5★ targets, or its 5★s and its 4★ targets. */
+	const partsOf = (i: number) => {
+		const o = objs[i];
+		if (goalsOn[i].length) return o.fiveStar === false ? goalsOn[i].length : 2;
+		return o.kind === 'weapon' ? (o.b > 0 ? 2 : 1) : o.kind === 'chronicled' ? o.targets.length : 1;
+	};
+	const countOf = (i: number) =>
+		fives(objs[i]) + goalsOn[i].reduce((n, v) => n + goals[v].copies, 0) + (partsOf(i) > 1 ? 1 : 0);
 	const flat: number[] = [];
 	let count = 0;
-	for (const o of objs) {
+	objs.forEach((_, i) => {
 		flat.push(count);
-		count += countOf(o);
-	}
+		count += countOf(i);
+	});
 	const reached = new Float64Array(count);
 	const p = Array.from({ length: count }, () => new Float64Array(rows));
 	const q = Array.from({ length: count }, () => new Float64Array(rows));
 
-	/** Targets of objective i: two weapons, or a Chronicled card's. */
-	const targetsOf = (o: NormalizedPlan['objectives'][number]) =>
-		o.kind === 'weapon' ? (o.b > 0 ? 2 : 1) : o.kind === 'chronicled' ? o.targets.length : 1;
-	const parts: Parts[] = objs.flatMap((o, i) => {
-		const n = targetsOf(o);
+	const parts: Parts[] = objs.flatMap((_, i) => {
+		const n = partsOf(i);
 		if (n < 2) return [];
 		return [
 			{
@@ -281,7 +301,8 @@ function walk(
 	const enter = (s: S, i: number): S => {
 		if (i === objs.length) return { ...s, i };
 		const o = objs[i];
-		const t: S = { ...s, i, k: 0, r: [], tw: 0, a: 0, b: 0, fp: 0, chart: 'A' };
+		const t: S = { ...s, i, k: 0, r: [], tw: 0, a: 0, b: 0, fp: 0, chart: 'A', past: 0 };
+		if (o.fiveStar === false) return settle(t);
 		if (o.kind === 'weapon') {
 			const d = minEDecision({ a: o.a, b: o.b, fp: o.start.fp, chart: o.start.chart, g: !!s.wg });
 			t.a = o.a;
@@ -296,6 +317,12 @@ function walk(
 		}
 		return t;
 	};
+
+	/** The 5★s of t's objective are done: on to the next one, or on with this one's 4★ targets. */
+	const settle = (t: S): S =>
+		goalsOn[t.i].every((v) => t.y[v] === goals[v].copies)
+			? enter(t, t.i + 1)
+			: { ...t, past: 1, k: 0, r: [], tw: 0, a: 0, b: 0, fp: 0, chart: 'A' };
 
 	const between = (opts.pairs ?? []).map(() => new Float64Array(rows));
 	const captured: States = new Map();
@@ -342,7 +369,9 @@ function walk(
 								b: 0,
 								fp: 0,
 								chart: 'A',
-								x: 0
+								x: 0,
+								past: 0,
+								y: goals.map(() => 0)
 							},
 							0
 						);
@@ -354,6 +383,15 @@ function walk(
 	const reachedIn = (s: S, m: number): boolean => {
 		const o = objs[s.i];
 		const local = m - flat[s.i];
+		if (local >= fives(o) && goalsOn[s.i].length) {
+			let at = fives(o);
+			for (const v of goalsOn[s.i]) {
+				if (local < at + goals[v].copies) return local - at < s.y[v];
+				at += goals[v].copies;
+			}
+			return false;
+		}
+		if (s.past) return true;
 		if (o.kind === 'chronicled') {
 			// Target j's copies, then the completion, which ends the objective.
 			let at = 0;
@@ -371,7 +409,7 @@ function walk(
 	};
 	/** Milestone m (in plan order) reached in state s. */
 	const passed = (s: S, m: number): boolean =>
-		s.i === objs.length || m < flat[s.i] || (m < flat[s.i] + countOf(objs[s.i]) && reachedIn(s, m));
+		s.i === objs.length || m < flat[s.i] || (m < flat[s.i] + countOf(s.i) && reachedIn(s, m));
 	const record = (N: number) => {
 		if (!Number.isFinite(maxN)) return;
 		(opts.pairs ?? []).forEach(([k, j], x) => {
@@ -397,7 +435,14 @@ function walk(
 					continue;
 				}
 				// Finished targets: which of two, or how many of more.
-				const done = o.kind === 'weapon' ? [s.a === 0, s.b === 0] : s.r.map((left) => left === 0);
+				const met = goalsOn[s.i].map((v) => s.y[v] === goals[v].copies);
+				const done = met.length
+					? o.fiveStar === false
+						? met
+						: [s.past === 1, met.every(Boolean)]
+					: o.kind === 'weapon'
+						? [s.a === 0, s.b === 0]
+						: s.r.map((left) => left === 0);
 				const count = done.filter(Boolean).length;
 				sums.add(count === 0 ? 0 : done.length === 2 ? 1 + done.indexOf(true) : count, m);
 			}
@@ -411,10 +456,21 @@ function walk(
 	};
 	record(0);
 
+	/** Milestones of 4★ targets' cards that a 5★'s own count (`reached` below) doesn't cover. */
+	const onGoals = goalsOn.flatMap((vs, i) =>
+		vs.length
+			? Array.from({ length: countOf(i) - fives(objs[i]) }, (_, x) => flat[i] + fives(objs[i]) + x)
+			: []
+	);
+	/** The items whose copies a state counts. */
+	const followed = [...new Set([...goals.map((g) => g.item), ...(counted ? [counted.j] : [])])];
+
 	for (let N = 1; N <= maxN; N++) {
 		const next = new Map<string, { s: S; m: number }>();
+		let from: S;
 		const add = (s: S, m: number) => {
 			if (m === 0) return;
+			for (const x of onGoals) if (passed(s, x) && !passed(from, x)) reached[x] += m;
 			if (opts.stopAt !== undefined && passed(s, opts.stopAt)) {
 				const k = keyOf(s);
 				const e = captured.get(k);
@@ -433,6 +489,7 @@ function walk(
 		};
 		const gain = new Float64Array(tracked.length);
 		for (const { s, m } of states.values()) {
+			from = s;
 			const o = objs[s.i];
 			const bn: PityBanner = o.kind;
 			// A 5★ pull drops no 4★, but 4★ pity advances; s5 is s after it.
@@ -449,16 +506,56 @@ function walk(
 					const sh = shares[j][s.i];
 					gain[j] += feat * sh.f + off * sh.o;
 				});
-				const item = counted ? shares[counted.j][s.i] : { f: 0, o: 0 };
-				if (t.x < C - 1) copyGain[N * C + t.x] += feat * item.f + off * item.o;
-				const more = { ...t, x: Math.min(t.x + 1, C - 1) };
 				const offG = FOUR_STAR[bn].featured > 0 ? 1 : 0;
-				add(withFour(t, bn, 0, 0), feat * (1 - item.f));
-				add(withFour(more, bn, 0, 0), feat * item.f);
-				add(withFour(t, bn, 0, offG), off * (1 - item.o));
-				add(withFour(more, bn, 0, offG), off * item.o);
+				let restF = 1;
+				let restO = 1;
+				for (const j of followed) {
+					const sh = shares[j][s.i];
+					if (sh.f === 0 && sh.o === 0) continue;
+					restF -= sh.f;
+					restO -= sh.o;
+					const more = {
+						...t,
+						x: j === counted?.j ? Math.min(t.x + 1, C - 1) : t.x,
+						y: t.y.map((n, v) => (goals[v].item === j ? Math.min(n + 1, goals[v].copies) : n))
+					};
+					if (j === counted?.j && t.x < C - 1) copyGain[N * C + t.x] += feat * sh.f + off * sh.o;
+					const got = t.past ? settle(more) : more;
+					add(withFour(got, bn, 0, 0), feat * sh.f);
+					add(withFour(got, bn, 0, offG), off * sh.o);
+				}
+				add(withFour(t, bn, 0, 0), feat * (restF > 1e-12 ? restF : 0));
+				add(withFour(t, bn, 0, offG), off * (restO > 1e-12 ? restO : 0));
 				if (r4 < 1) add(withFour(t, bn, Math.min(p4 + 1, FOUR_STAR[bn].hard), g4), w * (1 - r4));
 			};
+			if (s.past) {
+				// Only its 4★s are still wanted: a 5★ moves its banner's own state and nothing else.
+				if (o.kind === 'character') {
+					const r = rate('character', s.cp + 1);
+					if (r < 1) miss({ ...s, cp: s.cp + 1 }, m * (1 - r));
+					const win = (w: number, c: number) => add({ ...s5, cp: 0, cg: 0, c }, w);
+					const hit = m * r;
+					if (s.cg === 1) win(hit, s.c);
+					else if (s.c === 3) win(hit, 1);
+					else {
+						win(hit * 0.5, Math.max(s.c - 1, 0));
+						win(hit * 0.5 * rc[s.c], 1);
+						add({ ...s5, cp: 0, cg: 1, c: s.c + 1 }, hit * 0.5 * (1 - rc[s.c]));
+					}
+				} else if (o.kind === 'weapon') {
+					// Without a course: a quarter of the unguaranteed ones are standard, and guarantee the next.
+					const r = rate('weapon', s.wp + 1);
+					if (r < 1) miss({ ...s, wp: s.wp + 1 }, m * (1 - r));
+					const lost = s.wg ? 0 : 0.25;
+					add({ ...s5, wp: 0, wg: 1 }, m * r * lost);
+					add({ ...s5, wp: 0, wg: 0 }, m * r * (1 - lost));
+				} else {
+					const r = rate('chronicled', s.rp + 1);
+					if (r < 1) miss({ ...s, rp: s.rp + 1 }, m * (1 - r));
+					add({ ...s5, rp: 0 }, m * r);
+				}
+				continue;
+			}
 			if (o.kind === 'character') {
 				const r = rate('character', s.cp + 1);
 				if (r < 1) miss({ ...s, cp: s.cp + 1 }, m * (1 - r));
@@ -466,7 +563,7 @@ function walk(
 				const featured = (w: number, c2: number) => {
 					reached[flat[s.i] + s.k] += w;
 					const t: S = { ...s5, cp: 0, cg: 0, c: c2, k: s.k + 1 };
-					add(t.k === o.copies ? enter(t, s.i + 1) : t, w);
+					add(t.k === o.copies ? settle(t) : t, w);
 				};
 				if (s.cg === 1) featured(hit, s.c);
 				else if (s.c === 3) featured(hit, 1);
@@ -511,8 +608,8 @@ function walk(
 					const fp: 0 | 1 = item === mv.designated ? 0 : 1;
 					const t: S = { ...s5, rp: 0, r: left, fp, tw: fp ? mv.designated : 0 };
 					if (left.every((x) => x === 0)) {
-						if (n > 1) reached[flat[s.i] + countOf(o) - 1] += w;
-						add(enter(t, s.i + 1), w);
+						if (n > 1 && !goalsOn[s.i].length) reached[flat[s.i] + countOf(s.i) - 1] += w;
+						add(settle(t), w);
 					} else add(t, w);
 				}
 				continue;
@@ -550,8 +647,9 @@ function walk(
 				const fp: 0 | 1 = item === d.chart ? 0 : 1;
 				const wg = item === 'S' ? 1 : 0;
 				if (a === 0 && b === 0) {
-					if (o.b > 0) reached[flat[s.i] + o.a + o.b] += w;
-					add(enter({ ...s5, wp: 0, wg: 0, a, b }, s.i + 1), w);
+					if (o.b > 0 && !goalsOn[s.i].length) reached[flat[s.i] + o.a + o.b] += w;
+					// The 5★ that ends them is a featured one: no guarantee.
+					add(settle({ ...s5, wp: 0, wg: 0, a, b }), w);
 					continue;
 				}
 				const nd = minEDecision({ a, b, fp, chart: d.chart, g: wg === 1 });
@@ -559,7 +657,14 @@ function walk(
 			}
 		}
 		states = next;
-		if (!Number.isFinite(maxN) && !states.size) break;
+		if (!Number.isFinite(maxN)) {
+			if (!states.size) break;
+			if (goals.length && N % 50 === 0) {
+				let left = 0;
+				for (const { m } of states.values()) left += m;
+				if (left < 1e-15) break;
+			}
+		}
 		record(N);
 		tracked.forEach((_, j) => (copies[j][N] = copies[j][N - 1] + gain[j]));
 	}

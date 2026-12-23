@@ -12,14 +12,12 @@ import {
 	bannerDP,
 	clearFourStarCaches,
 	computeFourStars,
-	convolveSliced,
-	finish,
 	fourStarPrior,
 	fourStarTask,
 	type FourStarTask
 } from './fourstar';
 import { COPY_CAP, normalizePlan } from './normalize';
-import { counted, SLICE } from './slice';
+import { convolveSliced, counted, finish, SLICE } from './slice';
 import type {
 	CharacterStart,
 	ChronicledObjective,

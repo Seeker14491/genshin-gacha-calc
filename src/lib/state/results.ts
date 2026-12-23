@@ -2,7 +2,10 @@
 // of the engine output and a budget, so the budget line can be dragged without recomputing.
 import {
 	betweenAt,
+	certainByEnd,
 	complement,
+	curveEnd,
+	formatProb,
 	fourStarName,
 	given,
 	givenCurve,
@@ -20,6 +23,7 @@ import {
 	type MilestoneRef,
 	type MilestoneResult,
 	type PlanResult,
+	type Precision,
 	type ProgressResult,
 	type Prob
 } from '#lib/engine/index.js';
@@ -31,7 +35,7 @@ import {
 	type ModeColor
 } from '../components/charts/palette.js';
 import type { EngineUpdate } from '../worker/client.js';
-import { objectiveTitle, type UiPlan } from './schema.js';
+import { objectiveTitle, type UiFourStar, type UiPlan } from './schema.js';
 
 export type Unit = PlanResult['unit'];
 
@@ -51,24 +55,61 @@ export interface Series {
 	assumed?: boolean;
 }
 
-export function seriesOf(result: PlanResult): Series[] {
-	const count = new Map<number, number>();
-	for (const m of result.milestones)
-		count.set(m.objectiveIndex, (count.get(m.objectiveIndex) ?? 0) + 1);
-	const seen = new Map<number, number>();
+/**
+ * A 4★ target's copies take the 4★'s hue, as on the 4★ tab, by its place in `fourStars`; the rest of
+ * a card, its completion included, the card's.
+ */
+export function seriesOf(
+	result: PlanResult,
+	fourStars: readonly Pick<UiFourStar, 'id'>[] = []
+): Series[] {
+	const ramp = (m: MilestoneResult) => `${m.objectiveIndex}|${m.fourStar ?? ''}`;
+	const count = new Map<string, number>();
+	for (const m of result.milestones) count.set(ramp(m), (count.get(ramp(m)) ?? 0) + 1);
+	const place = new Map(fourStars.map((f, j) => [f.id, j]));
+	const seen = new Map<string, number>();
+	const steps = new Map<number, number>();
 	return result.milestones.map((m) => {
-		const step = seen.get(m.objectiveIndex) ?? 0;
-		seen.set(m.objectiveIndex, step + 1);
-		const colors = milestoneColors(m.objectiveIndex, count.get(m.objectiveIndex)!);
-		return { m, color: colors[step], step };
+		const at = seen.get(ramp(m)) ?? 0;
+		seen.set(ramp(m), at + 1);
+		const step = steps.get(m.objectiveIndex) ?? 0;
+		steps.set(m.objectiveIndex, step + 1);
+		const n = count.get(ramp(m))!;
+		const colors =
+			m.fourStar === undefined
+				? milestoneColors(m.objectiveIndex, n)
+				: fourStarColors(place.get(m.fourStar) ?? 0, n);
+		return { m, color: colors[at], step };
 	});
+}
+
+/**
+ * The result with its 4★ targets' milestones under the 4★s' names, which the engine isn't given
+ * (renaming one computes nothing): their copies, and the completion of a card with any, whose own
+ * label names only its 5★s. A 4★ no longer in the plan, while a newer result is on its way, keeps the
+ * engine's stand-in.
+ */
+export function named(result: PlanResult, fourStars: readonly UiFourStar[]): PlanResult {
+	if (!result.milestones.some((m) => m.fourStar || m.fourStars)) return result;
+	const names = new Map(fourStars.map((f, j) => [f.id, fourStarName(f.name, f.type, j)]));
+	const label = (m: MilestoneResult) => {
+		if (m.fourStars)
+			return [m.label, ...m.fourStars.map((id) => names.get(id) ?? '4★')]
+				.filter(Boolean)
+				.join(' + ');
+		const name = m.fourStar && names.get(m.fourStar);
+		// The stand-in's level, after its last space.
+		return name ? name + m.label.slice(m.label.lastIndexOf(' ')) : m.label;
+	};
+	return { ...result, milestones: result.milestones.map((m) => ({ ...m, label: label(m) })) };
 }
 
 // -- "Furthest milestone reached" -----------------------------------------------------------------
 
 /**
  * The plan's chain of milestones, each implying the one before: every copy of an objective with one
- * target, and the completion step of one with several (two weapons, a Chronicled card's items).
+ * target, and the completion step of one with several (two weapons, a Chronicled card's items, 4★
+ * targets beside its 5★s).
  * Their copies can come in any order, so they are not on the chain: `outcomesAt` puts "only A" and
  * "only B", or how many are finished, before the completion step.
  */
@@ -88,10 +129,10 @@ export type AssumeMode = 'same' | 'after';
 export const refOf = (m: MilestoneResult): MilestoneRef =>
 	m.kind === 'complete'
 		? { objectiveId: m.objectiveId }
-		: { objectiveId: m.objectiveId, level: m.level };
+		: { objectiveId: m.objectiveId, level: m.level, ...(m.fourStar && { fourStar: m.fourStar }) };
 
 export const sameRef = (a: MilestoneRef, b: MilestoneRef) =>
-	a.objectiveId === b.objectiveId && a.level === b.level;
+	a.objectiveId === b.objectiveId && a.level === b.level && a.fourStar === b.fourStar;
 
 /**
  * The milestones after k on the chain: those it does not imply. Each implies k, and so does each
@@ -270,11 +311,14 @@ export function assumedOutcomeSteps(
 export interface OutcomeStep {
 	/**
 	 * null = no milestone reached. With only one of two targets finished, its last copy; null too
-	 * for "j of N finished", which `count` then names.
+	 * for a step of several milestones, which `count` then names.
 	 */
 	m: MilestoneResult | null;
-	/** "j + 1 of N finished" of an objective with three or more targets: its id and color. */
-	count?: { id: string; color: ModeColor };
+	/**
+	 * "j + 1 of N finished" of an objective with three or more targets, or only a card's 5★s or only
+	 * its 4★ targets when there are several: the step's id, and its color or whose it takes.
+	 */
+	count?: { id: string; color?: ModeColor; like?: MilestoneResult };
 	label: string;
 	prob: Prob;
 }
@@ -284,8 +328,8 @@ const countStepId = (x: ProgressResult, j: number) => `${x.objectiveId}#finished
 
 /**
  * P(the furthest milestone reached within N pulls is this one), for "nothing" and each chain step,
- * with an objective's targets finished part of the way as steps of their own: only one of two, or
- * how many of three or more. Neighbouring steps are differenced from whichever side is smaller
+ * with an objective's targets finished part of the way as steps of their own: only one of two, how
+ * many of three or more, or on a card with 5★s and 4★ targets only one kind. Neighbouring steps are differenced from whichever side is smaller
  * (p − p′ below ½, q′ − q above), and steps that are impossible by the exact support analysis are
  * exactly 0. For the curves after a milestone (PLAN.md §2.12), `base` is that milestone, which takes
  * the place of "nothing".
@@ -300,39 +344,59 @@ export function outcomesAt(
 	const progress = new Map(result.progress.map((x) => [x.objectiveIndex, x]));
 	const copiesOf = (x: ProgressResult) =>
 		result.milestones.filter((m) => m.objectiveIndex === x.objectiveIndex && m.kind === 'copy');
-	const targetsOf = (x: ProgressResult) => new Set(copiesOf(x).map((m) => m.target)).size;
-	/** A target that isn't finished can have some of its copies, which the labels then allow for. */
-	const partial = (x: ProgressResult) => copiesOf(x).length > targetsOf(x);
+	/** What finishes one by one: each target's last copy, or both kinds' together. */
+	const partsOf = (x: ProgressResult): MilestoneResult[][] => {
+		const last = new Map(copiesOf(x).map((m) => [m.fourStar ?? m.target ?? '', m]));
+		const targets = [...last.values()];
+		return x.by === 'part'
+			? [targets.filter((m) => !m.fourStar), targets.filter((m) => m.fourStar)]
+			: targets.map((m) => [m]);
+	};
+	const labelOf = (part: MilestoneResult[]) =>
+		part.length === 1 ? part[0].label : part[0].fourStar ? 'the 4★s' : 'the 5★s';
+	const noun = (x: ProgressResult) => (copiesOf(x).every((m) => m.fourStar) ? '4★' : x.of);
+	/** One that isn't finished can have some of its copies, which the labels then allow for. */
+	const partial = (x: ProgressResult) => copiesOf(x).length > partsOf(x).length;
+	/** Nothing finished of an objective with several, some copies of which may be there. */
+	const noneOf = (x: ProgressResult) => {
+		const parts = partsOf(x);
+		if (x.by === 'part') return `neither ${labelOf(parts[0])} nor ${labelOf(parts[1])}`;
+		return `${parts.length === 2 ? 'neither' : 'no'} ${noun(x)} finished`;
+	};
 	const out: OutcomeStep[] = [];
 	[base, ...c].forEach((m, i) => {
 		const x = m && progress.get(m.objectiveIndex);
-		if (x?.by === 'target') {
-			x.steps.forEach((step, t) => {
-				const done = copiesOf(x).findLast((y) => y.target === t)!;
-				const label = `Only ${done.label}${partial(x) ? ' finished' : ''}`;
-				out.push({ m: done, label, prob: betweenAt(step, N) });
-			});
-		} else if (x) {
-			const n = targetsOf(x);
+		if (x?.by === 'count') {
+			const n = partsOf(x).length;
 			const colors = milestoneColors(x.objectiveIndex, n);
 			x.steps.forEach((step, j) =>
 				out.push({
 					m: null,
 					count: { id: countStepId(x, j), color: colors[j] },
-					label: `${j + 1} of ${n} ${x.of}s finished`,
+					label: `${j + 1} of ${n} ${noun(x)}s finished`,
 					prob: betweenAt(step, N)
 				})
 			);
+		} else if (x) {
+			const parts = partsOf(x);
+			x.steps.forEach((step, t) => {
+				const part = parts[t];
+				const last = part.at(-1)!;
+				out.push({
+					...(part.length === 1
+						? { m: last }
+						: { m: null, count: { id: countStepId(x, t), like: last } }),
+					label: `Only ${labelOf(part)}${partial(x) ? ' finished' : ''}`,
+					prob: betweenAt(step, N)
+				});
+			});
 		}
 		const here = i > 0 ? probAt(m!, N) : GUARANTEED;
 		const next = c.at(i);
 		if (!next) return out.push({ m, label: m!.label, prob: here });
 		// The steps of an objective with several targets start with at least one finished.
 		const targets = progress.get(next.objectiveIndex);
-		const none =
-			targets && partial(targets)
-				? `${targetsOf(targets) === 2 ? 'neither' : 'no'} ${targets.of} finished`
-				: null;
+		const none = targets && partial(targets) ? noneOf(targets) : null;
 		const label = none
 			? m
 				? `${m.label}, ${none}`
@@ -351,18 +415,23 @@ export function outcomeSteps(
 	base: MilestoneResult | null = null
 ) {
 	const colorOf = new Map(series.map((s) => [s.m.id, s.color]));
-	return outcomesAt(result, N, base).map((o) => ({
-		id: o.count?.id ?? (o.m ? o.m.id : 'none'),
-		label: o.label,
-		color: o.count?.color ?? (o.m ? colorOf.get(o.m.id)! : NONE_COLOR),
-		prob: o.prob
-	}));
+	return outcomesAt(result, N, base).map((o) => {
+		const like = o.count?.like ?? o.m;
+		return {
+			id: o.count?.id ?? (o.m ? o.m.id : 'none'),
+			label: o.label,
+			color: o.count?.color ?? (like ? colorOf.get(like.id)! : NONE_COLOR),
+			prob: o.prob
+		};
+	});
 }
 
 /** P(reach this, not the next) from P(reach this) and P(reach next), next ⊂ this. */
 function stopAt(here: Prob, next: Prob): Prob {
 	if (here.exact === 'zero' || next.exact === 'one') return { p: 0, q: 1, exact: 'zero' };
 	if (here.exact === 'one' && next.exact === 'zero') return { p: 1, q: 0, exact: 'one' };
+	// Past where the next one's curve is worked out to: no more than is still short of it.
+	if (next.bound) return { p: next.q, q: next.p, exact: null, bound: 'below' };
 	// p = here.p − next.p = next.q − here.q, differenced on the smaller side; q = here.q + next.p is a
 	// sum of non-negative terms.
 	const p = here.p <= 0.5 ? here.p - next.p : next.q - here.q;
@@ -375,12 +444,17 @@ function stopAt(here: Prob, next: Prob): Prob {
 
 /**
  * A milestone's pulls needed. A capped curve (a 4★'s copies) has no mean, and no quantile it never
- * reaches: those are null.
+ * reaches: those are null. So are those past where a curve without a guarantee is worked out to.
  */
 export interface PullsNeeded {
 	possibleFrom: number;
-	/** Or, for a capped curve, where it levels off: the plan's last guarantee. */
+	/**
+	 * Or, for a capped curve, where it levels off: the plan's last guarantee. Infinity from a 4★
+	 * target on, which nothing guarantees, and for a capped curve with a target in the plan.
+	 */
 	guaranteedFrom: number;
+	/** Where its range is drawn to: the guarantee, or without one `mostlyBy`. */
+	drawnTo: number;
 	mean: number | null;
 	/** Smallest N with P(reached within N) ≥ x, for x = 5%, 25%, 50%, 75%, 95%. */
 	q05: number | null;
@@ -390,21 +464,49 @@ export interface PullsNeeded {
 	q95: number | null;
 }
 
-/** Smallest N with P(reached within N) ≥ x; null if a capped curve never gets there. */
+/** A mean leaves out less than a pull for every this many, or it isn't given. */
+const MEAN_TAIL = 1e-9;
+
+/**
+ * Smallest N with P(reached within N) ≥ x; null if a capped curve never gets there, or one without a
+ * guarantee not within the counts it is worked out to.
+ */
 export function quantileOf(m: MilestoneResult, x: number): number | null {
-	if (m.capped) {
-		const end = m.guaranteedFrom;
+	if (m.capped || m.guaranteedFrom === Infinity) {
+		const end = curveEnd(m);
 		// The same side quantile() reads.
 		if (x <= 0.5 ? m.cdf[end] < x : m.sf[end] > 1 - x) return null;
 	}
 	return quantile(m.cdf, m.sf, x);
 }
 
+/**
+ * Where a curve without a guarantee is drawn to: 99.9%, or its last count if that is short of it.
+ */
+export const mostlyBy = (m: MilestoneResult) => quantileOf(m, 0.999) ?? curveEnd(m);
+
+/**
+ * A count from `quantileOf` as text. Null reads "—" on a capped curve, which never gets there, and
+ * otherwise as past the last count worked out.
+ */
+export const neededText = (m: MilestoneResult, n: number | null) =>
+	n !== null
+		? n.toLocaleString('en-US')
+		: m.capped
+			? '—'
+			: `> ${curveEnd(m).toLocaleString('en-US')}`;
+
+/** "Guaranteed from" as text, and why it never is. */
+export const guaranteedText = (n: number) => (n === Infinity ? 'Never' : n.toLocaleString('en-US'));
+export const NEVER_WHY = 'No number of pulls guarantees one given 4★.';
+
 export function pullsNeeded(m: MilestoneResult): PullsNeeded {
+	const never = m.guaranteedFrom === Infinity;
 	return {
 		possibleFrom: m.possibleFrom,
 		guaranteedFrom: m.guaranteedFrom,
-		mean: m.capped ? null : mean(m.pmf),
+		drawnTo: never ? mostlyBy(m) : m.guaranteedFrom,
+		mean: m.capped || (never && m.sf[curveEnd(m)] > MEAN_TAIL) ? null : mean(m.pmf),
 		q05: quantileOf(m, 0.05),
 		q25: quantileOf(m, 0.25),
 		median: quantileOf(m, 0.5),
@@ -418,10 +520,13 @@ export function pullsNeeded(m: MilestoneResult): PullsNeeded {
 /**
  * The x range: to the last guarantee, so every outcome and every Guaranteed marker is in view, and
  * far enough for the given pull counts (PLAN.md §4.3). Stopping at the 99.9th percentile saved
- * 2–3% of the width for one copy and about 10% for most plans.
+ * 2–3% of the width for one copy and about 10% for most plans. A curve without a guarantee has
+ * nothing else to stop at (`mostlyBy`).
  */
 export function xMax(result: PlanResult, ...counts: (number | null)[]): number {
-	const guaranteed = result.milestones.map((m) => m.guaranteedFrom);
+	const guaranteed = result.milestones.map((m) =>
+		m.guaranteedFrom === Infinity ? mostlyBy(m) : m.guaranteedFrom
+	);
 	return Math.max(10, ...guaranteed, ...counts.map((n) => n ?? 0));
 }
 
@@ -454,6 +559,11 @@ export function pmfProbAt(m: MilestoneResult, N: number): Prob {
 	const p = pmfAt(m, N);
 	if (!m.capped && N === m.possibleFrom && N === m.guaranteedFrom)
 		return { p: 1, q: 0, exact: 'one' };
+	// Past where a curve without a guarantee is worked out to: no more than was still to come there.
+	if (m.guaranteedFrom === Infinity && N > curveEnd(m)) {
+		const left = m.open ?? m.sf[curveEnd(m)];
+		return { p: left, q: 1 - left, exact: null, bound: 'below' };
+	}
 	const end = m.capped ? m.guaranteedFrom - 1 : m.guaranteedFrom;
 	const possible =
 		N >= m.possibleFrom &&
@@ -550,18 +660,22 @@ export function copiesAt(r: FourStarResult, N: number): number {
 
 // -- Tracked 4★s' copy counts (PLAN.md §2.11) -----------------------------------------------------
 
-/** The constellation k copies of a 4★ character reach, or a 4★ weapon's copies. */
-export const copyLabel = (name: string, type: FourStarType, k: number) =>
-	type === 'character' ? `${name} C${k - 1}` : `${name} ×${k}`;
+/** The constellation k copies of a 4★ character at level `owned` reach, or a 4★ weapon's copies. */
+export const copyLabel = (name: string, type: FourStarType, k: number, owned = -1) =>
+	type === 'character' ? `${name} C${owned + k}` : `${name} ×${k}`;
+
+/** A 4★ character's level before the plan, which its target says; without one, not owned. */
+export const ownedLevel = ({ type, goal }: Pick<UiFourStar, 'type' | 'goal'>) =>
+	type === 'character' && goal ? Math.min(5, Math.max(-1, Math.trunc(goal.current))) : -1;
 
 /**
- * The copies whose chance is shown, of the 1 … cap counted: each up to C6 or R5, then, for a weapon
- * counted further, every fifth (another R5) and the last.
+ * The copies whose chance is shown, of the 1 … cap counted: each up to C6 (from `owned`) or R5, then,
+ * for a weapon counted further, every fifth (another R5) and the last.
  */
-export function shownCopies(type: FourStarType, cap: number): number[] {
+export function shownCopies(type: FourStarType, cap: number, owned = -1): number[] {
 	const all = Array.from({ length: cap }, (_, i) => i + 1);
 	return type === 'character'
-		? all
+		? all.filter((k) => owned + k <= 6)
 		: all.filter((k) => k <= MAX_WEAPON_COPIES || k % MAX_WEAPON_COPIES === 0 || k === cap);
 }
 
@@ -573,20 +687,21 @@ export const copyId = (itemId: string, k: number) => `4★:${itemId}:${k}`;
  * level off where the plan's pulls end (`capped`). Each N's cdf sums the counts from k up and its sf
  * those below k; the pmf, the chance the k-th copy comes on pull N, is the engine's `gain` at k − 1.
  * All three are sums of non-negative terms, none a difference. Milestones the plan can't reach are
- * left out.
+ * left out. With a 4★ target in the plan its pulls have no last one, so the curves are `open`.
  */
 export function copyMilestones(
 	r: FourStarResult,
 	name: string,
 	type: FourStarType,
-	index: number
+	index: number,
+	owned = -1
 ): MilestoneResult[] {
 	const { dist, gain } = r;
 	if (!dist || !gain) return [];
 	const C = r.cap + 1;
 	const last = dist.length / C - 1;
 	const out: MilestoneResult[] = [];
-	for (const k of shownCopies(type, r.cap)) {
+	for (const k of shownCopies(type, r.cap, owned)) {
 		const cdf = new Float64Array(last + 1);
 		const sf = new Float64Array(last + 1);
 		for (let N = 0; N <= last; N++) {
@@ -608,13 +723,14 @@ export function copyMilestones(
 			id: copyId(r.id, k),
 			objectiveId: r.id,
 			objectiveIndex: index,
-			label: copyLabel(name, type, k),
+			label: copyLabel(name, type, k, owned),
 			kind: 'copy',
 			copy: k,
-			level: type === 'character' ? k - 1 : k,
+			level: type === 'character' ? owned + k : k,
 			possibleFrom,
-			guaranteedFrom: last,
+			guaranteedFrom: r.tail === undefined ? last : Infinity,
 			capped: true,
+			...(r.tail !== undefined && { open: r.tail }),
 			cdf,
 			sf,
 			pmf: { start: possibleFrom, p },
@@ -632,6 +748,8 @@ export interface FourStarItem {
 	/** Its place in the list, which picks its hue. */
 	index: number;
 	color: ModeColor;
+	/** `ownedLevel`: what its copies are counted from. */
+	owned: number;
 	/** Null until the first result for it arrives. */
 	r: FourStarResult | null;
 	/** Its copy milestones, each with a ramp color; null until counted. */
@@ -643,11 +761,12 @@ export function fourStarItems(plan: UiPlan, results: FourStarResult[] | null): F
 	return plan.fourStars.map((f, j) => {
 		const r = resultOf(results, f);
 		const name = fourStarName(f.name, f.type, j);
-		const item = { id: f.id, name, type: f.type, index: j, color: fourStarColor(j), r };
+		const owned = ownedLevel(f);
+		const item = { id: f.id, name, type: f.type, index: j, color: fourStarColor(j), owned, r };
 		if (!r?.dist) return { ...item, series: null };
-		const shown = shownCopies(f.type, r.cap);
+		const shown = shownCopies(f.type, r.cap, owned);
 		const colors = fourStarColors(j, shown.length);
-		const series = copyMilestones(r, name, f.type, j).map((m) => {
+		const series = copyMilestones(r, name, f.type, j, owned).map((m) => {
 			const step = shown.indexOf(m.copy);
 			return { m, color: colors[step], step };
 		});
@@ -657,7 +776,7 @@ export function fourStarItems(plan: UiPlan, results: FourStarResult[] | null): F
 
 /** An outcome's label: its constellation, or the weapon copies it spans ("×4", "×5–9", "×15+"). */
 function outcomeLabel(item: FourStarItem, k: number, next: number | undefined): string {
-	const label = copyLabel(item.name, item.type, k);
+	const label = copyLabel(item.name, item.type, k, item.owned);
 	if (item.type === 'character' || next === k + 1) return label;
 	return next === undefined ? `${label}+` : `${label}–${next - 1}`;
 }
@@ -675,7 +794,7 @@ export function copyOutcomesAt(item: FourStarItem, N: number) {
 	const C = r.cap + 1;
 	const last = r.dist.length / C - 1;
 	const at = Math.min(Math.max(0, N), last) * C;
-	const shown = shownCopies(item.type, r.cap);
+	const shown = shownCopies(item.type, r.cap, item.owned);
 	const starts = [0, ...shown];
 	const colors = fourStarColors(item.index, shown.length);
 	const steps = starts.map((k, i) =>
@@ -722,10 +841,16 @@ export function copyNote(
 	pending: boolean,
 	error: string | null
 ): string | null {
+	if (item.r?.uncounted)
+		return 'With this plan’s 4★ targets the chance of each copy would take too long to work out: only the average is shown.';
 	if (item.series === null) return row.total !== null && !error ? 'Counting copies…' : null;
 	if (item.series.length) return null;
 	return pending ? 'Counting copies…' : 'The plan’s pulls can’t give a copy.';
 }
+
+/** A copy milestone's chance by the plan's end, which one a 4★ target needs is certain to reach. */
+export const planEndText = (m: MilestoneResult, precision: Precision): string =>
+	formatProb(certainByEnd(m) ? GUARANTEED : probAt(m, curveEnd(m)), precision).text;
 
 /** A compute time: whole milliseconds, or seconds from one up. */
 export const formatMs = (ms: number) =>

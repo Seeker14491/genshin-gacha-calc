@@ -6,8 +6,9 @@
 // without Starglitter or tracked 4★s. The counter-2 setting and Event pools are included only when
 // set, so a link made with the defaults follows future recalibrations and new characters; a tracked
 // 4★ weapon's copies only when not the usual 5; and a card joined to the phase above says so only
-// when it is, so links made before phases read the same. A tracked 4★ weapon always says whether it
-// is limited, which `sanitizePlan` otherwise reads off its roles.
+// when it is, so links made before phases read the same. So do a 4★ target and a card that wants only
+// its targets. A tracked 4★ weapon always says whether it is limited, which `sanitizePlan` otherwise
+// reads off its roles.
 import { COPY_CAP } from '#lib/engine/index.js';
 import { characterPhaseLinks, phasesRead, pullsOn, sanitizePlan, type UiPlan } from './schema';
 
@@ -29,8 +30,11 @@ function shareable(plan: UiPlan): unknown {
 	return {
 		v: plan.v,
 		start,
-		objectives: plan.objectives.map(({ phaseJoined, ...o }, i) => {
-			const joined = phaseJoined && { phaseJoined };
+		objectives: plan.objectives.map(({ phaseJoined, fiveStar, ...o }, i) => {
+			const joined = {
+				...(phaseJoined && { phaseJoined }),
+				...(fiveStar === false && { fiveStar })
+			};
 			if (o.kind === 'character') {
 				const { featured4, ...rest } = o;
 				return { ...rest, ...(sg && links[i] < 0 && featured4 && { featured4 }), ...joined };
@@ -50,10 +54,11 @@ function shareable(plan: UiPlan): unknown {
 			...(plan.budget.starglitter.on && { starglitter: plan.budget.starglitter })
 		},
 		...(tracked && {
-			fourStars: plan.fourStars.map(({ copies, limited, ...f }) => ({
+			fourStars: plan.fourStars.map(({ copies, limited, goal, ...f }) => ({
 				...f,
 				...(f.type === 'weapon' && { limited }),
-				...(f.type === 'weapon' && copies !== COPY_CAP.weapon && { copies })
+				...(f.type === 'weapon' && copies !== COPY_CAP.weapon && { copies }),
+				...(goal && { goal: { on: goal.on, current: goal.current, target: goal.target } })
 			}))
 		}),
 		...(plan.pools && (tracked || sg) && { pools: plan.pools }),

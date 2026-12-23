@@ -15,6 +15,10 @@
 // characters or weapons, or one of the pool a non-featured 4★ of their type comes from. Each copy is
 // counted at the pull that gives it. Only a tracked 4★ weapon needs to know which weapon a 4★ weapon
 // is, so that draw is made only then, and a plan without tracked 4★s keeps its random stream.
+//
+// With 4★ targets (§1.9) a card goes on after its 5★s until every target on it has its copies, those
+// from the cards before it included; 5★s that come meanwhile only move the banner's own state. Its
+// milestones are the engine's: its 5★ copies, each target's, and its completion.
 import { radianceRates, type Counter } from '../engine/model/character';
 import {
 	COPIES_TO_C6,
@@ -157,7 +161,15 @@ export function simulate(
 ): SimResult {
 	const R = rng(seed);
 	const { objectives } = plan;
-	const counts = objectives.map(milestoneCount);
+	const goalsOn = objectives.map((_, i) => plan.goals.filter((g) => g.on === i));
+	/** 5★ copies wanted: an objective's milestones but for the completion of one with several targets. */
+	const fives = objectives.map((o) => milestoneCount(o) - +(targetCount(o) > 1));
+	const counts = objectives.map((o, i) => {
+		const goals = goalsOn[i];
+		if (!goals.length) return milestoneCount(o);
+		const parts = goals.length + +(o.fiveStar !== false);
+		return fives[i] + goals.reduce((a, g) => a + g.copies, 0) + +(parts > 1);
+	});
 	// Every interval is at most 90 pulls, and every copy takes at most two 5★s (a weapon objective
 	// one more).
 	let bound = 100;
@@ -169,6 +181,8 @@ export function simulate(
 				: o.kind === 'chronicled'
 					? 2 * o.targets.reduce((a, x) => a + x.copies, 0)
 					: 2 * o.copies);
+	// Nothing bounds a 4★ target's: longer runs count at the end.
+	if (plan.goals.length) bound += 10_000;
 	const pulls = counts.flatMap((n) => Array.from({ length: n }, () => new Float64Array(bound + 1)));
 	const requirement = counts.flatMap((n) =>
 		Array.from({ length: n }, () => new Float64Array(STARGLITTER.perFate * bound + 1))
@@ -335,13 +349,56 @@ export function simulate(
 			return false;
 		};
 
-		const record = (oi: number, m: number) => {
-			pulls[offsets[oi] + m][n]++;
-			requirement[offsets[oi] + m][need]++;
+		const record = (oi: number, m: number, at = n) => {
+			pulls[offsets[oi] + m][Math.min(at, bound)]++;
+			requirement[offsets[oi] + m][Math.min(need, STARGLITTER.perFate * bound)]++;
 		};
 
-		objectives.forEach((o, oi) => {
-			cur = oi;
+		/** What a Character Event 5★ is, moving the guarantee and the counter: featured or not. */
+		const characterFive = (): boolean => {
+			if (charG || counter === 3) {
+				if (!charG) counter = 1;
+				charG = false;
+				return true;
+			}
+			const u = R();
+			if (u < 0.5) counter = Math.max(counter - 1, 0) as Counter;
+			else if (u < 0.5 + 0.5 * r2[counter]) counter = 1;
+			else {
+				counter = (counter + 1) as Counter;
+				charG = true;
+				return false;
+			}
+			return true;
+		};
+
+		/** One pull for a 4★ target alone, on a banner whose 5★s aren't wanted any more. */
+		const pullOn = (banner: PityBanner) => {
+			if (banner === 'character') {
+				if (!pull(banner, ++charPity)) return;
+				charPity = 0;
+				characterFive();
+			} else if (banner === 'weapon') {
+				if (!pull(banner, ++weaponPity)) return;
+				weaponPity = 0;
+				// No course is set: a quarter of the unguaranteed ones are standard.
+				weaponG = !weaponG && R() < 0.25;
+			} else if (pull(banner, ++chronPity)) chronPity = 0;
+		};
+
+		/** The card's targets, after its 5★s: pulls until each has its copies, then their milestones. */
+		const finishTargets = (oi: number, start: number) => {
+			const goals = goalsOn[oi];
+			if (!goals.length) return;
+			while (goals.some((g) => got[g.item].length < g.copies)) pullOn(objectives[oi].kind);
+			let m = fives[oi];
+			// A copy from an earlier card counts from this card's start.
+			for (const g of goals)
+				for (let c = 0; c < g.copies; c++) record(oi, m++, Math.max(start, got[g.item][c]));
+			if (m < counts[oi]) record(oi, m);
+		};
+
+		const pullFives = (o: (typeof objectives)[number], oi: number) => {
 			if (o.kind === 'chronicled') {
 				// A 5★ is the Designated Item or, evenly, one of the wish's other k − 1 items of the
 				// path's type: another of the card's targets, or a miss, which gives another card's
@@ -352,7 +409,6 @@ export function simulate(
 				const mates = wish ? cards.filter((x) => !own.includes(x)) : [];
 				// A weapon path's misses are weapons, and its targets may outnumber the 5★ characters.
 				others = wish ? wishRest : freshPool(o.path === 'character' ? o.pool.characters5 - N : 0);
-				list4 = wish ? wishList : freshPool(o.pool.characters4);
 				const left = o.targets.map((x) => x.copies);
 				let fp = o.fp;
 				let toward = o.toward;
@@ -374,7 +430,8 @@ export function simulate(
 						if (left[item] > 0) {
 							left[item]--;
 							record(oi, offsetsOf(o, item) + o.targets[item].copies - left[item] - 1);
-							if (N > 1 && left.every((x) => x === 0)) record(oi, milestoneCount(o) - 1);
+							if (N > 1 && !goalsOn[oi].length && left.every((x) => x === 0))
+								record(oi, milestoneCount(o) - 1);
 						}
 						received +=
 							o.path === 'weapon'
@@ -404,26 +461,7 @@ export function simulate(
 					charPity++;
 					if (!pull('character', charPity)) continue;
 					charPity = 0;
-					let featured: boolean;
-					if (charG || counter === 3) {
-						featured = true;
-						if (!charG) counter = 1;
-						charG = false;
-					} else {
-						const u = R();
-						if (u < 0.5) {
-							featured = true;
-							counter = Math.max(counter - 1, 0) as Counter;
-						} else if (u < 0.5 + 0.5 * r2[counter]) {
-							featured = true;
-							counter = 1;
-						} else {
-							featured = false;
-							counter = (counter + 1) as Counter;
-							charG = true;
-						}
-					}
-					if (featured) {
+					if (characterFive()) {
 						copies++;
 						record(oi, copies - 1);
 						received += copyRefund(STARGLITTER.char5, owned[first[oi]]++);
@@ -462,12 +500,20 @@ export function simulate(
 				};
 				if (next.a < s.a) record(oi, o.a - next.a - 1);
 				if (next.b < s.b) record(oi, o.a + (o.b - next.b) - 1);
-				if (o.b > 0 && next.a === 0 && next.b === 0) record(oi, o.a + o.b);
+				if (o.b > 0 && !goalsOn[oi].length && next.a === 0 && next.b === 0) record(oi, o.a + o.b);
 				received += STARGLITTER.weapon5;
 				s = next;
 				dec = minEDecision(s);
 			}
 			weaponG = s.g;
+		};
+
+		objectives.forEach((o, oi) => {
+			cur = oi;
+			const start = n;
+			if (o.kind === 'chronicled') list4 = wish ? wishList : freshPool(o.pool.characters4);
+			if (o.fiveStar !== false) pullFives(o, oi);
+			finishTargets(oi, start);
 		});
 		got.forEach((at, j) =>
 			checkpoints.forEach((N, c) => {

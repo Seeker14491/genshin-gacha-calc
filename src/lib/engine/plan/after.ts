@@ -11,6 +11,10 @@
 // that starts where they leave off. The outcome chains are Markov in their own state, which a copy
 // of the target resets (no guarantee, no Fate Point, the course still on the target), so the split
 // plan has the same curves as the whole (tested).
+//
+// With 4★ targets (§2.13) the state a milestone leaves is a mixture over pities, 4★ states and copies,
+// so the plan's own DP walks up to the milestone with the clock stopped: `targetsAfter` only cuts the
+// card there.
 import {
 	carryKey,
 	initialCarries,
@@ -19,6 +23,7 @@ import {
 	type ModelSettings
 } from './kernels';
 import type { NormalizedPlan, NormObjective } from './normalize';
+import { targetPlan, type TargetPlan } from './targets';
 import type { MilestoneRef } from './types';
 
 export interface RestOfPlan {
@@ -101,10 +106,64 @@ export function restOfPlan(
 				chronicled: { pity: c0.chron.pity, fourStar: null }
 			},
 			objectives,
-			fourStars: []
+			fourStars: [],
+			goals: []
 		},
 		first: tail ? i : i + 1,
 		offset: tail ? milestonesUpTo(head) : 0
+	};
+}
+
+/**
+ * A plan with 4★ targets, its pulls counted from `ref`: the cards, cut at the milestone when it is
+ * inside one, and how many of the cut card's milestones come before the rest of it. Null when `ref`
+ * isn't on the plan's chain.
+ */
+export function targetsAfter(
+	plan: NormalizedPlan,
+	ref: MilestoneRef
+): { t: TargetPlan; offset: number } | null {
+	const i = plan.objectives.findIndex((o) => o.id === ref.objectiveId);
+	if (i < 0) return null;
+	const t = targetPlan(plan);
+	const card = t.cards[i];
+	const whole = { t: { ...t, origin: i }, offset: 0 };
+	let head;
+	let tail;
+	let offset;
+	if (!card.goals.length) {
+		const parts = ref.fourStar === undefined ? split(card.o, ref) : null;
+		if (!parts) return null;
+		if (!parts[1]) return whole;
+		head = { ...card, o: parts[0] };
+		tail = { ...card, o: parts[1] };
+		offset = milestonesUpTo(parts[0]);
+	} else if (card.five || card.goals.length > 1) {
+		return ref.level === undefined && ref.fourStar === undefined ? whole : null;
+	} else {
+		// A card with one 4★ target alone: its copies are the milestones.
+		const [{ v, need }] = card.goals;
+		const { item, current } = plan.goals[v];
+		if (ref.fourStar !== plan.fourStars[item].id || ref.level === undefined) return null;
+		offset = ref.level - current;
+		if (!Number.isInteger(offset) || offset < 1 || offset > need) return null;
+		if (offset === need) return whole;
+		head = { ...card, goals: [{ v, need: offset }] };
+		tail = card;
+	}
+	return {
+		t: {
+			...t,
+			cards: [...t.cards.slice(0, i), head, tail, ...t.cards.slice(i + 1)],
+			// The cut card is two now, and a target on it is open on both.
+			vars: t.vars.map((x) => ({
+				...x,
+				first: x.first + +(x.first > i),
+				last: x.last + +(x.last >= i)
+			})),
+			origin: i
+		},
+		offset
 	};
 }
 

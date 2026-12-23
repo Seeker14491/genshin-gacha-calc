@@ -10,6 +10,7 @@
 	import { firstMove } from '#lib/state/strategy.js';
 	import Chips from './Chips.svelte';
 	import FieldIssues from './FieldIssues.svelte';
+	import FourStarTargets from './FourStarTargets.svelte';
 	import Segmented from './Segmented.svelte';
 	import Toggle from './Toggle.svelte';
 
@@ -32,7 +33,7 @@
 	/** The strategy, unless it was worked out from another start than the card shows: the result
 	 * for this one is still on its way. While any is, it fades like the results. */
 	const info = $derived.by(() => {
-		const s = o.secondary ? store.strategyFor(o.id, 'weapon') : null;
+		const s = o.secondary && o.fiveStar !== false ? store.strategyFor(o.id, 'weapon') : null;
 		return s && s.start.fatePoint === start.fatePoint && s.start.charted === start.charted
 			? s
 			: null;
@@ -98,51 +99,55 @@
 {/snippet}
 
 <div class="space-y-4">
-	{@render weapon('primary', o.primary, 'Weapon')}
+	{#if o.fiveStar !== false}
+		{@render weapon('primary', o.primary, 'Weapon')}
 
-	<Toggle
-		label="Also want the other featured weapon"
-		bind:checked={() => o.secondary !== null, setBoth}
-	/>
-	{#if o.secondary}
-		{@render weapon('secondary', o.secondary, 'Other featured weapon')}
-	{/if}
+		<Toggle
+			label="Also want the other featured weapon"
+			bind:checked={() => o.secondary !== null, setBoth}
+		/>
+		{#if o.secondary}
+			{@render weapon('secondary', o.secondary, 'Other featured weapon')}
+		{/if}
 
-	{#if firstWeapon}
-		<div class="space-y-2">
-			<div class="flex flex-wrap gap-4">
-				<Segmented
-					legend="Fate Points"
-					size="sm"
-					bind:value={o.banner.fatePoints}
-					options={[
-						{ value: 0, label: '0' },
-						{ value: 1, label: '1' }
-					]}
-				/>
-				<!-- Without a Fate Point the chart changes nothing: re-charting is free. -->
-				{#if o.banner.fatePoints === 1}
+		{#if firstWeapon}
+			<div class="space-y-2">
+				<div class="flex flex-wrap gap-4">
 					<Segmented
-						legend="Epitomized Path charted to"
+						legend="Fate Points"
 						size="sm"
-						bind:value={o.banner.charted}
+						bind:value={o.banner.fatePoints}
 						options={[
-							{ value: 'primary', label: names.primary },
-							{ value: 'secondary', label: o.secondary ? names.secondary : 'the other weapon' }
+							{ value: 0, label: '0' },
+							{ value: 1, label: '1' }
 						]}
 					/>
-				{/if}
+					<!-- Without a Fate Point the chart changes nothing: re-charting is free. -->
+					{#if o.banner.fatePoints === 1}
+						<Segmented
+							legend="Epitomized Path charted to"
+							size="sm"
+							bind:value={o.banner.charted}
+							options={[
+								{ value: 'primary', label: names.primary },
+								{ value: 'secondary', label: o.secondary ? names.secondary : 'the other weapon' }
+							]}
+						/>
+					{/if}
+				</div>
+				<FieldIssues issues={store.issuesAt(`${path}.banner.fatePoints`)} />
 			</div>
-			<FieldIssues issues={store.issuesAt(`${path}.banner.fatePoints`)} />
-		</div>
+		{/if}
+
+		{#if sameBanner}
+			<p class="rounded-md bg-warn-soft px-3 py-2 text-xs">
+				Both from the same banner? Add the second weapon to the previous weapon card instead: Fate
+				Points reset between cards.
+			</p>
+		{/if}
 	{/if}
 
-	{#if sameBanner}
-		<p class="rounded-md bg-warn-soft px-3 py-2 text-xs">
-			Both from the same banner? Add the second weapon to the previous weapon card instead: Fate
-			Points reset between cards.
-		</p>
-	{/if}
+	<FourStarTargets {index} />
 
 	<Chips {o} {index} names={[names.primary, names.secondary]} />
 

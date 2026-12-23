@@ -7,9 +7,13 @@
 	// one, and clicking the dashed budget line goes back to the budget.
 	// A tracked 4★'s copy milestone (a capped curve) may never reach a quantile within the plan's
 	// pulls: that part runs, dashed, to the plan's end, and it has no mean.
+	// A curve without a guarantee (a 4★ target's, §2.13) runs, dashed past 95%, to 99.9%, without the
+	// tick that ends the others.
 	// After a milestone assumed reached (PLAN.md §2.12, `after`), the pulls count from it.
 	import { scaleLinear } from 'd3-scale';
 	import {
+		guaranteedText,
+		neededText,
 		pullsNeeded,
 		quantileOf,
 		unitWords,
@@ -76,6 +80,7 @@
 	const showBudget = $derived(budget !== null && budget !== at && budget <= xmax);
 	const fmt = (n: number | null) => (n === null ? '—' : n.toLocaleString('en-US'));
 	const capped = $derived(series.some((s) => s.m.capped));
+	const never = $derived(series.some((s) => s.m.guaranteedFrom === Infinity));
 	/** The open-ended parts: from the last quantile reached to the plan's end. */
 	const openFrom = (lo: number | null, hi: number | null) =>
 		lo !== null && hi === null ? lo : null;
@@ -112,7 +117,10 @@
 	<ul class="sr-only" aria-label="{u.title} for {pctLabel(confidence)} confidence">
 		{#each rows as r (r.s.m.id)}
 			<li>
-				{r.s.m.label}: <strong>{r.c === null ? 'not within the plan’s pulls' : fmt(r.c)}</strong>
+				{r.s.m.label}:
+				<strong>
+					{r.c === null && r.s.m.capped ? 'not within the plan’s pulls' : neededText(r.s.m, r.c)}
+				</strong>
 			</li>
 		{/each}
 	</ul>
@@ -165,7 +173,8 @@
 				{#each rows as r, i (r.s.m.id)}
 					{@const top = i * ROW}
 					{@const cy = top + LINE + (ROW - LINE) / 2}
-					{@const end = r.n.guaranteedFrom}
+					{@const end = Math.min(r.n.drawnTo, xmax)}
+					{@const open = r.n.guaranteedFrom === Infinity}
 					{@const wOpen = openFrom(r.n.q05, r.n.q95)}
 					{@const bOpen = openFrom(r.n.q25, r.n.q75)}
 					<g
@@ -192,25 +201,37 @@
 							stroke-width="3"
 							paint-order="stroke"
 						>
-							{fmt(r.c)}
+							{neededText(r.s.m, r.c)}
 						</text>
-						<!-- possible → guaranteed -->
+						<!-- possible → guaranteed, or on, dashed, to 99.9% -->
 						<line
 							x1={x(r.n.possibleFrom)}
-							x2={x(r.n.guaranteedFrom)}
+							x2={x(open ? (r.n.q95 ?? end) : end)}
 							y1={cy}
 							y2={cy}
 							class="stroke-axis"
 							stroke-width="1"
 						/>
-						<line
-							x1={x(r.n.guaranteedFrom)}
-							x2={x(r.n.guaranteedFrom)}
-							y1={cy - 4}
-							y2={cy + 4}
-							class="stroke-axis"
-							stroke-width="1"
-						/>
+						{#if open}
+							<line
+								x1={x(r.n.q95 ?? end)}
+								x2={x(end)}
+								y1={cy}
+								y2={cy}
+								class="stroke-axis"
+								stroke-width="1"
+								stroke-dasharray="4 3"
+							/>
+						{:else}
+							<line
+								x1={x(end)}
+								x2={x(end)}
+								y1={cy - 4}
+								y2={cy + 4}
+								class="stroke-axis"
+								stroke-width="1"
+							/>
+						{/if}
 						<!-- 5–95% whisker, dashed to the plan's end if 95% is never reached -->
 						{#if r.n.q05 !== null}
 							<line
@@ -318,31 +339,38 @@
 					<dt class="text-muted">Possible from</dt>
 					<dd class="text-right">{fmt(r.n.possibleFrom)}</dd>
 					<dt class="text-muted">5% / 25%</dt>
-					<dd class="text-right">{fmt(r.n.q05)} / {fmt(r.n.q25)}</dd>
+					<dd class="text-right">{neededText(r.s.m, r.n.q05)} / {neededText(r.s.m, r.n.q25)}</dd>
 					<dt class="text-muted">Median</dt>
-					<dd class="text-right font-semibold">{fmt(r.n.median)}</dd>
+					<dd class="text-right font-semibold">{neededText(r.s.m, r.n.median)}</dd>
 					{#if r.n.mean !== null}
 						<dt class="text-muted">Mean</dt>
 						<dd class="text-right">{r.n.mean.toFixed(1)}</dd>
 					{/if}
 					<dt class="text-muted">75% / 95%</dt>
-					<dd class="text-right">{fmt(r.n.q75)} / {fmt(r.n.q95)}</dd>
-					<dt class="text-muted">{r.s.m.capped ? 'Pulls end at' : 'Guaranteed from'}</dt>
-					<dd class="text-right">{fmt(r.n.guaranteedFrom)}</dd>
+					<dd class="text-right">{neededText(r.s.m, r.n.q75)} / {neededText(r.s.m, r.n.q95)}</dd>
+					{#if !r.s.m.capped || r.n.guaranteedFrom < Infinity}
+						<dt class="text-muted">{r.s.m.capped ? 'Pulls end at' : 'Guaranteed from'}</dt>
+						<dd class="text-right">{guaranteedText(r.n.guaranteedFrom)}</dd>
+					{/if}
 				</dl>
 			</div>
 		{/if}
 	</div>
 	<p class="text-xs text-muted">
 		{#if capped}
-			Box: 25–75% of outcomes; whiskers: 5–95%; dot: median; thin line: possible to the plan’s end.
-			Dashed parts run to the plan’s end: that share of outcomes needs more pulls than the plan has.
+			Box: 25–75% of outcomes; whiskers: 5–95%; dot: median; thin line: possible to {never
+				? '99.9%, dashed past 95%, or on to the edge where the plan’s pulls can end short of it'
+				: 'the plan’s end'}.
+			{#if !never}
+				Dashed parts run to the plan’s end: that share of outcomes needs more pulls than the plan
+				has.
+			{/if}
 			The numbers on the right: {u.many} for a {pctLabel(confidence)} chance (set the % at the top-right),
 			or — if the plan’s pulls never give it.
 		{:else}
 			Box: 25–75% of outcomes; whiskers: 5–95%; dot: median; tick: mean; thin line: possible to
-			guaranteed. The numbers on the right: {u.many} for a {pctLabel(confidence)} chance (set the % at
-			the top-right).
+			guaranteed{never ? ', or dashed on to 99.9% where nothing is' : ''}. The numbers on the right: {u.many}
+			for a {pctLabel(confidence)} chance (set the % at the top-right).
 		{/if}
 	</p>
 </figure>

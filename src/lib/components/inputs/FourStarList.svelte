@@ -35,7 +35,8 @@
 		</ul>
 	{:else}
 		<p class="text-sm text-muted">
-			How many copies of a 4★ character or weapon will your pulls bring? Add it to see.
+			How many copies of a 4★ character or weapon will your pulls bring? Add it to see. To pull for
+			one, add it on its wish's card above.
 		</p>
 	{/if}
 	<FieldIssues issues={store.issuesAt('fourStars')} />
