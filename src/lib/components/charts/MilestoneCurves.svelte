@@ -37,7 +37,8 @@
 		highlight = $bindable(null),
 		stale = false,
 		drag,
-		onback
+		onback,
+		onmaxheight
 	}: {
 		unit: Unit;
 		variant?: 'objectives' | 'copies';
@@ -56,6 +57,8 @@
 		stale?: boolean;
 		drag: DragHandlers;
 		onback: () => void;
+		/** The figure's height in px with the plot at its tallest, for its card to stop growing at. */
+		onmaxheight: (px: number) => void;
 	} = $props();
 
 	const u = $derived(unitWords(unit));
@@ -82,12 +85,25 @@
 		for (const id of keep) hidden.add(id);
 	});
 	let width = $state(560);
-	/** The plot fills its card's height (beside a taller panel), from a minimum set by its width. */
+	/**
+	 * The plot fills its card's height (beside a taller panel), from a minimum set by its width up to
+	 * as tall as it is wide: many milestones make that panel several screens tall.
+	 */
 	let H = $state(300);
 	const minH = $derived(Math.round(Math.min(360, Math.max(300, width * 0.32))));
+	const maxH = $derived(Math.max(minH, width));
 	let hoverN = $state<number | null>(null);
 	let overBudget = $state(false);
 	let plot: HTMLDivElement | undefined = $state();
+	let figure: HTMLElement | undefined = $state();
+	let figureH = $state(0);
+	// The title, legend and notes around the plot take the same height whatever the plot's, so this
+	// settles at once. Unrounded heights: rounded ones could differ by a pixel as the plot resizes.
+	$effect(() => {
+		if (!figure || !plot || !figureH || !H) return; // read again when either height changes
+		const rest = figure.getBoundingClientRect().height - plot.getBoundingClientRect().height;
+		onmaxheight(rest + maxH);
+	});
 
 	const M = { top: 14, bottom: 34, ...FRAME };
 	const iw = $derived(Math.max(120, width - M.left - M.right));
@@ -271,7 +287,12 @@
 	);
 </script>
 
-<figure class="flex grow flex-col gap-3" aria-labelledby="curves-title-{uid}">
+<figure
+	class="flex grow flex-col gap-3"
+	aria-labelledby="curves-title-{uid}"
+	bind:this={figure}
+	bind:clientHeight={figureH}
+>
 	<div class="flex flex-wrap items-center justify-between gap-2">
 		<h2 id="curves-title-{uid}" class="text-base font-semibold">
 			{title}{#if assumption}<span class="font-normal text-muted">

@@ -44,6 +44,8 @@
 		class?: string;
 	} = $props();
 
+	/** Where the curves' card stops growing beside a taller panel (MilestoneCurves.svelte). */
+	let curvesMax = $state<number>();
 	let held = $state<number | null>(null);
 	const xmax = $derived(held ?? xMax(result, budget, at));
 	/** One drag at a time: `held` is set only while a gold line is being dragged. */
@@ -59,7 +61,11 @@
 </script>
 
 <div class="flex flex-col gap-6 {className}">
-	<div class="flex grow flex-col card">
+	<!-- box-content: the maximum is the figure's, without the card's padding and border. -->
+	<div
+		class="box-content flex grow flex-col card"
+		style:max-height={curvesMax === undefined ? undefined : `${curvesMax}px`}
+	>
 		<MilestoneCurves
 			unit={result.unit}
 			{variant}
@@ -72,6 +78,7 @@
 			{drag}
 			{onback}
 			{stale}
+			onmaxheight={(px) => (curvesMax = px)}
 			bind:highlight
 		/>
 	</div>

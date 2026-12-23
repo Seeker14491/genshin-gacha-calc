@@ -1747,6 +1747,48 @@ test('the input tabs keep edits and selection across the ultrawide breakpoint', 
 	await expect(pulls(page)).toBeHidden();
 });
 
+test('the curves fill the column beside a taller panel, up to as tall as they are wide', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1600, height: 900 });
+	await open(page);
+	const fig = curves(page);
+	const plot = fig.getByRole('slider', { name: 'Read the curves at a number of pulls' });
+	const table = page.getByRole('region', { name: 'All milestones' });
+	const box = async (l: Locator) => (await l.boundingBox())!;
+	const bottom = async (l: Locator) => {
+		const b = await box(l);
+		return b.y + b.height;
+	};
+	/** How far the left column runs past the right one. */
+	const gap = async () => (await bottom(table)) - (await bottom(neededFig(page)));
+	const target = page.getByRole('combobox', { name: 'Target' });
+
+	// One C6: a little taller than the charts, which grow to end level with it.
+	await target.selectOption('C6');
+	await expect(row(page, 'Character 1 C6')).toBeVisible();
+	await expect.poll(async () => Math.abs(await gap())).toBeLessThan(1);
+	const filled = await box(plot);
+	expect(filled.height).toBeGreaterThan(300);
+	expect(filled.height).toBeLessThan(filled.width);
+
+	// Four: far taller. The plot stops at a square, and its card with it (no blank space inside).
+	for (let i = 1; i < 4; i++) {
+		await page.getByRole('button', { name: '+ Character' }).click();
+		await target.nth(i).selectOption('C6');
+	}
+	await expect(row(page, 'Character 4 C6')).toBeVisible();
+	await expect
+		.poll(async () => {
+			const b = await box(plot);
+			return Math.abs(b.height - b.width);
+		})
+		.toBeLessThan(1);
+	expect(await gap()).toBeGreaterThan(500);
+	// Between the two figures: the first card's padding and border, the gap, the second's.
+	expect((await box(neededFig(page))).y - (await bottom(fig))).toBeCloseTo(17 + 24 + 17, 0);
+});
+
 test('an ultrawide screen centers the whole planner with room on both sides', async ({ page }) => {
 	await page.setViewportSize({ width: 3440, height: 1300 });
 	await open(page);

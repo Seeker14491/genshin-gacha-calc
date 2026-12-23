@@ -1560,7 +1560,8 @@ it.
   - Right (results): budget summary, then charts.
 - Wide screens (≥ 100rem): the page widens past 80rem and the results split in two (a container
   query at 68rem): the budget panel and the table on the left, the curves above pulls needed on
-  the right. The curves grow to fill that column when the left one is taller.
+  the right. The curves grow to fill that column when the left one is taller, until the plot is as
+  tall as it is wide.
 - On ultrawide screens (≥ 128rem), the objectives sit beside starting state and budget. The planner
   stays centered and stops growing at 160rem to keep the results readable.
 - Phone width: stacked, with a sticky budget bar (pulls, slider, Starglitter on/off) so results stay
