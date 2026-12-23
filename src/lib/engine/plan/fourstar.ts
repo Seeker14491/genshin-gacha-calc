@@ -52,7 +52,7 @@ import {
 import { fourStarShares } from './fourstar-shares';
 import { convolveSliced, finish, spend } from './slice';
 import { initialSpans, supportStep } from './support';
-import { clearTargetCache, Combined, lastCount, targetPlan } from './targets';
+import { clearTargetCache, Combined, lastCount, targetPlan, type PlanLaw } from './targets';
 import { MAX_COUNT_WORK, MAX_FLOW_WORK, MAX_PULLS, targetWork } from './targetsize';
 import type { CopyPulls, FourStarResult, FourStarStart, PlanInput } from './types';
 
@@ -497,6 +497,10 @@ export function* targetCopies(plan: NormalizedPlan): FourStarTask {
 	const featured: (Dist | null)[] = [];
 	const offBanner: (Dist | null)[] = [];
 	const spans: CopyPulls[] = [];
+	/** By card from the first target on: the chance it isn't done where the DPs stop. */
+	const tails: number[] = [];
+	/** The card before, from the first target's on. */
+	let before: PlanLaw | null = null;
 	let starts = initialSpans(plan);
 	for (let i = 0; i < objectives.length; i++) {
 		const wanted = fourStars.some((f) => f.roles[i] !== 'none');
@@ -511,12 +515,23 @@ export function* targetCopies(plan: NormalizedPlan): FourStarTask {
 				to: Math.max(...[...next.values()].map((s) => s.max - 1))
 			});
 			starts = next;
-		} else spans.push({ from: i ? (yield* c.done(i - 1)).from + 1 : 1, to: Infinity });
+			if (i === goals[0].on - 1) before = yield* c.done(i);
+		} else {
+			spans.push({ from: before ? before.from + 1 : 1, to: Infinity });
+			before = i === objectives.length - 1 ? ended : yield* c.done(i);
+			tails[i] = before.miss;
+		}
 	}
-	const results = fourStars.map((f) => ({
-		...itemResult(plan, f, featured, offBanner, spans, lastPull),
-		tail
-	}));
+	const results = fourStars.map((f, item) => {
+		const r = itemResult(plan, f, featured, offBanner, spans, lastPull);
+		const goal = goals.find((g) => g.item === item);
+		return {
+			...r,
+			byObjective: r.byObjective.map((b, i) => (i in tails ? { ...b, tail: tails[i] } : b)),
+			tail,
+			...(goal && { needed: goal.copies })
+		};
+	});
 	yield results.map((r) => ({ ...r }));
 
 	const counts: FourStarResult[] = [];

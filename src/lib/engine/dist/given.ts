@@ -51,7 +51,12 @@ export function given(x: Prob, k: Prob): Prob | null {
 	if (x.exact === 'zero') return IMPOSSIBLE;
 	if (x.exact === 'one') return GUARANTEED;
 	if (k.exact === 'one') return x;
-	// Read past where the curves are worked out to: X alone is the least it can be given k.
+	// Read past where the curves are worked out to, where P(k) is between k.p and 1: given k, X is no
+	// more likely than its upper bound over the least P(k), and no less than X alone.
+	if (x.bound === 'below') {
+		const p = x.p < k.p ? x.p / k.p : 1;
+		return { p, q: 1 - p, exact: null, bound: 'below' };
+	}
 	if (x.bound || (k.bound && k.q > RESOLVED))
 		return { p: x.p, q: x.q, exact: null, bound: 'above' };
 	// Each side's unresolved part (Starglitter mode) is divided by P(k), and P(k)'s own moves both.

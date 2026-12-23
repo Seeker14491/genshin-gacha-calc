@@ -14,6 +14,7 @@
 	import {
 		guaranteedText,
 		neededText,
+		neverReaches,
 		pullsNeeded,
 		quantileOf,
 		unitWords,
@@ -119,7 +120,9 @@
 			<li>
 				{r.s.m.label}:
 				<strong>
-					{r.c === null && r.s.m.capped ? 'not within the plan’s pulls' : neededText(r.s.m, r.c)}
+					{r.c === null && neverReaches(r.s.m, confidence)
+						? 'not within the plan’s pulls'
+						: neededText(r.s.m, confidence, r.c)}
 				</strong>
 			</li>
 		{/each}
@@ -201,7 +204,7 @@
 							stroke-width="3"
 							paint-order="stroke"
 						>
-							{neededText(r.s.m, r.c)}
+							{neededText(r.s.m, confidence, r.c)}
 						</text>
 						<!-- possible → guaranteed, or on, dashed, to 99.9% -->
 						<line
@@ -339,15 +342,19 @@
 					<dt class="text-muted">Possible from</dt>
 					<dd class="text-right">{fmt(r.n.possibleFrom)}</dd>
 					<dt class="text-muted">5% / 25%</dt>
-					<dd class="text-right">{neededText(r.s.m, r.n.q05)} / {neededText(r.s.m, r.n.q25)}</dd>
+					<dd class="text-right">
+						{neededText(r.s.m, 0.05, r.n.q05)} / {neededText(r.s.m, 0.25, r.n.q25)}
+					</dd>
 					<dt class="text-muted">Median</dt>
-					<dd class="text-right font-semibold">{neededText(r.s.m, r.n.median)}</dd>
+					<dd class="text-right font-semibold">{neededText(r.s.m, 0.5, r.n.median)}</dd>
 					{#if r.n.mean !== null}
 						<dt class="text-muted">Mean</dt>
 						<dd class="text-right">{r.n.mean.toFixed(1)}</dd>
 					{/if}
 					<dt class="text-muted">75% / 95%</dt>
-					<dd class="text-right">{neededText(r.s.m, r.n.q75)} / {neededText(r.s.m, r.n.q95)}</dd>
+					<dd class="text-right">
+						{neededText(r.s.m, 0.75, r.n.q75)} / {neededText(r.s.m, 0.95, r.n.q95)}
+					</dd>
 					{#if !r.s.m.capped || r.n.guaranteedFrom < Infinity}
 						<dt class="text-muted">{r.s.m.capped ? 'Pulls end at' : 'Guaranteed from'}</dt>
 						<dd class="text-right">{guaranteedText(r.n.guaranteedFrom)}</dd>

@@ -2,7 +2,6 @@
 // of the engine output and a budget, so the budget line can be dragged without recomputing.
 import {
 	betweenAt,
-	certainByEnd,
 	complement,
 	curveEnd,
 	formatProb,
@@ -13,7 +12,9 @@ import {
 	exceeds,
 	MAX_WEAPON_COPIES,
 	mean,
+	movesDigits,
 	probAt,
+	probByEnd,
 	quantile,
 	readAt,
 	type Curve,
@@ -486,15 +487,22 @@ export function quantileOf(m: MilestoneResult, x: number): number | null {
 export const mostlyBy = (m: MilestoneResult) => quantileOf(m, 0.999) ?? curveEnd(m);
 
 /**
- * A count from `quantileOf` as text. Null reads "—" on a capped curve, which never gets there, and
- * otherwise as past the last count worked out.
+ * `n`, the count from `quantileOf` for a chance x, as text. Null reads "—" on a capped curve that
+ * never gets there (`neverReaches`), and otherwise as past the last count worked out.
  */
-export const neededText = (m: MilestoneResult, n: number | null) =>
+export const neededText = (m: MilestoneResult, x: number, n = quantileOf(m, x)) =>
 	n !== null
 		? n.toLocaleString('en-US')
-		: m.capped
+		: neverReaches(m, x)
 			? '—'
 			: `> ${curveEnd(m).toLocaleString('en-US')}`;
+
+/**
+ * Whether the plan's pulls never give `m` a chance of x: not by the last count, nor with everything
+ * still pulling there, unless a target needs the copy.
+ */
+export const neverReaches = (m: MilestoneResult, x: number) =>
+	!!m.capped && !m.certain && m.cdf[curveEnd(m)] + (m.open ?? 0) < x;
 
 /** "Guaranteed from" as text, and why it never is. */
 export const guaranteedText = (n: number) => (n === Infinity ? 'Never' : n.toLocaleString('en-US'));
@@ -614,10 +622,20 @@ export interface FourStarRow {
 	 * without a count to read at.
 	 */
 	within: number | null;
+	/** `within` is a lower bound: read past the last count of a plan that can still be pulling there. */
+	withinOver?: true;
 	/** By the plan's end; null until the first result for this 4★ arrives. */
 	total: number | null;
-	/** Plan-end copies from each objective it can come from, in plan order. */
-	byObjective: { objectiveId: string; title: string; role: FourStarRole; total: number }[];
+	/** `total` is a lower bound, for the same reason. */
+	totalOver?: true;
+	/** Plan-end copies from each objective it can come from, in plan order; `over` for a lower bound. */
+	byObjective: {
+		objectiveId: string;
+		title: string;
+		role: FourStarRole;
+		total: number;
+		over?: true;
+	}[];
 }
 
 /**
@@ -639,15 +657,22 @@ export function fourStarRows(
 		const r = resultOf(results, f);
 		const name = fourStarName(f.name, f.type, j);
 		if (!r) return { id: f.id, name, within: null, total: null, byObjective: [] };
+		const read = unit === 'pulls' && at !== null;
+		// None by the last count is none at all: the 4★ can't drop on what the plan pulls.
+		const over = r.total > 0 && movesDigits(r.tail);
 		return {
 			id: f.id,
 			name,
-			within: unit === 'pulls' && at !== null ? copiesAt(r, at) : null,
+			within: read ? copiesAt(r, at) : null,
+			...(read && over && at > r.expected.length - 1 && { withinOver: true as const }),
 			total: r.total,
-			byObjective: r.byObjective.flatMap((b) => {
-				const i = index.get(b.objectiveId);
-				if (i === undefined || b.role === 'none') return [];
-				return [{ ...b, title: objectiveTitle(plan.objectives[i], i) }];
+			...(over && { totalOver: true as const }),
+			byObjective: r.byObjective.flatMap(({ objectiveId, role, total, tail }) => {
+				const i = index.get(objectiveId);
+				if (i === undefined || role === 'none') return [];
+				const title = objectiveTitle(plan.objectives[i], i, plan.fourStars);
+				const more = total > 0 && movesDigits(tail);
+				return [{ objectiveId, title, role, total, ...(more && { over: true as const }) }];
 			})
 		};
 	});
@@ -730,7 +755,7 @@ export function copyMilestones(
 			possibleFrom,
 			guaranteedFrom: r.tail === undefined ? last : Infinity,
 			capped: true,
-			...(r.tail !== undefined && { open: r.tail }),
+			...(r.tail !== undefined && { open: r.tail, certain: k <= (r.needed ?? 0) }),
 			cdf,
 			sf,
 			pmf: { start: possibleFrom, p },
@@ -794,6 +819,11 @@ export function copyOutcomesAt(item: FourStarItem, N: number) {
 	const C = r.cap + 1;
 	const last = r.dist.length / C - 1;
 	const at = Math.min(Math.max(0, N), last) * C;
+	/**
+	 * Past the last count, the paths still pulling there can have moved on to more copies, but not to
+	 * a number none has had by then: the plan's stop, or its cards, rule that out.
+	 */
+	const open = N > last && movesDigits(r.tail) ? r.tail! : 0;
 	const shown = shownCopies(item.type, r.cap, item.owned);
 	const starts = [0, ...shown];
 	const colors = fourStarColors(item.index, shown.length);
@@ -803,7 +833,14 @@ export function copyOutcomesAt(item: FourStarItem, N: number) {
 	return steps.map((p, i) => {
 		let q = 0;
 		steps.forEach((x, j) => j !== i && (q += x));
-		const prob: Prob = { p, q, exact: p === 0 ? 'zero' : q === 0 ? 'one' : null };
+		let prob: Prob = { p, q, exact: p === 0 ? 'zero' : q === 0 ? 'one' : null };
+		if (!open || prob.exact) {
+			// As counted.
+		} else if (i === steps.length - 1) prob = { p, q, exact: null, bound: 'above' };
+		else {
+			const most = i ? Math.min(1, p + open) : p;
+			prob = { p: most, q: 1 - most, exact: null, bound: 'below' };
+		}
 		const k = starts[i];
 		return {
 			id: k ? copyId(item.id, k) : `4★:${item.id}:none`,
@@ -850,14 +887,22 @@ export function copyNote(
 
 /** A copy milestone's chance by the plan's end, which one a 4★ target needs is certain to reach. */
 export const planEndText = (m: MilestoneResult, precision: Precision): string =>
-	formatProb(certainByEnd(m) ? GUARANTEED : probAt(m, curveEnd(m)), precision).text;
+	formatProb(probByEnd(m), precision).text;
 
 /** A compute time: whole milliseconds, or seconds from one up. */
 export const formatMs = (ms: number) =>
 	ms < 1000 ? `${Math.min(999, Math.round(ms))} ms` : `${(ms / 1000).toFixed(1)} s`;
 
-/** Expected copies: two decimals, two significant figures below 0.1. */
-export function formatCopies(x: number): string {
+/**
+ * Expected copies: two decimals, two significant figures below 0.1. A lower bound (`over`) is rounded
+ * down, so that the text stays true.
+ */
+export function formatCopies(x: number, over = false): string {
+	if (over) {
+		if (x < 1e-4) return '> 0';
+		const d = x < 0.1 ? 1 - Math.floor(Math.log10(x)) : 2;
+		return `> ${(Math.floor(x * 10 ** d) / 10 ** d).toFixed(d)}`;
+	}
 	if (x <= 0) return '0';
 	if (x < 1e-4) return '< 0.0001';
 	return x < 0.1 ? x.toPrecision(2) : x.toFixed(2);

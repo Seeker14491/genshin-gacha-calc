@@ -721,15 +721,45 @@ export function goalCandidates(plan: UiPlan, index: number): number[] {
  */
 export function setGoal(plan: UiPlan, f: UiFourStar, goal: UiGoal | null): void {
 	const { objectives } = plan;
-	const before = fourStarRoles(plan, f);
+	const before = rolesByCard(plan, f);
 	if (goal) f.goal = goal;
 	else delete f.goal;
 	const card = objectives.findIndex((o) => o.id === goal?.on);
 	const root = card < 0 ? -1 : phaseRoot(characterPhaseLinks(objectives), card);
-	if (root >= 0) f.roles[objectives[root].id] = goalRole(objectives[root].kind);
+	if (root >= 0) {
+		const { id, kind } = objectives[root];
+		f.roles[id] = goalRole(kind);
+		before.delete(id);
+	}
+	keepRoles(plan, f, before);
+}
+
+/** The role `f` reads on each card, by its id. */
+const rolesByCard = (plan: UiPlan, f: UiFourStar) =>
+	new Map(fourStarRoles(plan, f).map(({ role }, i) => [plan.objectives[i].id, role]));
+
+/** Stores `f`'s role on each card of `before` that no longer reads as it did there. */
+function keepRoles(plan: UiPlan, f: UiFourStar, before: ReadonlyMap<string, FourStarRole>): void {
 	fourStarRoles(plan, f).forEach(({ role }, i) => {
-		if (i !== root && role !== before[i].role) f.roles[objectives[i].id] = before[i].role;
+		const { id } = plan.objectives[i];
+		const was = before.get(id);
+		if (was && role !== was) f.roles[id] = was;
 	});
+}
+
+/**
+ * Removes the card at `index` with its 4★ targets. Their 4★s keep the roles they read on the other
+ * cards, which could change without the target, or with another card now the first of its kind.
+ */
+export function removeCard(plan: UiPlan, index: number): void {
+	const { id } = plan.objectives[index];
+	const wanted = goalsOn(plan.fourStars, id).map(({ f }) => ({ f, before: rolesByCard(plan, f) }));
+	removeObjective(plan.objectives, index, plan.fourStars);
+	for (const f of plan.fourStars) delete f.roles[id];
+	for (const { f, before } of wanted) {
+		delete (f as UiFourStar).goal;
+		keepRoles(plan, f, before);
+	}
 }
 
 /**

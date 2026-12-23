@@ -100,12 +100,14 @@
 					{#if row.total === null}
 						<span class="text-muted">{error ? 'Not computed' : 'Computing…'}</span>
 					{:else if row.within !== null}
-						<strong class="tabular-nums">{formatCopies(row.within)}</strong> expected copies
+						<strong class="tabular-nums">{formatCopies(row.within, row.withinOver)}</strong>
+						expected copies
 						<span class="text-muted">
-							(<span class="tabular-nums">{formatCopies(row.total)}</span> by plan end)
+							(<span class="tabular-nums">{formatCopies(row.total, row.totalOver)}</span> by plan end)
 						</span>
 					{:else}
-						<strong class="tabular-nums">{formatCopies(row.total)}</strong> expected copies
+						<strong class="tabular-nums">{formatCopies(row.total, row.totalOver)}</strong> expected
+						copies
 						<span class="text-muted">by plan end</span>
 					{/if}
 				</p>
@@ -163,7 +165,7 @@
 						{#each row.byObjective as b (b.objectiveId)}
 							<li class="flex justify-between gap-2">
 								<span>{b.title} <span class="text-muted">({ROLE[b.role]})</span></span>
-								<span class="tabular-nums">{formatCopies(b.total)}</span>
+								<span class="tabular-nums">{formatCopies(b.total, b.over)}</span>
 							</li>
 						{/each}
 					</ul>

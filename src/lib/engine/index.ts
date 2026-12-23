@@ -20,7 +20,8 @@ export { finish } from './plan/slice';
 export { PlanCache } from './plan/compose';
 export {
 	betweenAt,
-	certainByEnd,
+	movesDigits,
+	probByEnd,
 	curveEnd,
 	GUARANTEED,
 	probAt,

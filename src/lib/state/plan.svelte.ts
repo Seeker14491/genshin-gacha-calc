@@ -35,7 +35,7 @@ import {
 	newWeapon,
 	partCounted,
 	partFor,
-	removeObjective,
+	removeCard,
 	setGoal,
 	toPlanInput,
 	uiIssues,
@@ -271,11 +271,7 @@ export class PlanStore {
 	}
 
 	remove(index: number): void {
-		const o = removeObjective(this.plan.objectives, index, this.plan.fourStars);
-		for (const f of this.plan.fourStars) {
-			delete f.roles[o.id];
-			if (f.goal?.on === o.id) delete f.goal;
-		}
+		removeCard(this.plan, index);
 	}
 
 	move(from: number, to: number): void {

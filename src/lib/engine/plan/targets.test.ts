@@ -296,6 +296,30 @@ describe('4★ targets: input errors', () => {
 		]);
 	});
 
+	it('more 4★s from a Chronicled Wish’s list than it has', () => {
+		const list = (n: number, type: 'character' | 'weapon' = 'character') =>
+			['x', 'y', 'z', 'v', 'w'].slice(0, n).map((id) => wanted(id, type, 'a', 1, { a: 'in-list' }));
+		const card = (characters4: number, weapons4 = 23) =>
+			chronicled('a', 'character', [1], { ...OFF, pool: { characters4, weapons4 } });
+		expect(run(card(3), list(3))).toEqual([]);
+		expect(run(card(1), list(3))).toEqual(['objectives.0.pool.characters4:pool-four-stars']);
+		expect(run(card(1, 1), list(2, 'weapon'))).toEqual([
+			'objectives.0.pool.weapons4:pool-four-stars'
+		]);
+		// One only counted takes its share of the list too.
+		const [x, y] = list(2);
+		expect(run(card(1), [x, { ...y, goal: undefined }])).toEqual([
+			'objectives.0.pool.characters4:pool-four-stars'
+		]);
+		// Without a target each is counted alone, as before there were any.
+		expect(
+			run(chronicled('a', 'character', [1], { pool: { characters4: 1 } }), [
+				{ ...x, goal: undefined },
+				{ ...y, goal: undefined }
+			])
+		).toEqual([]);
+	});
+
 	it('past the size that takes too long', () => {
 		const three = (n: number) => ['x', 'y', 'z'].map((id) => wanted(id, 'character', 'a', n));
 		expect(run(character('a', 0), three(7))).toEqual([]);

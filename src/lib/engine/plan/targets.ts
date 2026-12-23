@@ -1159,12 +1159,15 @@ function runKey(t: TargetPlan, b: PityBanner, model: ModelSettings, extras: Extr
 			...(extras.flows ? plan.fourStars.map((_, k) => k) : [])
 		])
 	];
+	const { flows, watch } = extras;
 	return JSON.stringify({
 		b,
 		start: plan.start[b],
 		model,
 		origin,
-		extras,
+		flows,
+		// By place among the items, as the targets are: the list's order can change under a cached run.
+		watch: watch && [items.indexOf(watch.item), watch.cap],
 		vars: vars.map(({ item, wish, cap, first, last }) => [
 			items.indexOf(item),
 			wish,

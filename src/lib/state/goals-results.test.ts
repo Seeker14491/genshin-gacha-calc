@@ -7,6 +7,7 @@ import {
 	computePlan,
 	curveEnd,
 	probAt,
+	probByEnd,
 	type FourStarType,
 	type MilestoneResult,
 	type PlanResult
@@ -26,13 +27,22 @@ import {
 	guaranteedText,
 	named,
 	outcomeSteps,
+	neededText,
 	planEndText,
 	pmfProbAt,
 	pullsNeeded,
 	refOf,
 	seriesOf
 } from './results';
-import { defaultPlan, newCharacter, newWeapon, toPlanInput, type UiObjective } from './schema';
+import {
+	defaultPlan,
+	newCharacter,
+	newChronicled,
+	newFourStar,
+	newWeapon,
+	toPlanInput,
+	type UiObjective
+} from './schema';
 
 interface Goal {
 	name: string;
@@ -292,6 +302,76 @@ describe('the 4★ tab with a target in the plan', () => {
 		const [row] = fourStarRows(store.plan, long, 'pulls', 100);
 		expect(row.total).toBeGreaterThan(2);
 		expect(copyNote(only, row, false, null)).toMatch(/only the average is shown/);
+	});
+});
+
+describe('the 4★ tab with a target that can take over 10,000 pulls', () => {
+	// X to C6 on a wish of 50 4★ characters, Y counted beside it: 2.55% still pulling at the end.
+	const wish: UiObjective = { ...newChronicled(), id: 'wish', fiveStar: false };
+	wish.pool.characters4 = 50;
+	const store = planWith([wish], [{ name: 'X', card: 0, target: 6 }]);
+	store.plan.fourStars.push({ ...newFourStar(['x']), name: 'Y', roles: { wish: 'in-list' } });
+	const counts = computeFourStars(toPlanInput(store.plan))!;
+	const [x, y] = fourStarItems(store.plan, counts).map((i) => i.series!.map((s) => s.m));
+	const LAST = 10_000;
+
+	it('is sure of the target’s copies by the plan’s end, and only of those', () => {
+		expect(curveEnd(y[0])).toBe(LAST);
+		expect(x.map((m) => planEndText(m, 2))).toEqual(x.map(() => '100%'));
+		// Seven X come before the first Y with chance 2⁻⁷.
+		const q = probByEnd(y[0]);
+		expect(q).toMatchObject({ exact: null, bound: 'above' });
+		expect(q.p).toBeLessThan(1 - 2 ** -7);
+		expect(q.p + counts[1].tail!).toBeGreaterThan(1 - 2 ** -7);
+		expect(planEndText(y[0], 2)).toMatch(/^> 99\.\d\d%$/);
+		// A chance X's copies haven't got to yet is one they will; Y's may never.
+		expect(neededText(x[6], 0.99)).toBe('> 10,000');
+		expect(neededText(y[6], 0.99)).toBe('—');
+		// What is still pulling can bring Y's first copy to one level, but not to another.
+		const { p } = q;
+		expect(neededText(y[0], p + 0.5 * counts[1].tail!)).toBe('> 10,000');
+		expect(neededText(y[0], p + 1.5 * counts[1].tail!)).toBe('—');
+	});
+
+	it('gives the average copies as at least those worked out', () => {
+		const [row, other] = fourStarRows(store.plan, counts, 'pulls', LAST);
+		expect(row).toMatchObject({ totalOver: true, byObjective: [{ title: 'X', over: true }] });
+		expect(row.withinOver).toBeUndefined();
+		expect(row.total).toBeGreaterThan(6.9);
+		expect(row.total).toBeLessThan(7);
+		expect(other.totalOver).toBe(true);
+		expect(fourStarRows(store.plan, counts, 'pulls', LAST + 1)[0].withinOver).toBe(true);
+	});
+
+	it('bounds where the copies end up past its last count', () => {
+		const [, item] = fourStarItems(store.plan, counts);
+		const at = copyOutcomesAt(item, LAST);
+		expect(at.every((s) => s.prob.bound === undefined)).toBe(true);
+		const past = copyOutcomesAt(item, LAST + 1);
+		expect(past.map((s) => s.prob.bound)).toEqual([...Array(7).fill('below'), 'above']);
+		past.slice(0, -1).forEach((s, i) => {
+			expect(s.prob.p).toBeGreaterThanOrEqual(at[i].prob.p);
+			expect(s.prob.p).toBeLessThan(at[i].prob.p + 0.026);
+		});
+	});
+
+	it('gives no bound for copies that can’t come at all', () => {
+		// R5 of one of 99 weapons, and Y off the list.
+		const plan = planWith(
+			[{ ...wish, pool: { ...wish.pool, weapons4: 99 } }],
+			[{ name: 'W', card: 0, target: 5, type: 'weapon' }]
+		).plan;
+		plan.fourStars.push({ ...newFourStar(['w']), name: 'Y', roles: { wish: 'none' } });
+		const results = computeFourStars(toPlanInput(plan))!;
+		expect(results[1].tail).toBeGreaterThan(0.01);
+		const [w, none] = fourStarRows(plan, results, 'pulls', LAST + 1);
+		expect(w.totalOver).toBe(true);
+		expect(none).toMatchObject({ within: 0, total: 0 });
+		expect(none).not.toHaveProperty('withinOver');
+		expect(none).not.toHaveProperty('totalOver');
+		const steps = fourStarItems(plan, results).map((i) => copyOutcomesAt(i, LAST + 1));
+		expect(steps[1].map((s) => s.prob.exact)).toEqual(['one', ...Array(7).fill('zero')]);
+		expect(steps[0].every((s) => s.prob.exact === null && s.prob.bound)).toBe(true);
 	});
 });
 

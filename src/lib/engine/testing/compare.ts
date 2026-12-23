@@ -19,7 +19,12 @@ export const compute = (input: PlanInput): PlanResult => {
 };
 
 export function expectClose(a: number, b: number, what: string, tol = 1e-11) {
-	if (Math.abs(a - b) > tol * Math.max(Math.abs(a), Math.abs(b)) + 1e-300)
+	// NaN and Infinity compare as close to anything.
+	if (
+		!Number.isFinite(a) ||
+		!Number.isFinite(b) ||
+		Math.abs(a - b) > tol * Math.max(Math.abs(a), Math.abs(b)) + 1e-300
+	)
 		throw new Error(`${what}: ${a} vs ${b}`);
 }
 

@@ -2,7 +2,7 @@
 // the docs cannot drift from the code. Sources and derivations: PLAN.md §1 and research/.
 
 /** Bump whenever a number below changes; results and share links record it. */
-export const MODEL_VERSION = '2026.12.20';
+export const MODEL_VERSION = '2026.12.23';
 
 /** The two Event banners. */
 export type Banner = 'character' | 'weapon';

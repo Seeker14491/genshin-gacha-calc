@@ -11,7 +11,7 @@ import {
 	weapon,
 	type TargetStart
 } from '../testing/targets';
-import { computeFourStars } from './fourstar';
+import { clearFourStarCaches, computeFourStars } from './fourstar';
 import type { FourStarRole, FourStarTrack, FourStarType, Objective } from './types';
 
 /** A 4★ only counted. */
@@ -74,5 +74,16 @@ describe('copies of tracked 4★s with a target, against the pull-by-pull oracle
 			}
 			expect(r.tail).toBeLessThan(1e-18);
 		});
+	});
+
+	it('don’t take another’s counts from the cache once a tracked 4★ before them goes', () => {
+		const targets = [wanted('x', 'character', 'a', 1), wanted('y', 'character', 'a', 2)];
+		const run = (fourStars: FourStarTrack[]) =>
+			computeFourStars(targetInput([character('a', 0, OFF)], fourStars, { four: [0, false] }))!;
+		clearFourStarCaches();
+		run([counted('z', 'character', { a: 'none' }), ...targets]);
+		const cached = run(targets);
+		clearFourStarCaches();
+		expect(cached).toEqual(run(targets));
 	});
 });

@@ -770,7 +770,9 @@ Chronicled Wish's list, within the tracked 4★s' limit of eight.
   pulls a copy on the character banner and 1,800 on the weapon banner, so such a target is almost
   surely a mistake. The DP takes any share; only the input check stops it.
 - **On a Chronicled Wish, where it is in the list.** The wish features no 4★s, but its lists are
-  short: one of 4 characters takes 61 pulls a copy, one of 23 weapons 354.
+  short: one of 4 characters takes 61 pulls a copy, one of 23 weapons 354. With a target in the plan
+  the list must be as long as the tracked 4★s in it (`pool-four-stars`): one pull's 4★ is split among
+  them, and shares past a whole would add up to more than every path.
 
 **Its place in a phase.** Character cards on one phase feature the same 4★s, so the target belongs on
 the phase's last one: the later 5★'s pulls then bring copies too. On an earlier card, the pulls made
@@ -1687,8 +1689,16 @@ is on it copy by copy.
   the chance so that it stays true. Starglitter mode's `floor` is something else: a value too close
   to 0 or 1 to resolve.
 - On the 4★ tab a plan's end has no last pull either. Its curves carry `open`, P(still pulling) at the
-  last count: a milestone with no more than that left is one the plan can't end without
-  (`certainByEnd`), so it reads 100% "By plan end".
+  last count.
+  - The copies a target needs (`FourStarResult.needed`) are ones the plan can't end without
+    (`Curve.certain`), so they read 100% "By plan end" (`probByEnd`). This can't be told from the
+    curve: on the wish of 50 characters, with a C6 target, the first copy of another one is missed by
+    0.8% of plans, less than the 2.6% still pulling at 10,000.
+  - Where `open` can move a digit shown (`movesDigits`), every other copy's chance by plan end is a
+    bound, and so are the average copies, in total and by card (`byObjective[].tail`): "> 6.95".
+    A 4★ that can't drop on the plan's pulls, or a count its stop rules out, keeps its exact 0.
+  - A confidence level that such a copy is short of at the last count reads "> 10,000" while what is
+    still pulling could bring it there, and "—" only past that (`neverReaches`).
 
 **Exact support** (§2.7). "Possible from" is the first pull with a positive entry: the DP drops no
 path, so a due 5★ or 4★ that rules a copy out on the next pull is accounted for. "Guaranteed from" is
@@ -1743,9 +1753,9 @@ interface MilestoneResult {
   fourStar?: string;    // the tracked 4★ this copy is of
   fourStars?: string[]; // on a card's completion: its targets
 }
-interface Curve { /* … */ open?: number } // guaranteedFrom may be Infinity
+interface Curve { /* … */ open?: number; certain?: boolean } // guaranteedFrom may be Infinity
 interface Prob { /* … */ bound?: 'above' | 'below' } // past a curve's end
-interface FourStarResult { /* … */ tail?: number; uncounted?: true }
+interface FourStarResult { /* … */ tail?: number; needed?: number; uncounted?: true } // byObjective: tail?
 ```
 
 The engine never gets the 4★s' names (§2.9), so its labels for them are stand-ins, and the views put
@@ -1927,6 +1937,8 @@ the names on (`named`, `state/results.ts`).
     silently count copies from card 1's banner. A 4★ tracked before keeps the roles it showed.
   - The 4★'s own card below the list names the target ("Pulling for C6 on card 2") and shows its role
     there as text. Changing the 4★'s type, or removing either card, clears the target.
+    Removing the wish card leaves the 4★'s roles on the others as they read (`removeCard`), though
+    another card may now be the first of its type.
   - A target on a phase's earlier card gets a hint with a button when a later card of the phase is on
     the same wish: "Move it to card 3". A card that wanted only the target goes with it. Two
     Chronicled cards can be two wishes, so there only when the 4★ is in the later one's list too.
@@ -2035,7 +2047,7 @@ the names on (`named`, `state/results.ts`).
      no last guarantee.
    - The per-pull view shows the 4★s' own pity, about every 10 pulls; its caption says so.
    - 4★ tab: a character's copies count from its target's current level, and a milestone the plan
-     can't end without reads 100% "By plan end".
+     can't end without reads 100% "By plan end". Past 10,000 pulls the rest are bounds (§2.13).
 
 Pointing at a milestone anywhere (panel rows, the outcome bar and its list, the legend, pulls-needed
 rows, table rows, the objective cards' chips) marks it in every view: lists highlight it, charts fade

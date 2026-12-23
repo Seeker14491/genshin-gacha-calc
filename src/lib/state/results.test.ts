@@ -661,12 +661,12 @@ describe('a curve without a guarantee (PLAN.md §2.13)', () => {
 		// ln(0.001) / ln(0.95) = 134.7.
 		expect(n.drawnTo).toBe(135);
 		expect(xMax(plan(m), 100)).toBe(135);
-		expect(neededText(m, n.q95)).toBe('59');
+		expect(neededText(m, 0.95)).toBe('59');
 		// Cut short of 99%: no such count, no mean, and drawn to where it stops.
 		const cut = made(0.001, 3000);
 		expect(quantileOf(cut, 0.9)).toBe(2302);
 		expect(quantileOf(cut, 0.99)).toBeNull();
-		expect(neededText(cut, quantileOf(cut, 0.99))).toBe('> 3,000');
+		expect(neededText(cut, 0.99)).toBe('> 3,000');
 		expect(pullsNeeded(cut)).toMatchObject({ mean: null, q95: 2995, drawnTo: 3000 });
 	});
 
@@ -708,6 +708,19 @@ describe('a curve without a guarantee (PLAN.md §2.13)', () => {
 			expect(x.exact === null ? x.p : 0).toBeLessThan(1);
 		}
 	});
+});
+
+it('a bound keeps its side given a milestone that is itself only bounded', () => {
+	const k = { p: 0.8, q: 0.2, exact: null, bound: 'above' } as const;
+	const x = (p: number, bound?: 'above' | 'below') => ({ p, q: 1 - p, exact: null, bound });
+	// At most 0.2 of at least 0.8, and at least 0.4 of at most 1.
+	const most = given(x(0.2, 'below'), k)!;
+	expect(most).toMatchObject({ exact: null, bound: 'below' });
+	expect(most.p).toBeCloseTo(0.25, 15);
+	expect(most.q).toBeCloseTo(0.75, 15);
+	expect(given(x(0.4, 'above'), k)).toMatchObject({ bound: 'above', p: 0.4 });
+	expect(given(x(0.4), k)).toMatchObject({ bound: 'above', p: 0.4 });
+	expect(given(x(0.9, 'below'), k)).toMatchObject({ bound: 'below', p: 1, q: 0 });
 });
 
 describe('4★ copies (PLAN.md §4.3)', () => {
@@ -1069,7 +1082,7 @@ describe('4★ copies (PLAN.md §4.3)', () => {
 	});
 
 	it('formats expected copies', () => {
-		expect([0, 3e-5, 0.0087, 0.039, 0.1, 2.3149, 18.34].map(formatCopies)).toEqual([
+		expect([0, 3e-5, 0.0087, 0.039, 0.1, 2.3149, 18.34].map((x) => formatCopies(x))).toEqual([
 			'0',
 			'< 0.0001',
 			'0.0087',
@@ -1077,6 +1090,15 @@ describe('4★ copies (PLAN.md §4.3)', () => {
 			'0.10',
 			'2.31',
 			'18.34'
+		]);
+		// A lower bound is rounded down.
+		expect([0, 3e-5, 0.0087, 0.0399, 0.1, 6.9599].map((x) => formatCopies(x, true))).toEqual([
+			'> 0',
+			'> 0',
+			'> 0.0087',
+			'> 0.039',
+			'> 0.10',
+			'> 6.95'
 		]);
 	});
 });

@@ -458,9 +458,10 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 	}
 
 	const fourStars = normalizeFourStars(input, error);
-	/** Whether a tracked 4★ of `type` is in the list of the Chronicled Wish of objective `i`. */
-	const inList = (i: number, type: FourStarType) =>
-		fourStars.some((f) => f.type === type && f.roles[i] === 'in-list');
+	/** The tracked 4★s of `type` in the list of the Chronicled Wish of objective `i`. */
+	const listed = (i: number, type: FourStarType) =>
+		fourStars.filter((f) => f.type === type && f.roles[i] === 'in-list').length;
+	const hasGoals = (input.fourStars ?? []).some((f) => f.goal);
 
 	/** Constellations: the copies to pull, or null once the error is reported. */
 	const consCopies = (at: string, current: number, target: number): number | null => {
@@ -619,10 +620,10 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 			const read = {
 				characters5: !off && o.path === 'character' && (targets.length > 1 || !!input.starglitter),
 				weapons5: o.path === 'weapon' && targets.length > 1,
-				characters4: !!input.starglitter || inList(i, 'character'),
-				weapons4: inList(i, 'weapon')
+				characters4: !!input.starglitter || listed(i, 'character') > 0,
+				weapons4: listed(i, 'weapon') > 0
 			};
-			let poolOk = true;
+			const outOfRange = new Set<keyof typeof pool>();
 			for (const [field, what] of [
 				['characters5', '5★ characters'],
 				['weapons5', '5★ weapons'],
@@ -634,7 +635,7 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 				const [lo, hi] = CHRONICLED_POOL.range[field];
 				if (isInt(x) && x >= lo && x <= hi) pool[field] = x;
 				else {
-					if (field === items5) poolOk = false;
+					outOfRange.add(field);
 					error(
 						`${path}.pool.${field}`,
 						'pool-range',
@@ -642,12 +643,26 @@ export function normalizePlan(input: PlanInput): { plan: NormalizedPlan | null; 
 					);
 				}
 			}
-			if (read[items5] && poolOk && pool[items5] < targets.length) {
+			if (read[items5] && !outOfRange.has(items5) && pool[items5] < targets.length) {
 				error(
 					`${path}.pool.${items5}`,
 					'pool-targets',
 					`This card wants ${targets.length} ${o.path === 'character' ? 'characters' : 'weapons'} from the wish: enter at least ${targets.length} 5★ ${o.path === 'character' ? 'characters' : 'weapons'}.`
 				);
+			}
+			// With a 4★ target the DPs split one pull's 4★ among all they follow, so the list must hold
+			// them. Without one, each tracked 4★ is counted alone.
+			for (const [field, type] of [
+				['characters4', 'character'],
+				['weapons4', 'weapon']
+			] as const) {
+				const n = listed(i, type);
+				if (hasGoals && !outOfRange.has(field) && pool[field] < n)
+					error(
+						`${path}.pool.${field}`,
+						'pool-four-stars',
+						`${n} of your 4★ ${type}s are in this wish’s list: enter at least ${n} 4★ ${type}s.`
+					);
 			}
 			if (copies.some((c) => c === null)) return;
 			if (chronicledStates(copies as number[]) > MAX_CHRONICLED_STATES) {

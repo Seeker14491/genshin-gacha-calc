@@ -220,6 +220,55 @@ describe('removing a card', () => {
 		expect(store.plan.fourStars[0]).not.toHaveProperty('goal');
 		expect(errors(store.plan)).toEqual([]);
 	});
+
+	it('leaves its targets’ roles on the other cards as they read', () => {
+		const store = storeOf('c|c');
+		for (let i = 0; i < 3; i++) {
+			store.plan.fourStars.push({
+				...newFourStar(store.plan.fourStars.map((f) => f.id)),
+				roles: { card1: 'featured' }
+			});
+		}
+		store.addNewGoal(1, 'character');
+		expect(roles(store, 3)).toEqual(['off-banner', 'featured']);
+		expect(errors(store.plan)).toEqual([]);
+		store.remove(1);
+		expect(roles(store, 3)).toEqual(['off-banner']);
+		expect(errors(store.plan)).toEqual([]);
+	});
+
+	it('leaves them so whichever card goes, and whatever was set', () => {
+		for (const layout of [
+			'w|w',
+			'c|c',
+			'c|c|c',
+			'cc|c',
+			'c|cc|w',
+			'ccc',
+			'cwc|c',
+			'w|c|w|c',
+			'r|r|c|w'
+		])
+			for (const type of ['character', 'weapon'] as const)
+				for (const limited of [false, true])
+					for (const set of [undefined, 'featured', 'off-banner', 'none', 'in-list'] as const) {
+						const cards = storeOf(layout).plan.objectives;
+						cards.forEach((card, at) => {
+							if (card.kind !== 'chronicled' && card.kind !== type) return;
+							for (let other = 0; other < cards.length; other++) {
+								const store = storeOf(layout);
+								store.plan.fourStars = [
+									{ ...newFourStar(), type, limited, roles: set ? { [cards[other].id]: set } : {} }
+								];
+								store.addGoal(at, 0);
+								const before = roles(store).filter((_, i) => i !== at);
+								store.remove(at);
+								const what = `${layout} ${type} ${limited} ${set} on ${other}, target on ${at}`;
+								expect(roles(store), what).toEqual(before);
+							}
+						});
+					}
+	});
 });
 
 describe('the card a target belongs on', () => {

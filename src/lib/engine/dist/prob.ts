@@ -49,10 +49,12 @@ export interface Curve {
 	readonly capped?: boolean;
 	/**
 	 * With `capped`, in a plan with a 4★ target, whose pulls have no last one: P(still pulling) at the
-	 * last count. `guaranteedFrom` is then Infinity, and a curve with no more than this left at its last
-	 * count is certain by the plan's end, whenever that comes.
+	 * last count. `guaranteedFrom` is then Infinity, and past that count the curve can still rise by as
+	 * much.
 	 */
 	readonly open?: number;
+	/** With `open`: copies a target needs, so that the plan doesn't end without them. */
+	readonly certain?: boolean;
 	/**
 	 * A chance given an earlier milestone (`givenCurve`, PLAN.md §2.12), which is not a distribution:
 	 * 1 at each budget where it is defined, 0 where that milestone is impossible or (Starglitter
@@ -95,8 +97,9 @@ export function probAt(c: Curve, N: number): Prob {
 	if (N < c.possibleFrom) return IMPOSSIBLE;
 	if (c.capped) {
 		const i = Math.min(N, curveEnd(c));
-		const over = N > i && certainByEnd(c) && { bound: 'above' as const };
-		return { p: c.cdf[i], q: c.sf[i], exact: null, ...over };
+		const [p, q] = [c.cdf[i], c.sf[i]];
+		const over = N > i && (c.certain || movesDigits(c.open, Math.min(p, q)));
+		return { p, q, exact: null, ...(over && { bound: 'above' as const }) };
 	}
 	if (N >= c.guaranteedFrom) return GUARANTEED;
 	const end = curveEnd(c);
@@ -106,9 +109,16 @@ export function probAt(c: Curve, N: number): Prob {
 	return { p: c.cdf[N], q: c.sf[N], exact: null };
 }
 
-/** An `open` curve's milestone that the plan doesn't end without. */
-export const certainByEnd = (c: Curve) =>
-	c.open !== undefined && c.sf[curveEnd(c)] <= c.open * (1 + 1e-9);
+/**
+ * Whether what is still pulling where a plan's counts stop (`open`) can move a digit shown of a value
+ * of about `size`, read by the plan's end: then it is only a bound. Next to nothing, as most plans
+ * leave, can't.
+ */
+export const movesDigits = (open: number | undefined, size = 1) =>
+	open !== undefined && open > Math.max(1e-15, 1e-6 * size);
+
+/** P(milestone reached by the plan's end), for a `capped` curve. */
+export const probByEnd = (c: Curve): Prob => (c.certain ? GUARANTEED : probAt(c, Infinity));
 
 /** Whether a curve is defined at budget N: false only where a `givenCurve` is not. */
 export const resolvedAt = (c: Curve, N: number) =>

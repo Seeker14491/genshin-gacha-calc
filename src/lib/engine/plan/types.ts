@@ -351,8 +351,11 @@ export interface FourStarResult {
 	expected: Float64Array;
 	/** By the plan's end. */
 	total: number;
-	/** The plan-end copies from each objective's pulls, in plan order. */
-	byObjective: { objectiveId: string; role: FourStarRole; total: number }[];
+	/**
+	 * The plan-end copies from each objective's pulls, in plan order. `tail`, from the first 4★ target
+	 * on, is the chance the objective wasn't done where the counts stop.
+	 */
+	byObjective: { objectiveId: string; role: FourStarRole; total: number; tail?: number }[];
 	/** The most copies counted: 7 (C6) for a character, 5 (R5) or more for a weapon (PLAN.md §2.11). */
 	cap: number;
 	/**
@@ -374,8 +377,13 @@ export interface FourStarResult {
 	 * `dist`. Null exactly when `dist` is.
 	 */
 	gain: Float64Array | null;
-	/** With a 4★ target in the plan: P(still pulling) at the last count, which bounds what is left out. */
+	/**
+	 * With a 4★ target in the plan: P(still pulling) at the last count, which bounds what is left out.
+	 * Unless it is next to nothing, `total` is only a lower bound.
+	 */
 	tail?: number;
+	/** The copies a target needs of this 4★, which the plan therefore doesn't end without. */
+	needed?: number;
 	/** The counts would take too long with this plan's 4★ targets: `dist` stays null. */
 	uncounted?: true;
 }

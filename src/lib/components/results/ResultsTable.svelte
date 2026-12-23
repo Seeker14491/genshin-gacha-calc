@@ -103,9 +103,9 @@
 			budget: () => (r.atBudget ? formatProb(r.atBudget, precision).text : '—'),
 			end: () => planEndText(r.m, precision),
 			possible: () => fmt(r.needed.possibleFrom),
-			median: () => neededText(r.m, r.needed.median),
+			median: () => neededText(r.m, 0.5, r.needed.median),
 			mean: () => r.needed.mean?.toFixed(1) ?? '—',
-			conf: () => neededText(r.m, r.atConfidence),
+			conf: () => neededText(r.m, confidence, r.atConfidence),
 			guaranteed: () => guaranteedText(r.needed.guaranteedFrom)
 		})[k]();
 	const why = (r: TableRow, k: Key) =>
@@ -119,8 +119,8 @@
 	]);
 	const fourStarCells = (r: FourStarRow) => [
 		r.name,
-		...(unit === 'pulls' ? [r.within === null ? '—' : formatCopies(r.within)] : []),
-		r.total === null ? '—' : formatCopies(r.total)
+		...(unit === 'pulls' ? [r.within === null ? '—' : formatCopies(r.within, r.withinOver)] : []),
+		r.total === null ? '—' : formatCopies(r.total, r.totalOver)
 	];
 
 	async function copy() {
